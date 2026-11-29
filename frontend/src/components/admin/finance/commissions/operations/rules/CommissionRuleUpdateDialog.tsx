@@ -1,4 +1,8 @@
 
+// -----------------------------------------------------------------------------
+// sisiMove Admin — Commission Rule Update Dialog
+// -----------------------------------------------------------------------------
+
 'use client';
 
 import { useState, type FormEvent } from 'react';
@@ -10,6 +14,10 @@ import type {
   AdminUpdateCommissionRuleModel,
 } from '@/features/admin/finance/commissions/models';
 
+// -----------------------------------------------------------------------------
+// Props
+// -----------------------------------------------------------------------------
+
 export interface CommissionRuleUpdateDialogProps {
   readonly open: boolean;
   readonly rule: AdminCommissionRuleModel | null;
@@ -20,6 +28,10 @@ export interface CommissionRuleUpdateDialogProps {
   ) => void | Promise<void>;
 }
 
+// -----------------------------------------------------------------------------
+// Form Values
+// -----------------------------------------------------------------------------
+
 interface FormValues {
   percentage: string;
   effectiveFrom: string;
@@ -27,6 +39,18 @@ interface FormValues {
   version: string;
 }
 
+// -----------------------------------------------------------------------------
+// Date Helpers
+// -----------------------------------------------------------------------------
+
+/**
+ * Converts an ISO timestamp into a local datetime-local input value.
+ *
+ * datetime-local expects:
+ * YYYY-MM-DDTHH:mm
+ *
+ * The conversion preserves the user's local wall-clock time.
+ */
 function toDateTimeLocal(value?: string | null): string {
   if (!value) return '';
 
@@ -41,9 +65,33 @@ function toDateTimeLocal(value?: string | null): string {
   return localDate.toISOString().slice(0, 16);
 }
 
+/**
+ * Converts a local datetime-local input value into a UTC ISO timestamp.
+ */
 function toIsoDateTime(value: string): string {
-  return new Date(value).toISOString();
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    throw new Error('Invalid date/time value.');
+  }
+
+  return date.toISOString();
 }
+
+/**
+ * Validates whether a datetime-local value represents a valid date.
+ */
+function isValidDateTimeLocal(value: string): boolean {
+  if (!value) return false;
+
+  const date = new Date(value);
+
+  return Number.isFinite(date.getTime());
+}
+
+// -----------------------------------------------------------------------------
+// Initial Values
+// -----------------------------------------------------------------------------
 
 function getInitialValues(
   rule: AdminCommissionRuleModel | null,
@@ -56,6 +104,10 @@ function getInitialValues(
   };
 }
 
+// -----------------------------------------------------------------------------
+// Form Props
+// -----------------------------------------------------------------------------
+
 interface CommissionRuleUpdateFormProps {
   readonly rule: AdminCommissionRuleModel;
   readonly loading: boolean;
@@ -64,6 +116,10 @@ interface CommissionRuleUpdateFormProps {
     payload: AdminUpdateCommissionRuleModel,
   ) => void | Promise<void>;
 }
+
+// -----------------------------------------------------------------------------
+// Update Form
+// -----------------------------------------------------------------------------
 
 function CommissionRuleUpdateForm({
   rule,
@@ -79,6 +135,10 @@ function CommissionRuleUpdateForm({
     null,
   );
 
+  // ---------------------------------------------------------------------------
+  // Field Updates
+  // ---------------------------------------------------------------------------
+
   function updateField(
     field: keyof FormValues,
     value: string,
@@ -90,6 +150,10 @@ function CommissionRuleUpdateForm({
 
     setValidationError(null);
   }
+
+  // ---------------------------------------------------------------------------
+  // Validation
+  // ---------------------------------------------------------------------------
 
   function validate(): string | null {
     const percentage = Number(values.percentage);
@@ -108,19 +172,19 @@ function CommissionRuleUpdateForm({
       return 'Effective from date is required.';
     }
 
-    if (Number.isNaN(new Date(values.effectiveFrom).getTime())) {
+    if (!isValidDateTimeLocal(values.effectiveFrom)) {
       return 'Enter a valid effective from date.';
     }
 
     if (values.effectiveTo) {
-      if (Number.isNaN(new Date(values.effectiveTo).getTime())) {
+      if (!isValidDateTimeLocal(values.effectiveTo)) {
         return 'Enter a valid effective to date.';
       }
 
-      if (
-        new Date(values.effectiveTo).getTime() <
-        new Date(values.effectiveFrom).getTime()
-      ) {
+      const effectiveFrom = new Date(values.effectiveFrom);
+      const effectiveTo = new Date(values.effectiveTo);
+
+      if (effectiveTo.getTime() < effectiveFrom.getTime()) {
         return 'Effective to date cannot be earlier than effective from date.';
       }
     }
@@ -136,6 +200,10 @@ function CommissionRuleUpdateForm({
     return null;
   }
 
+  // ---------------------------------------------------------------------------
+  // Submit
+  // ---------------------------------------------------------------------------
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -148,18 +216,22 @@ function CommissionRuleUpdateForm({
       return;
     }
 
-    const payload: AdminUpdateCommissionRuleModel = {
-      type: rule.type,
-      percentage: values.percentage.trim(),
-      effectiveFrom: toIsoDateTime(values.effectiveFrom),
-      effectiveTo: values.effectiveTo
-        ? toIsoDateTime(values.effectiveTo)
-        : null,
-      version: Number(values.version),
-      updatedAt: new Date().toISOString(),
-    };
-
     try {
+      const payload: AdminUpdateCommissionRuleModel = {
+        type: rule.type,
+        percentage: values.percentage.trim(),
+        effectiveFrom: toIsoDateTime(values.effectiveFrom),
+
+        ...(values.effectiveTo
+          ? {
+              effectiveTo: toIsoDateTime(values.effectiveTo),
+            }
+          : {}),
+
+        version: Number(values.version),
+        updatedAt: new Date().toISOString(),
+      };
+
       await onSubmit(payload);
     } catch {
       // Parent owns mutation error presentation.
@@ -167,23 +239,37 @@ function CommissionRuleUpdateForm({
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Render
+  // ---------------------------------------------------------------------------
+
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
+      {/* Commission Rule Information */}
+
       <div className="rounded-md border border-[var(--border)] bg-[var(--background-muted)] p-3">
         <div className="flex items-center justify-between gap-3">
           <span className="text-sm text-[var(--foreground-secondary)]">
             Commission type
           </span>
-          <span className="text-sm font-medium">{rule.type}</span>
+
+          <span className="text-sm font-medium">
+            {rule.type}
+          </span>
         </div>
 
         <div className="mt-2 flex items-center justify-between gap-3">
           <span className="text-sm text-[var(--foreground-secondary)]">
             Current status
           </span>
-          <span className="text-sm font-medium">{rule.status}</span>
+
+          <span className="text-sm font-medium">
+            {rule.status}
+          </span>
         </div>
       </div>
+
+      {/* Commission Percentage */}
 
       <Input
         label="Commission percentage"
@@ -201,6 +287,8 @@ function CommissionRuleUpdateForm({
         disabled={loading}
       />
 
+      {/* Effective From */}
+
       <Input
         label="Effective from"
         type="datetime-local"
@@ -212,6 +300,8 @@ function CommissionRuleUpdateForm({
         disabled={loading}
       />
 
+      {/* Effective To */}
+
       <Input
         label="Effective to"
         type="datetime-local"
@@ -222,6 +312,8 @@ function CommissionRuleUpdateForm({
         helperText="Leave empty if the rule has no end date."
         disabled={loading}
       />
+
+      {/* Version */}
 
       <Input
         label="Version"
@@ -236,6 +328,8 @@ function CommissionRuleUpdateForm({
         disabled={loading}
       />
 
+      {/* Validation Feedback */}
+
       {validationError && (
         <p
           role="alert"
@@ -245,10 +339,14 @@ function CommissionRuleUpdateForm({
         </p>
       )}
 
+      {/* Guidance */}
+
       <p className="text-xs text-[var(--foreground-secondary)]">
         Updating a rule does not activate or deactivate it.
         Lifecycle actions are handled separately.
       </p>
+
+      {/* Actions */}
 
       <div className="flex justify-end gap-2 pt-2">
         <Button
@@ -272,6 +370,10 @@ function CommissionRuleUpdateForm({
     </form>
   );
 }
+
+// -----------------------------------------------------------------------------
+// Dialog
+// -----------------------------------------------------------------------------
 
 export function CommissionRuleUpdateDialog({
   open,

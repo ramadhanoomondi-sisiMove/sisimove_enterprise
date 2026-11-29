@@ -35,9 +35,11 @@ import {
  * - lifecycle status;
  * - lifecycle timestamps;
  * - activation state;
- * - domain events.
+ * - domain events;
+ * - correlation metadata.
  *
- * Those values are owned by the Commercial Commission Rule domain.
+ * Those values are owned by the Commercial Commission Rule domain or
+ * generated at the application/request boundary.
  *
  * An undefined effectiveTo represents an open-ended commission rule.
  */
@@ -100,21 +102,6 @@ export class CreateCommercialCommissionRuleDto {
   @IsInt()
   @Min(1)
   public readonly version!: number;
-
-  // ===========================================================================
-  // Correlation
-  // ===========================================================================
-
-  /**
-   * Correlation identifier for distributed tracing and domain-event
-   * correlation.
-   *
-   * This value is supplied by the application/request boundary rather than
-   * being persisted as part of the Commercial Commission Rule entity.
-   */
-  @IsString()
-  @IsNotEmpty()
-  public readonly correlationId!: string;
 
   // ===========================================================================
   // Causation

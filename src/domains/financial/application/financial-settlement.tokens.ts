@@ -27,6 +27,7 @@
 //
 // Queries:
 //
+// - Get Settlements
 // - Get Settlement
 // - Get Settlement Items
 //
@@ -62,6 +63,8 @@ export const FINANCIAL_SETTLEMENT_TOKENS = {
   // ===========================================================================
 
   QUERY_HANDLERS: {
+    GET_ALL: Symbol('GetFinancialSettlementsHandler'),
+
     GET: Symbol('GetFinancialSettlementHandler'),
 
     GET_ITEMS: Symbol('GetFinancialSettlementItemsHandler'),

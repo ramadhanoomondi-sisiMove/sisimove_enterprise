@@ -144,6 +144,8 @@ export * from './get-all-financial-account-withdrawals.query';
 
 export * from './get-financial-settlement.query';
 
+export * from './get-financial-settlements.query';
+
 // -----------------------------------------------------------------------------
 // Financial Settlement Items
 // -----------------------------------------------------------------------------

@@ -103,7 +103,7 @@ export interface CreateAdminCommissionRuleRequest
   readonly type: AdminCommissionRuleModel['type'];
   readonly percentage: string;
   readonly effectiveFrom: string;
-  readonly effectiveTo?: string;
+  readonly effectiveTo?: string | null;
   readonly version: number;
 }
 

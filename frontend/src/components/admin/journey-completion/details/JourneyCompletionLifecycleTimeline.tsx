@@ -3,11 +3,15 @@ import { cn } from '@/foundation/utils/cn';
 
 import { JourneyCompletionDate } from '../shared/JourneyCompletionDate';
 
+// -----------------------------------------------------------------------------
+// Types
+// -----------------------------------------------------------------------------
+
 export interface JourneyCompletionLifecycleEvent {
   id: string;
   title: string;
   description?: string | null;
-  timestamp?: string | Date | null;
+  timestamp?: string | Date | number | null;
   variant?: 'default' | 'success' | 'warning' | 'danger';
 }
 
@@ -17,12 +21,45 @@ export interface JourneyCompletionLifecycleTimelineProps {
   emptyMessage?: string;
 }
 
+// -----------------------------------------------------------------------------
+// Constants
+// -----------------------------------------------------------------------------
+
 const EVENT_MARKER_STYLES = {
   default: 'bg-[var(--border-strong)]',
   success: 'bg-[var(--success)]',
   warning: 'bg-[var(--warning)]',
   danger: 'bg-[var(--danger)]',
 } as const;
+
+// -----------------------------------------------------------------------------
+// Timestamp Normalization
+// -----------------------------------------------------------------------------
+
+function normalizeTimestamp(
+  value: string | Date | number,
+): Date | null {
+  let date: Date;
+
+  if (value instanceof Date) {
+    date = value;
+  } else if (typeof value === 'number') {
+    // Support Unix seconds and JavaScript milliseconds.
+    const milliseconds = Math.abs(value) < 1e12
+      ? value * 1000
+      : value;
+
+    date = new Date(milliseconds);
+  } else {
+    date = new Date(value);
+  }
+
+  return Number.isFinite(date.getTime()) ? date : null;
+}
+
+// -----------------------------------------------------------------------------
+// Component
+// -----------------------------------------------------------------------------
 
 export function JourneyCompletionLifecycleTimeline({
   events,
@@ -31,15 +68,24 @@ export function JourneyCompletionLifecycleTimeline({
 }: JourneyCompletionLifecycleTimelineProps) {
   const recordedEvents = events
     .flatMap((event) => {
-      if (!event.timestamp) return [];
+      if (event.timestamp == null) {
+        return [];
+      }
 
-      const timestamp = new Date(event.timestamp).getTime();
+      const timestamp = normalizeTimestamp(event.timestamp);
 
-      if (!Number.isFinite(timestamp)) return [];
+      if (!timestamp) {
+        return [];
+      }
 
-      return [{ ...event, timestamp }];
+      return [{
+        ...event,
+        timestamp,
+      }];
     })
-    .sort((a, b) => a.timestamp - b.timestamp);
+    .sort(
+      (a, b) => a.timestamp.getTime() - b.timestamp.getTime(),
+    );
 
   if (recordedEvents.length === 0) {
     return (
@@ -72,6 +118,8 @@ export function JourneyCompletionLifecycleTimeline({
             key={event.id}
             className="relative flex gap-3"
           >
+            {/* Event Marker */}
+
             <div
               className="flex shrink-0 flex-col items-center"
               aria-hidden="true"
@@ -88,6 +136,8 @@ export function JourneyCompletionLifecycleTimeline({
                 <span className="mt-1 min-h-8 w-px flex-1 bg-[var(--border)]" />
               )}
             </div>
+
+            {/* Event Content */}
 
             <div
               className={cn(

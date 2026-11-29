@@ -417,7 +417,7 @@ export function BookingCommissionDirectoryContainer() {
 
                   <td className="whitespace-nowrap px-4 py-3">
                     <Link
-                      href={`/admin/finance/commissions/booking/${encodeURIComponent(commission.publicId)}`}
+                      href={`/admin/finance/commissions/bookings/${encodeURIComponent(commission.publicId)}`}
                       className="font-medium text-[var(--primary)] hover:underline"
                     >
                       View details

@@ -1,8 +1,8 @@
 
- // src/components/admin/commissions/shared/CommissionAmount.tsx
+// src/components/admin/commissions/shared/CommissionAmount.tsx
 
 import {
-  formatCurrencyMinorUnits,
+  formatCurrency,
 } from '@/foundation/formatters/currency';
 
 export interface CommissionAmountProps {
@@ -29,7 +29,7 @@ export function CommissionAmount({
         .join(' ')}
     >
       {Number.isFinite(amount)
-        ? formatCurrencyMinorUnits(amount, currency)
+        ? formatCurrency(amount, currency)
         : '—'}
     </span>
   );

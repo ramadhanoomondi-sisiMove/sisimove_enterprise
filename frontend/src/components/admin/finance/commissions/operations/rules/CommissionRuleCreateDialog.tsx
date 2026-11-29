@@ -1,6 +1,4 @@
 
-'use client';
-
 // -----------------------------------------------------------------------------
 // sisiMove Admin — Commission Rule Create Dialog
 // -----------------------------------------------------------------------------
@@ -14,7 +12,10 @@
 // - No API calls or mutations are performed here.
 // - The parent owns submission, loading, and error handling.
 // - Rule lifecycle status remains controlled by the backend.
+// - Date inputs use local datetime values and submit UTC ISO timestamps.
 // -----------------------------------------------------------------------------
+
+'use client';
 
 import { useState, type FormEvent } from 'react';
 
@@ -60,6 +61,32 @@ const INITIAL_FORM: CommissionRuleFormState = {
   effectiveTo: '',
   version: '1',
 };
+
+// -----------------------------------------------------------------------------
+// Date Helpers
+// -----------------------------------------------------------------------------
+
+/**
+ * Converts a local datetime-local input value into a UTC ISO timestamp.
+ */
+function toIsoDateTime(value: string): string {
+  const date = new Date(value);
+
+  if (!Number.isFinite(date.getTime())) {
+    throw new Error('Invalid date/time value.');
+  }
+
+  return date.toISOString();
+}
+
+/**
+ * Validates whether a datetime-local value represents a valid date.
+ */
+function isValidDateTimeLocal(value: string): boolean {
+  if (!value) return false;
+
+  return Number.isFinite(new Date(value).getTime());
+}
 
 // -----------------------------------------------------------------------------
 // Component
@@ -129,15 +156,25 @@ export function CommissionRuleCreateDialog({
       return 'Select the effective start date.';
     }
 
-    if (
-      form.effectiveTo &&
-      new Date(form.effectiveTo).getTime() <=
-        new Date(form.effectiveFrom).getTime()
-    ) {
-      return 'The effective end date must be later than the start date.';
+    if (!isValidDateTimeLocal(form.effectiveFrom)) {
+      return 'Enter a valid effective start date.';
+    }
+
+    if (form.effectiveTo) {
+      if (!isValidDateTimeLocal(form.effectiveTo)) {
+        return 'Enter a valid effective end date.';
+      }
+
+      const effectiveFrom = new Date(form.effectiveFrom);
+      const effectiveTo = new Date(form.effectiveTo);
+
+      if (effectiveTo.getTime() <= effectiveFrom.getTime()) {
+        return 'The effective end date must be later than the start date.';
+      }
     }
 
     if (
+      !form.version.trim() ||
       !Number.isInteger(version) ||
       version < 1
     ) {
@@ -163,17 +200,21 @@ export function CommissionRuleCreateDialog({
       return;
     }
 
-    const payload: AdminCreateCommissionRuleModel = {
-      type: form.type,
-      percentage: form.percentage.trim(),
-      effectiveFrom: new Date(form.effectiveFrom).toISOString(),
-      effectiveTo: form.effectiveTo
-        ? new Date(form.effectiveTo).toISOString()
-        : null,
-      version: Number(form.version),
-    };
-
     try {
+      const payload: AdminCreateCommissionRuleModel = {
+        type: form.type,
+        percentage: form.percentage.trim(),
+        effectiveFrom: toIsoDateTime(form.effectiveFrom),
+
+        ...(form.effectiveTo
+          ? {
+              effectiveTo: toIsoDateTime(form.effectiveTo),
+            }
+          : {}),
+
+        version: Number(form.version),
+      };
+
       await onSubmit(payload);
     } catch {
       // Submission errors are owned and displayed by the parent.
@@ -233,7 +274,7 @@ export function CommissionRuleCreateDialog({
         <Input
           label="Commission percentage"
           type="number"
-          min="0"
+          min="0.01"
           max="100"
           step="0.01"
           placeholder="e.g. 10"
@@ -243,6 +284,7 @@ export function CommissionRuleCreateDialog({
             updateField('percentage', event.target.value)
           }
           helperText="Enter a percentage greater than 0 and up to 100."
+          required
         />
 
         {/* Effective From */}
@@ -255,6 +297,7 @@ export function CommissionRuleCreateDialog({
           onChange={(event) =>
             updateField('effectiveFrom', event.target.value)
           }
+          required
         />
 
         {/* Effective To */}
@@ -283,6 +326,7 @@ export function CommissionRuleCreateDialog({
             updateField('version', event.target.value)
           }
           helperText="Enter the version number for this rule."
+          required
         />
 
         {/* Validation Error */}

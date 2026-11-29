@@ -509,6 +509,32 @@ export class PrismaFinancialSettlementRepository implements FinancialSettlementR
   }
 
   // ===========================================================================
+  // Find All
+  // ===========================================================================
+
+  /**
+   * Finds all Financial Settlement aggregates.
+   *
+   * Returns the complete aggregate graph for every Financial Settlement:
+   *
+   * FinancialSettlementAggregate
+   * └── FinancialSettlementEntity
+   *     └── FinancialSettlementItemEntity[]
+   *         └── FinancialSettlementAllocationEntity[]
+   *
+   * The shared findMany() helper:
+   *
+   * - Loads the complete aggregate graph.
+   * - Orders settlements by creation date, newest first.
+   * - Rehydrates each record through FinancialSettlementPrismaMapper.
+   *
+   * No filtering or pagination is applied.
+   */
+  public async findAll(): Promise<FinancialSettlementAggregate[]> {
+    return this.findMany({});
+  }
+
+  // ===========================================================================
   // Find By Public ID
   // ===========================================================================
 

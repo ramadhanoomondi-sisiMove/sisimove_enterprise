@@ -261,6 +261,7 @@ import {
   // ---------------------------------------------------------------------------
   // Financial Settlement
   // ---------------------------------------------------------------------------
+  GetFinancialSettlementsHandler,
   GetFinancialSettlementHandler,
   GetFinancialSettlementItemsHandler,
 
@@ -713,6 +714,11 @@ import { FinancialDisbursementAttemptSucceededSubscriber } from './application/s
     {
       provide: FINANCIAL_SETTLEMENT_TOKENS.COMMAND_HANDLERS.CANCEL,
       useClass: CancelFinancialSettlementHandler,
+    },
+
+    {
+      provide: FINANCIAL_SETTLEMENT_TOKENS.QUERY_HANDLERS.GET_ALL,
+      useClass: GetFinancialSettlementsHandler,
     },
 
     {

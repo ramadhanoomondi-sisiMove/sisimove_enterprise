@@ -1,3 +1,6 @@
+
+// src/components/admin/commissions/activity/CommissionRecentActivity.tsx
+
 import { Card } from '@/components/ui';
 import {
   CommissionAmount,
@@ -53,9 +56,9 @@ export function CommissionRecentActivity({
         </div>
       ) : (
         <div className="mt-5 divide-y divide-[var(--border-subtle)]">
-          {items.map((item) => (
+          {items.map((item, index) => (
             <div
-              key={item.publicId}
+              key={`${item.type}:${item.publicId || `activity-${index}`}`}
               className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
             >
               <div className="min-w-0 space-y-2">

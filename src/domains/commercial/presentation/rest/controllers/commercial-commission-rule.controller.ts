@@ -1,6 +1,13 @@
+
 // -----------------------------------------------------------------------------
 // Commercial Commission Rule — HTTP Controller
 // -----------------------------------------------------------------------------
+
+// -----------------------------------------------------------------------------
+// Node.js
+// -----------------------------------------------------------------------------
+
+import { randomUUID } from 'node:crypto';
 
 // -----------------------------------------------------------------------------
 // NestJS
@@ -115,6 +122,14 @@ import {
 } from '../dto/query';
 
 // -----------------------------------------------------------------------------
+// Presentation — Response Mapper
+// -----------------------------------------------------------------------------
+
+import { CommercialCommissionRuleResponseMapper } from '../mappers/commercial-commission-rule.response.mapper';
+
+import type { CommercialCommissionRuleResponse } from '../mappers/commercial-commission-rule.response.mapper';
+
+// -----------------------------------------------------------------------------
 // Controller
 // -----------------------------------------------------------------------------
 
@@ -193,11 +208,13 @@ export class CommercialCommissionRuleController {
   // ---------------------------------------------------------------------------
 
   @Get()
-  @RequirePermissions('commercial-commission-rule:read')
-  public async list(): Promise<CommercialCommissionRuleEntity[]> {
-    return this.listCommercialCommissionRulesHandler.execute(
+  @RequirePermissions('admin:read')
+  public async list(): Promise<CommercialCommissionRuleResponse[]> {
+    const rules = await this.listCommercialCommissionRulesHandler.execute(
       new ListCommercialCommissionRulesQuery(),
     );
+
+    return CommercialCommissionRuleResponseMapper.fromEntities(rules);
   }
 
   // ---------------------------------------------------------------------------
@@ -205,15 +222,20 @@ export class CommercialCommissionRuleController {
   // ---------------------------------------------------------------------------
 
   @Get('active')
-  @RequirePermissions('commercial-commission-rule:read')
+  @RequirePermissions('admin:read')
   public async getActive(
     @Query() dto: GetActiveCommercialCommissionRuleQueryDto,
-  ): Promise<CommercialCommissionRuleAggregate | null> {
-    return this.getActiveCommercialCommissionRuleHandler.execute(
-      new GetActiveCommercialCommissionRuleQuery(
-        CommercialCommissionType.create(dto.type),
-      ),
-    );
+  ): Promise<CommercialCommissionRuleResponse | null> {
+    const aggregate =
+      await this.getActiveCommercialCommissionRuleHandler.execute(
+        new GetActiveCommercialCommissionRuleQuery(
+          CommercialCommissionType.create(dto.type),
+        ),
+      );
+
+    return aggregate
+      ? CommercialCommissionRuleResponseMapper.toResponse(aggregate)
+      : null;
   }
 
   // ---------------------------------------------------------------------------
@@ -221,15 +243,20 @@ export class CommercialCommissionRuleController {
   // ---------------------------------------------------------------------------
 
   @Get('by-type')
-  @RequirePermissions('commercial-commission-rule:read')
+  @RequirePermissions('admin:read')
   public async getByType(
     @Query() dto: GetCommercialCommissionRuleByTypeQueryDto,
-  ): Promise<CommercialCommissionRuleAggregate | null> {
-    return this.getCommercialCommissionRuleByTypeHandler.execute(
-      new GetCommercialCommissionRuleByTypeQuery(
-        CommercialCommissionType.create(dto.type),
-      ),
-    );
+  ): Promise<CommercialCommissionRuleResponse | null> {
+    const aggregate =
+      await this.getCommercialCommissionRuleByTypeHandler.execute(
+        new GetCommercialCommissionRuleByTypeQuery(
+          CommercialCommissionType.create(dto.type),
+        ),
+      );
+
+    return aggregate
+      ? CommercialCommissionRuleResponseMapper.toResponse(aggregate)
+      : null;
   }
 
   // ---------------------------------------------------------------------------
@@ -237,16 +264,20 @@ export class CommercialCommissionRuleController {
   // ---------------------------------------------------------------------------
 
   @Get(':commercialCommissionRulePublicId')
-  @RequirePermissions('commercial-commission-rule:read')
+  @RequirePermissions('admin:read')
   public async get(
     @Param('commercialCommissionRulePublicId')
     commercialCommissionRulePublicId: string,
-  ): Promise<CommercialCommissionRuleAggregate | null> {
-    return this.getCommercialCommissionRuleHandler.execute(
+  ): Promise<CommercialCommissionRuleResponse | null> {
+    const aggregate = await this.getCommercialCommissionRuleHandler.execute(
       new GetCommercialCommissionRuleQuery(
         new CommercialCommissionRulePublicId(commercialCommissionRulePublicId),
       ),
     );
+
+    return aggregate
+      ? CommercialCommissionRuleResponseMapper.toResponse(aggregate)
+      : null;
   }
 
   // ===========================================================================
@@ -258,11 +289,11 @@ export class CommercialCommissionRuleController {
   // ---------------------------------------------------------------------------
 
   @Post()
-  @RequirePermissions('commercial-commission-rule:create')
+  @RequirePermissions('admin:read')
   public async create(
     @Body() dto: CreateCommercialCommissionRuleDto,
-  ): Promise<CommercialCommissionRuleAggregate> {
-    return this.createCommercialCommissionRuleHandler.execute(
+  ): Promise<CommercialCommissionRuleResponse> {
+    const aggregate = await this.createCommercialCommissionRuleHandler.execute(
       new CreateCommercialCommissionRuleCommand(
         CommercialCommissionType.create(dto.type),
 
@@ -276,10 +307,12 @@ export class CommercialCommissionRuleController {
 
         CommercialCommissionRuleVersion.create(dto.version),
 
-        dto.correlationId,
+        randomUUID(),
         dto.causationId,
       ),
     );
+
+    return CommercialCommissionRuleResponseMapper.toResponse(aggregate);
   }
 
   // ---------------------------------------------------------------------------
@@ -287,13 +320,13 @@ export class CommercialCommissionRuleController {
   // ---------------------------------------------------------------------------
 
   @Post(':commercialCommissionRulePublicId/update')
-  @RequirePermissions('commercial-commission-rule:update')
+  @RequirePermissions('admin:read')
   public async update(
     @Param('commercialCommissionRulePublicId')
     commercialCommissionRulePublicId: string,
     @Body() dto: UpdateCommercialCommissionRuleDto,
-  ): Promise<CommercialCommissionRuleAggregate> {
-    return this.updateCommercialCommissionRuleHandler.execute(
+  ): Promise<CommercialCommissionRuleResponse> {
+    const aggregate = await this.updateCommercialCommissionRuleHandler.execute(
       new UpdateCommercialCommissionRuleCommand(
         new CommercialCommissionRulePublicId(commercialCommissionRulePublicId),
 
@@ -311,10 +344,12 @@ export class CommercialCommissionRuleController {
 
         new Date(dto.updatedAt),
 
-        dto.correlationId,
+        randomUUID(),
         dto.causationId,
       ),
     );
+
+    return CommercialCommissionRuleResponseMapper.toResponse(aggregate);
   }
 
   // ---------------------------------------------------------------------------
@@ -322,20 +357,25 @@ export class CommercialCommissionRuleController {
   // ---------------------------------------------------------------------------
 
   @Post(':commercialCommissionRulePublicId/activate')
-  @RequirePermissions('commercial-commission-rule:activate')
+  @RequirePermissions('admin:read')
   public async activate(
     @Param('commercialCommissionRulePublicId')
     commercialCommissionRulePublicId: string,
     @Body() dto: ActivateCommercialCommissionRuleDto,
-  ): Promise<CommercialCommissionRuleAggregate> {
-    return this.activateCommercialCommissionRuleHandler.execute(
-      new ActivateCommercialCommissionRuleCommand(
-        new CommercialCommissionRulePublicId(commercialCommissionRulePublicId),
-        new Date(dto.activatedAt),
-        dto.correlationId,
-        dto.causationId,
-      ),
-    );
+  ): Promise<CommercialCommissionRuleResponse> {
+    const aggregate =
+      await this.activateCommercialCommissionRuleHandler.execute(
+        new ActivateCommercialCommissionRuleCommand(
+          new CommercialCommissionRulePublicId(
+            commercialCommissionRulePublicId,
+          ),
+          new Date(dto.activatedAt),
+          randomUUID(),
+          dto.causationId,
+        ),
+      );
+
+    return CommercialCommissionRuleResponseMapper.toResponse(aggregate);
   }
 
   // ---------------------------------------------------------------------------
@@ -343,20 +383,25 @@ export class CommercialCommissionRuleController {
   // ---------------------------------------------------------------------------
 
   @Post(':commercialCommissionRulePublicId/deactivate')
-  @RequirePermissions('commercial-commission-rule:deactivate')
+  @RequirePermissions('admin:read')
   public async deactivate(
     @Param('commercialCommissionRulePublicId')
     commercialCommissionRulePublicId: string,
     @Body() dto: DeactivateCommercialCommissionRuleDto,
-  ): Promise<CommercialCommissionRuleAggregate> {
-    return this.deactivateCommercialCommissionRuleHandler.execute(
-      new DeactivateCommercialCommissionRuleCommand(
-        new CommercialCommissionRulePublicId(commercialCommissionRulePublicId),
-        new Date(dto.deactivatedAt),
-        dto.correlationId,
-        dto.causationId,
-      ),
-    );
+  ): Promise<CommercialCommissionRuleResponse> {
+    const aggregate =
+      await this.deactivateCommercialCommissionRuleHandler.execute(
+        new DeactivateCommercialCommissionRuleCommand(
+          new CommercialCommissionRulePublicId(
+            commercialCommissionRulePublicId,
+          ),
+          new Date(dto.deactivatedAt),
+          randomUUID(),
+          dto.causationId,
+        ),
+      );
+
+    return CommercialCommissionRuleResponseMapper.toResponse(aggregate);
   }
 }
 

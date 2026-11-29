@@ -180,6 +180,24 @@ export interface FinancialSettlementRepository {
   // ===========================================================================
 
   /**
+   * Finds all Financial Settlement aggregates.
+   *
+   * Returns the complete aggregate graph for every matching Settlement:
+   *
+   * FinancialSettlementAggregate
+   * └── FinancialSettlementEntity
+   *     └── FinancialSettlementItemEntity[]
+   *         └── FinancialSettlementAllocationEntity[]
+   *
+   * This method provides the base collection retrieval capability.
+   *
+   * Filtering, sorting and pagination may be applied by the application
+   * query handler until dedicated persistence-level collection criteria
+   * are introduced.
+   */
+  findAll(): Promise<FinancialSettlementAggregate[]>;
+
+  /**
    * Finds a Financial Settlement aggregate by public identifier.
    *
    * The returned aggregate must contain the complete aggregate graph.

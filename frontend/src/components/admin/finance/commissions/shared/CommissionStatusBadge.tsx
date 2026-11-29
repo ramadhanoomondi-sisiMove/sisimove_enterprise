@@ -1,4 +1,4 @@
-// src/components/admin/commissions/shared/CommissionStatusBadge.tsx
+
 'use client';
 
 // -----------------------------------------------------------------------------
@@ -10,6 +10,7 @@
 // - Apply consistent semantic badge variants.
 // - Reuse the shared design-system Badge primitive.
 // - Keep commission status presentation consistent.
+// - Handle unexpected runtime status values safely.
 //
 // -----------------------------------------------------------------------------
 
@@ -72,6 +73,35 @@ export function CommissionStatusBadge({
   className,
 }: CommissionStatusBadgeProps) {
   const config = statusConfig[status];
+
+  // ---------------------------------------------------------------------------
+  // Runtime Validation
+  // ---------------------------------------------------------------------------
+
+  if (!config) {
+    console.error(
+      '[CommissionStatusBadge] Unsupported commission status:',
+      {
+        receivedStatus: status,
+        availableStatuses: Object.keys(statusConfig),
+        receivedType: typeof status,
+      },
+    );
+
+    return (
+      <Badge
+        variant="default"
+        size="sm"
+        className={className}
+      >
+        Unknown status
+      </Badge>
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Render
+  // ---------------------------------------------------------------------------
 
   return (
     <Badge

@@ -113,6 +113,14 @@ import {
 } from '../dto/query';
 
 // -----------------------------------------------------------------------------
+// Presentation — Response Mapper
+// -----------------------------------------------------------------------------
+
+import { CommercialEarningCommissionResponseMapper } from '../mappers/commercial-earning-commission.response.mapper';
+
+import type { CommercialEarningCommissionResponse } from '../mappers/commercial-earning-commission.response.mapper';
+
+// -----------------------------------------------------------------------------
 // Controller
 // -----------------------------------------------------------------------------
 
@@ -193,11 +201,14 @@ export class CommercialEarningCommissionController {
   // ---------------------------------------------------------------------------
 
   @Get()
-  @RequirePermissions('commercial-earning-commission:read')
-  public async list(): Promise<CommercialEarningCommissionAggregate[]> {
-    return this.listCommercialEarningCommissionsHandler.execute(
-      new ListCommercialEarningCommissionsQuery(),
-    );
+  @RequirePermissions('admin:read')
+  public async list(): Promise<CommercialEarningCommissionResponse[]> {
+    const aggregates =
+      await this.listCommercialEarningCommissionsHandler.execute(
+        new ListCommercialEarningCommissionsQuery(),
+      );
+
+    return CommercialEarningCommissionResponseMapper.fromAggregates(aggregates);
   }
 
   // ---------------------------------------------------------------------------
@@ -205,16 +216,21 @@ export class CommercialEarningCommissionController {
   // ---------------------------------------------------------------------------
 
   @Get('by-settlement')
-  @RequirePermissions('commercial-earning-commission:read')
+  @RequirePermissions('admin:read')
   public async getBySettlement(
     @Query() dto: GetCommercialEarningCommissionBySettlementQueryDto,
-  ): Promise<CommercialEarningCommissionAggregate | null> {
+  ): Promise<CommercialEarningCommissionResponse | null> {
     const settlementPublicId =
       new CommercialEarningCommissionSettlementPublicId(dto.settlementPublicId);
 
-    return this.getCommercialEarningCommissionBySettlementHandler.execute(
-      new GetCommercialEarningCommissionBySettlementQuery(settlementPublicId),
-    );
+    const aggregate =
+      await this.getCommercialEarningCommissionBySettlementHandler.execute(
+        new GetCommercialEarningCommissionBySettlementQuery(settlementPublicId),
+      );
+
+    return aggregate
+      ? CommercialEarningCommissionResponseMapper.toResponse(aggregate)
+      : null;
   }
 
   // ---------------------------------------------------------------------------
@@ -222,17 +238,20 @@ export class CommercialEarningCommissionController {
   // ---------------------------------------------------------------------------
 
   @Get('by-journey')
-  @RequirePermissions('commercial-earning-commission:read')
+  @RequirePermissions('admin:read')
   public async getByJourney(
     @Query() dto: GetCommercialEarningCommissionsByJourneyQueryDto,
-  ): Promise<CommercialEarningCommissionAggregate[]> {
+  ): Promise<CommercialEarningCommissionResponse[]> {
     const journeyPublicId = new CommercialEarningCommissionJourneyPublicId(
       dto.journeyPublicId,
     );
 
-    return this.getCommercialEarningCommissionsByJourneyHandler.execute(
-      new GetCommercialEarningCommissionsByJourneyQuery(journeyPublicId),
-    );
+    const aggregates =
+      await this.getCommercialEarningCommissionsByJourneyHandler.execute(
+        new GetCommercialEarningCommissionsByJourneyQuery(journeyPublicId),
+      );
+
+    return CommercialEarningCommissionResponseMapper.fromAggregates(aggregates);
   }
 
   // ---------------------------------------------------------------------------
@@ -240,17 +259,20 @@ export class CommercialEarningCommissionController {
   // ---------------------------------------------------------------------------
 
   @Get('by-provider')
-  @RequirePermissions('commercial-earning-commission:read')
+  @RequirePermissions('admin:read')
   public async getByProvider(
     @Query() dto: GetCommercialEarningCommissionsByProviderQueryDto,
-  ): Promise<CommercialEarningCommissionAggregate[]> {
+  ): Promise<CommercialEarningCommissionResponse[]> {
     const providerPublicId = new CommercialEarningCommissionProviderPublicId(
       dto.providerPublicId,
     );
 
-    return this.getCommercialEarningCommissionsByProviderHandler.execute(
-      new GetCommercialEarningCommissionsByProviderQuery(providerPublicId),
-    );
+    const aggregates =
+      await this.getCommercialEarningCommissionsByProviderHandler.execute(
+        new GetCommercialEarningCommissionsByProviderQuery(providerPublicId),
+      );
+
+    return CommercialEarningCommissionResponseMapper.fromAggregates(aggregates);
   }
 
   // ---------------------------------------------------------------------------
@@ -258,18 +280,22 @@ export class CommercialEarningCommissionController {
   // ---------------------------------------------------------------------------
 
   @Get(':commercialEarningCommissionPublicId')
-  @RequirePermissions('commercial-earning-commission:read')
+  @RequirePermissions('admin:read')
   public async get(
     @Param('commercialEarningCommissionPublicId')
     commercialEarningCommissionPublicId: string,
-  ): Promise<CommercialEarningCommissionAggregate | null> {
-    return this.getCommercialEarningCommissionHandler.execute(
+  ): Promise<CommercialEarningCommissionResponse | null> {
+    const aggregate = await this.getCommercialEarningCommissionHandler.execute(
       new GetCommercialEarningCommissionQuery(
         new CommercialEarningCommissionPublicId(
           commercialEarningCommissionPublicId,
         ),
       ),
     );
+
+    return aggregate
+      ? CommercialEarningCommissionResponseMapper.toResponse(aggregate)
+      : null;
   }
 
   // ===========================================================================
@@ -281,36 +307,39 @@ export class CommercialEarningCommissionController {
   // ---------------------------------------------------------------------------
 
   @Post()
-  @RequirePermissions('commercial-earning-commission:create')
+  @RequirePermissions('admin:read')
   public async create(
     @Body() dto: CreateCommercialEarningCommissionDto,
-  ): Promise<CommercialEarningCommissionAggregate> {
-    return this.createCommercialEarningCommissionHandler.execute(
-      new CreateCommercialEarningCommissionCommand(
-        new CommercialCommissionRulePublicId(dto.commissionRulePublicId),
+  ): Promise<CommercialEarningCommissionResponse> {
+    const aggregate =
+      await this.createCommercialEarningCommissionHandler.execute(
+        new CreateCommercialEarningCommissionCommand(
+          new CommercialCommissionRulePublicId(dto.commissionRulePublicId),
 
-        new CommercialEarningCommissionJourneyPublicId(dto.journeyPublicId),
+          new CommercialEarningCommissionJourneyPublicId(dto.journeyPublicId),
 
-        new CommercialEarningCommissionSettlementPublicId(
-          dto.settlementPublicId,
+          new CommercialEarningCommissionSettlementPublicId(
+            dto.settlementPublicId,
+          ),
+
+          new CommercialEarningCommissionProviderPublicId(dto.providerPublicId),
+
+          CommercialEarningCommissionPercentage.create(dto.percentage),
+
+          CommercialEarningCommissionBaseAmount.create(dto.baseAmount),
+
+          CommercialEarningCommissionAmount.create(dto.commissionAmount),
+
+          CommercialEarningCommissionNetAmount.create(dto.netAmount),
+
+          CommercialEarningCommissionCurrency.create(dto.currency),
+
+          dto.correlationId,
+          dto.causationId,
         ),
+      );
 
-        new CommercialEarningCommissionProviderPublicId(dto.providerPublicId),
-
-        CommercialEarningCommissionPercentage.create(dto.percentage),
-
-        CommercialEarningCommissionBaseAmount.create(dto.baseAmount),
-
-        CommercialEarningCommissionAmount.create(dto.commissionAmount),
-
-        CommercialEarningCommissionNetAmount.create(dto.netAmount),
-
-        CommercialEarningCommissionCurrency.create(dto.currency),
-
-        dto.correlationId,
-        dto.causationId,
-      ),
-    );
+    return CommercialEarningCommissionResponseMapper.toResponse(aggregate);
   }
 
   // ---------------------------------------------------------------------------
@@ -318,22 +347,25 @@ export class CommercialEarningCommissionController {
   // ---------------------------------------------------------------------------
 
   @Post(':commercialEarningCommissionPublicId/assess')
-  @RequirePermissions('commercial-earning-commission:assess')
+  @RequirePermissions('admin:read')
   public async assess(
     @Param('commercialEarningCommissionPublicId')
     commercialEarningCommissionPublicId: string,
     @Body() dto: AssessCommercialEarningCommissionDto,
-  ): Promise<CommercialEarningCommissionAggregate> {
-    return this.assessCommercialEarningCommissionHandler.execute(
-      new AssessCommercialEarningCommissionCommand(
-        new CommercialEarningCommissionPublicId(
-          commercialEarningCommissionPublicId,
+  ): Promise<CommercialEarningCommissionResponse> {
+    const aggregate =
+      await this.assessCommercialEarningCommissionHandler.execute(
+        new AssessCommercialEarningCommissionCommand(
+          new CommercialEarningCommissionPublicId(
+            commercialEarningCommissionPublicId,
+          ),
+          new Date(dto.assessedAt),
+          dto.correlationId,
+          dto.causationId,
         ),
-        new Date(dto.assessedAt),
-        dto.correlationId,
-        dto.causationId,
-      ),
-    );
+      );
+
+    return CommercialEarningCommissionResponseMapper.toResponse(aggregate);
   }
 
   // ---------------------------------------------------------------------------
@@ -341,22 +373,25 @@ export class CommercialEarningCommissionController {
   // ---------------------------------------------------------------------------
 
   @Post(':commercialEarningCommissionPublicId/cancel')
-  @RequirePermissions('commercial-earning-commission:cancel')
+  @RequirePermissions('admin:read')
   public async cancel(
     @Param('commercialEarningCommissionPublicId')
     commercialEarningCommissionPublicId: string,
     @Body() dto: CancelCommercialEarningCommissionDto,
-  ): Promise<CommercialEarningCommissionAggregate> {
-    return this.cancelCommercialEarningCommissionHandler.execute(
-      new CancelCommercialEarningCommissionCommand(
-        new CommercialEarningCommissionPublicId(
-          commercialEarningCommissionPublicId,
+  ): Promise<CommercialEarningCommissionResponse> {
+    const aggregate =
+      await this.cancelCommercialEarningCommissionHandler.execute(
+        new CancelCommercialEarningCommissionCommand(
+          new CommercialEarningCommissionPublicId(
+            commercialEarningCommissionPublicId,
+          ),
+          new Date(dto.cancelledAt),
+          dto.correlationId,
+          dto.causationId,
         ),
-        new Date(dto.cancelledAt),
-        dto.correlationId,
-        dto.causationId,
-      ),
-    );
+      );
+
+    return CommercialEarningCommissionResponseMapper.toResponse(aggregate);
   }
 }
 

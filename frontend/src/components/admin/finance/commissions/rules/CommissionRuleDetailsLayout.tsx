@@ -1,22 +1,25 @@
 
-// -----------------------------------------------------------------------------
-// sisiMove Admin — Commission Rule Details Layout
-// -----------------------------------------------------------------------------
-//
-// Responsibilities:
-// - Fetch a commission rule by public ID.
-// - Handle missing IDs, loading states, and query errors.
-// - Compose the commission rule detail panels.
-// - Coordinate commission rule operations.
-// - Display operation dialogs and mutation feedback.
-//
-// Architecture:
-// - The detail hook owns server data and query state.
-// - The operations hook owns mutations and cache invalidation.
-// - Individual panels receive the commission rule model.
-// - The parent controls which actions are available.
-// - Backend lifecycle rules remain authoritative.
-// -----------------------------------------------------------------------------
+/**
+ * -----------------------------------------------------------------------------
+ * sisiMove Admin — Commission Rule Details Layout
+ * -----------------------------------------------------------------------------
+ *
+ * Responsibilities:
+ * - Fetch a commission rule by public ID.
+ * - Handle missing IDs, loading states, and query errors.
+ * - Compose the commission rule detail panels.
+ * - Coordinate commission rule operations.
+ * - Display operation dialogs and mutation feedback.
+ *
+ * Architecture:
+ * - The detail hook owns server data and query state.
+ * - The operations hook owns mutations and cache invalidation.
+ * - Individual panels receive the commission rule model.
+ * - The frontend displays available operation entry points.
+ * - The backend exclusively enforces user permissions and
+ *   commission rule lifecycle rules.
+ * -----------------------------------------------------------------------------
+ */
 
 'use client';
 
@@ -57,12 +60,27 @@ import type {
 } from '@/features/admin/finance/commissions/models';
 
 // -----------------------------------------------------------------------------
+// Operation Actions
+// -----------------------------------------------------------------------------
+
+/**
+ * Display all commission rule operations in the frontend.
+ *
+ * These are interface entry points only.
+ * The backend remains responsible for authorization and lifecycle validation.
+ */
+const COMMISSION_RULE_ACTIONS: readonly CommissionRuleAction[] = [
+  'update',
+  'activate',
+  'deactivate',
+];
+
+// -----------------------------------------------------------------------------
 // Props
 // -----------------------------------------------------------------------------
 
 export interface CommissionRuleDetailsLayoutProps {
   readonly rulePublicId?: string;
-  readonly availableActions?: readonly CommissionRuleAction[];
   readonly className?: string;
 }
 
@@ -101,7 +119,6 @@ function CommissionRuleDetailsSkeleton() {
 
 export function CommissionRuleDetailsLayout({
   rulePublicId,
-  availableActions = [],
   className,
 }: CommissionRuleDetailsLayoutProps) {
   const publicId = rulePublicId?.trim() ?? '';
@@ -311,13 +328,11 @@ export function CommissionRuleDetailsLayout({
           </div>
         }
         actions={
-          availableActions.length > 0 ? (
-            <CommissionRuleActionsMenu
-              availableActions={availableActions}
-              onAction={openAction}
-              disabled={isOperating}
-            />
-          ) : undefined
+          <CommissionRuleActionsMenu
+            availableActions={COMMISSION_RULE_ACTIONS}
+            onAction={openAction}
+            disabled={isOperating}
+          />
         }
       />
 

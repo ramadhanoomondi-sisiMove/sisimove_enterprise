@@ -132,6 +132,7 @@ import {
 import {
   GetFinancialSettlementItemsQuery,
   GetFinancialSettlementQuery,
+  GetFinancialSettlementsQuery,
 } from '../../../application/queries';
 
 // -----------------------------------------------------------------------------
@@ -225,7 +226,11 @@ export class FinancialSettlementsController {
     // -------------------------------------------------------------------------
     // Query Handlers
     // -------------------------------------------------------------------------
-
+    @Inject(FINANCIAL_SETTLEMENT_TOKENS.QUERY_HANDLERS.GET_ALL)
+    private readonly getFinancialSettlementsHandler: QueryHandler<
+      GetFinancialSettlementsQuery,
+      readonly FinancialSettlementAggregate[]
+    >,
     @Inject(FINANCIAL_SETTLEMENT_TOKENS.QUERY_HANDLERS.GET)
     private readonly getFinancialSettlementHandler: QueryHandler<
       GetFinancialSettlementQuery,
@@ -242,7 +247,33 @@ export class FinancialSettlementsController {
   // ===========================================================================
   // Queries
   // ===========================================================================
+  // ---------------------------------------------------------------------------
+  // Get Financial Settlements
+  // ---------------------------------------------------------------------------
 
+  /**
+   * Returns all Financial Settlement aggregates.
+   *
+   * The query handler owns retrieval and aggregate rehydration.
+   *
+   * Every aggregate is mapped into its REST response representation.
+   *
+   * The controller does not access persistence directly or expose domain
+   * entities and value objects through the HTTP boundary.
+   */
+  @Get()
+  @RequirePermissions('financial-settlement:read')
+  public async getAll(): Promise<
+    ReturnType<typeof FinancialSettlementResponseMapper.toResponse>[]
+  > {
+    const aggregates = await this.getFinancialSettlementsHandler.execute(
+      new GetFinancialSettlementsQuery(),
+    );
+
+    return aggregates.map((aggregate) =>
+      FinancialSettlementResponseMapper.toResponse(aggregate),
+    );
+  }
   // ---------------------------------------------------------------------------
   // Get Financial Settlement
   // ---------------------------------------------------------------------------

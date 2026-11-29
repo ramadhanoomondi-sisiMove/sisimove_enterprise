@@ -140,6 +140,8 @@ export * from './get-financial-settlement.handler';
 
 export * from './get-financial-settlement-items.handler';
 
+export * from './get-financial-settlements.handler';
+
 // -----------------------------------------------------------------------------
 // Financial Account Withdrawal
 // -----------------------------------------------------------------------------

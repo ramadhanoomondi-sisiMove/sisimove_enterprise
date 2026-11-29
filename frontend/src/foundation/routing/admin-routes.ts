@@ -1,4 +1,4 @@
-
+//src/foundation/routing/admin-routes.ts
 /* -----------------------------------------------------------------------------
  * sisiMove — Admin Routes
  * -----------------------------------------------------------------------------
@@ -220,14 +220,40 @@ export const ADMIN_ROUTES = {
   FINANCE_COMMISSION_RULE: (rulePublicId: string) =>
     `/admin/finance/commissions/rules/${encodeURIComponent(rulePublicId)}`,
 
+  
   // ---------------------------------------------------------------------------
   // Settlements
   // ---------------------------------------------------------------------------
 
+  /**
+   * Financial Settlements collection.
+   *
+   * Main entry point for settlement administration.
+   */
   FINANCE_SETTLEMENTS: '/admin/finance/settlements',
 
+  /**
+   * Individual financial settlement details.
+   */
   FINANCE_SETTLEMENT: (settlementPublicId: string) =>
     `/admin/finance/settlements/${encodeURIComponent(settlementPublicId)}`,
+
+
+  /**
+   * Individual settlement item details.
+   *
+   * Settlement items are nested under their parent settlement because
+   * the item detail query requires the parent settlement public ID.
+   */
+  FINANCE_SETTLEMENT_ITEM: (
+    settlementPublicId: string,
+    itemPublicId: string,
+  ) =>
+    `/admin/finance/settlements/${encodeURIComponent(settlementPublicId)}/items/${encodeURIComponent(itemPublicId)}`,
+
+  // ---------------------------------------------------------------------------
+  // Provider Settlements
+  // ---------------------------------------------------------------------------
 
   FINANCE_PROVIDER_SETTLEMENTS: '/admin/finance/provider-settlements',
 
