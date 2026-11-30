@@ -1,16 +1,18 @@
-// -----------------------------------------------------------------------------
-// Financial Disbursement Application Tokens
-// -----------------------------------------------------------------------------
-//
-// Central dependency-injection tokens for the Financial Disbursement
-// application layer.
-//
-// Covers:
-// - repository
-// - command handlers
-// - query handlers
-//
-// -----------------------------------------------------------------------------
+/**
+ * -----------------------------------------------------------------------------
+ * Financial Disbursement Application Tokens
+ * -----------------------------------------------------------------------------
+ *
+ * Central dependency-injection tokens for the Financial Disbursement
+ * application layer.
+ *
+ * Covers:
+ * - repository
+ * - command handlers
+ * - query handlers
+ *
+ * -----------------------------------------------------------------------------
+ */
 
 export const FINANCIAL_DISBURSEMENT_TOKENS = {
   // ===========================================================================
@@ -41,6 +43,8 @@ export const FINANCIAL_DISBURSEMENT_TOKENS = {
 
   QUERY_HANDLERS: {
     GET: Symbol('GetFinancialDisbursementHandler'),
+
+    GET_ALL: Symbol('GetFinancialDisbursementsHandler'),
 
     GET_ATTEMPTS: Symbol('GetFinancialDisbursementAttemptsHandler'),
   } as const,

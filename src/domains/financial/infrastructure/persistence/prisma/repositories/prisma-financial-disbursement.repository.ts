@@ -116,7 +116,11 @@ import type { Prisma } from '@prisma/client';
 // Repository Contract
 // -----------------------------------------------------------------------------
 
-import type { FinancialDisbursementRepository } from '../../../../domain/repositories/financial-disbursement.repository';
+import type {
+  FinancialDisbursementCollectionCriteria,
+  FinancialDisbursementCollectionResult,
+  FinancialDisbursementRepository,
+} from '../../../../domain/repositories/financial-disbursement.repository';
 
 // -----------------------------------------------------------------------------
 // Aggregate
@@ -747,6 +751,235 @@ export class PrismaFinancialDisbursementRepository implements FinancialDisbursem
     }
 
     return FinancialDisbursementPrismaMapper.toDomain(record);
+  }
+
+  // ===========================================================================
+  // Find All
+  // ===========================================================================
+
+  /**
+   * Retrieves Financial Disbursement aggregates using optional collection
+   * criteria.
+   *
+   * When no filters are supplied, all Financial Disbursements across all
+   * source Financial Accounts are eligible for retrieval.
+   *
+   * Filtering, ordering, pagination and total-count calculation are performed
+   * at the database boundary.
+   *
+   * Every returned record is fully rehydrated, including:
+   *
+   * - source Financial Account;
+   * - immutable destination snapshot;
+   * - all aggregate-owned execution attempts.
+   *
+   * IMPORTANT:
+   *
+   * - Uses the ambient Prisma client.
+   * - Does not create its own transaction.
+   * - Uses identical filtering criteria for findMany and count.
+   * - Applies a stable secondary ordering by internal ID.
+   * - Does not expose Prisma persistence models.
+   */
+  public async findAll(
+    criteria: FinancialDisbursementCollectionCriteria,
+  ): Promise<FinancialDisbursementCollectionResult> {
+    // -------------------------------------------------------------------------
+    // Validate Pagination
+    // -------------------------------------------------------------------------
+
+    if (!Number.isInteger(criteria.skip) || criteria.skip < 0) {
+      throw new FinancialDisbursementException(
+        'Financial Disbursement collection skip must be a non-negative integer.',
+      );
+    }
+
+    if (!Number.isInteger(criteria.take) || criteria.take <= 0) {
+      throw new FinancialDisbursementException(
+        'Financial Disbursement collection take must be a positive integer.',
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Validate Date Range
+    // -------------------------------------------------------------------------
+
+    if (
+      criteria.requestedFrom !== undefined &&
+      Number.isNaN(criteria.requestedFrom.getTime())
+    ) {
+      throw new FinancialDisbursementException(
+        'Financial Disbursement requested-from date is invalid.',
+      );
+    }
+
+    if (
+      criteria.requestedTo !== undefined &&
+      Number.isNaN(criteria.requestedTo.getTime())
+    ) {
+      throw new FinancialDisbursementException(
+        'Financial Disbursement requested-to date is invalid.',
+      );
+    }
+
+    if (
+      criteria.requestedFrom !== undefined &&
+      criteria.requestedTo !== undefined &&
+      criteria.requestedFrom > criteria.requestedTo
+    ) {
+      throw new FinancialDisbursementException(
+        'Financial Disbursement requested-from date cannot be later than the requested-to date.',
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Build Collection Filters
+    // -------------------------------------------------------------------------
+
+    const where: Prisma.FinancialDisbursementWhereInput = {};
+
+    // Lifecycle statuses.
+
+    if (criteria.statuses !== undefined) {
+      where.status = {
+        in: criteria.statuses.map((status) => status.value),
+      };
+    }
+
+    // Source Financial Account.
+
+    if (criteria.sourceAccountPublicId !== undefined) {
+      const accountId = await this.resolveAccountId(
+        criteria.sourceAccountPublicId,
+      );
+
+      where.sourceAccountId = accountId;
+    }
+
+    // Originating business reference.
+
+    if (criteria.reference !== undefined) {
+      const referenceType = criteria.reference.type.value.trim();
+
+      const referencePublicId = criteria.reference.publicId.value.trim();
+
+      if (!referenceType || !referencePublicId) {
+        throw new FinancialDisbursementException(
+          'Financial Disbursement reference type and public ID must not be empty.',
+        );
+      }
+
+      where.referenceType = referenceType;
+      where.referencePublicId = referencePublicId;
+    }
+
+    // Requested-at date range.
+
+    if (
+      criteria.requestedFrom !== undefined ||
+      criteria.requestedTo !== undefined
+    ) {
+      where.requestedAt = {
+        ...(criteria.requestedFrom !== undefined
+          ? { gte: criteria.requestedFrom }
+          : {}),
+
+        ...(criteria.requestedTo !== undefined
+          ? { lte: criteria.requestedTo }
+          : {}),
+      };
+    }
+
+    // -------------------------------------------------------------------------
+    // Build Deterministic Ordering
+    // -------------------------------------------------------------------------
+
+    let primaryOrder: Prisma.FinancialDisbursementOrderByWithRelationInput;
+
+    switch (criteria.sortBy) {
+      case 'requestedAt':
+        primaryOrder = {
+          requestedAt: criteria.sortDirection,
+        };
+        break;
+
+      case 'createdAt':
+        primaryOrder = {
+          createdAt: criteria.sortDirection,
+        };
+        break;
+
+      case 'amount':
+        primaryOrder = {
+          amount: criteria.sortDirection,
+        };
+        break;
+
+      case 'status':
+        primaryOrder = {
+          status: criteria.sortDirection,
+        };
+        break;
+
+      default: {
+        const exhaustiveCheck: never = criteria.sortBy;
+
+        void exhaustiveCheck;
+
+        throw new Error('Unsupported financial disbursement sort field.');
+      }
+    }
+
+    const orderBy: Prisma.FinancialDisbursementOrderByWithRelationInput[] = [
+      primaryOrder,
+
+      // Stable secondary ordering when primary values are equal.
+      {
+        id: 'asc',
+      },
+    ];
+
+    // -------------------------------------------------------------------------
+    // Retrieve Collection and Total Count
+    // -------------------------------------------------------------------------
+
+    const [records, totalItems] = await Promise.all([
+      this.prisma.financialDisbursement.findMany({
+        where,
+
+        include: {
+          sourceAccount: true,
+          attempts: true,
+        },
+
+        orderBy,
+
+        skip: criteria.skip,
+
+        take: criteria.take,
+      }),
+
+      this.prisma.financialDisbursement.count({
+        where,
+      }),
+    ]);
+
+    // -------------------------------------------------------------------------
+    // Rehydrate Aggregates
+    // -------------------------------------------------------------------------
+
+    const items = records.map((record) =>
+      FinancialDisbursementPrismaMapper.toDomain(record),
+    );
+
+    // -------------------------------------------------------------------------
+    // Return Collection Result
+    // -------------------------------------------------------------------------
+
+    return {
+      items,
+      totalItems,
+    };
   }
 
   // ===========================================================================

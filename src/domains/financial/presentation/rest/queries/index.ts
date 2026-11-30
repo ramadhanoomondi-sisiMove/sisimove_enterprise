@@ -115,6 +115,8 @@ export { GetFinancialAccountWithdrawalsByStatusQueryDto } from './get-financial-
 
 export { GetFinancialDisbursementQueryDto } from './get-financial-disbursement.query.dto';
 
+export { GetFinancialDisbursementsQueryDto } from './get-financial-disbursements-query.dto';
+
 // -----------------------------------------------------------------------------
 // Financial Disbursement Attempts
 // -----------------------------------------------------------------------------

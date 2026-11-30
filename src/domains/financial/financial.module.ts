@@ -270,6 +270,7 @@ import {
   // ---------------------------------------------------------------------------
   GetFinancialDisbursementHandler,
   GetFinancialDisbursementAttemptsHandler,
+  GetFinancialDisbursementsHandler,
   CountFinancialPaymentsQueryHandler,
 } from './application/query-handlers';
 
@@ -768,6 +769,11 @@ import { FinancialDisbursementAttemptSucceededSubscriber } from './application/s
     {
       provide: FINANCIAL_DISBURSEMENT_TOKENS.QUERY_HANDLERS.GET,
       useClass: GetFinancialDisbursementHandler,
+    },
+
+    {
+      provide: FINANCIAL_DISBURSEMENT_TOKENS.QUERY_HANDLERS.GET_ALL,
+      useClass: GetFinancialDisbursementsHandler,
     },
 
     {

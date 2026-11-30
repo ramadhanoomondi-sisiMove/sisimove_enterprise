@@ -48,6 +48,7 @@ import {
   Inject,
   Param,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 
@@ -100,6 +101,7 @@ import {
 import {
   GetFinancialDisbursementAttemptsQuery,
   GetFinancialDisbursementQuery,
+  GetFinancialDisbursementsQuery,
 } from '../../../application/queries';
 
 // -----------------------------------------------------------------------------
@@ -115,6 +117,15 @@ import type { FinancialDisbursementAggregate } from '../../../domain/aggregates/
 import type { FinancialDisbursementAttemptEntity } from '../../../domain/entities/financial-disbursement-attempt.entity';
 
 // -----------------------------------------------------------------------------
+// Domain — Repository Criteria
+// -----------------------------------------------------------------------------
+
+import type {
+  FinancialDisbursementCollectionCriteria,
+  FinancialDisbursementCollectionResult,
+} from '../../../domain/repositories/financial-disbursement.repository';
+
+// -----------------------------------------------------------------------------
 // Domain — Value Objects
 // -----------------------------------------------------------------------------
 
@@ -123,6 +134,8 @@ import {
   FinancialAccountPublicId,
   FinancialAccountWithdrawalDestination,
   FinancialDisbursementPublicId,
+  FinancialDisbursementStatus,
+  FinancialDisbursementStatusValue,
   FinancialReferencePublicId,
   FinancialReferenceType,
   Money,
@@ -147,6 +160,7 @@ import {
 import {
   GetFinancialDisbursementAttemptsQueryDto,
   GetFinancialDisbursementQueryDto,
+  GetFinancialDisbursementsQueryDto,
 } from '../queries';
 
 // -----------------------------------------------------------------------------
@@ -158,6 +172,24 @@ import {
   type FinancialDisbursementAttemptResponse,
   type FinancialDisbursementResponse,
 } from '../mappers/financial-disbursement-response.mapper';
+
+// =============================================================================
+// Collection Response
+// =============================================================================
+
+/**
+ * REST response for a paginated Financial Disbursement collection.
+ *
+ * items:
+ *   Aggregates mapped into REST response objects for the requested page.
+ *
+ * totalItems:
+ *   Total matching records before pagination.
+ */
+export interface FinancialDisbursementsCollectionResponse {
+  readonly items: FinancialDisbursementResponse[];
+  readonly totalItems: number;
+}
 
 // =============================================================================
 // Controller
@@ -210,6 +242,12 @@ export class FinancialDisbursementsController {
     // Query Handlers
     // -------------------------------------------------------------------------
 
+    @Inject(FINANCIAL_DISBURSEMENT_TOKENS.QUERY_HANDLERS.GET_ALL)
+    private readonly getFinancialDisbursementsHandler: QueryHandler<
+      GetFinancialDisbursementsQuery,
+      FinancialDisbursementCollectionResult
+    >,
+
     @Inject(FINANCIAL_DISBURSEMENT_TOKENS.QUERY_HANDLERS.GET)
     private readonly getFinancialDisbursementHandler: QueryHandler<
       GetFinancialDisbursementQuery,
@@ -226,6 +264,123 @@ export class FinancialDisbursementsController {
   // ===========================================================================
   // Queries
   // ===========================================================================
+
+  // ---------------------------------------------------------------------------
+  // Get Financial Disbursements
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Retrieves a filtered and paginated collection of Financial Disbursements.
+   *
+   * Collection scope:
+   *
+   * - All source Financial Accounts by default.
+   * - Optional status filtering.
+   * - Optional source Financial Account filtering.
+   * - Optional business reference filtering.
+   * - Optional requested-date range.
+   * - Explicit sorting.
+   * - Pagination.
+   *
+   * Filtering, sorting, pagination and counting are delegated to the
+   * FinancialDisbursementRepository through the application query handler.
+   */
+
+  @Get()
+  @RequirePermissions('financial-disbursement:read')
+  public async getAll(
+    @Query() query: GetFinancialDisbursementsQueryDto,
+  ): Promise<FinancialDisbursementsCollectionResponse> {
+    // -------------------------------------------------------------------------
+    // Collection Criteria
+    // -------------------------------------------------------------------------
+
+    const criteria: FinancialDisbursementCollectionCriteria = {
+      // -----------------------------------------------------------------------
+      // Status Filter
+      // -----------------------------------------------------------------------
+
+      statuses: query.statuses?.map((status) =>
+        FinancialDisbursementStatus.create(
+          status as FinancialDisbursementStatusValue,
+        ),
+      ),
+
+      // -----------------------------------------------------------------------
+      // Source Financial Account Filter
+      // -----------------------------------------------------------------------
+
+      sourceAccountPublicId:
+        query.sourceAccountPublicId !== undefined
+          ? new FinancialAccountPublicId(query.sourceAccountPublicId)
+          : undefined,
+
+      // -----------------------------------------------------------------------
+      // Business Reference Filter
+      // -----------------------------------------------------------------------
+
+      reference:
+        query.referenceType !== undefined &&
+        query.referencePublicId !== undefined
+          ? {
+              type: FinancialReferenceType.create(query.referenceType),
+              publicId: FinancialReferencePublicId.create(
+                query.referencePublicId,
+              ),
+            }
+          : undefined,
+
+      // -----------------------------------------------------------------------
+      // Requested Date Range
+      // -----------------------------------------------------------------------
+
+      requestedFrom:
+        query.requestedFrom !== undefined
+          ? new Date(query.requestedFrom)
+          : undefined,
+
+      requestedTo:
+        query.requestedTo !== undefined
+          ? new Date(query.requestedTo)
+          : undefined,
+
+      // -----------------------------------------------------------------------
+      // Pagination
+      // -----------------------------------------------------------------------
+
+      skip: query.skip,
+
+      take: query.take,
+
+      // -----------------------------------------------------------------------
+      // Sorting
+      // -----------------------------------------------------------------------
+
+      sortBy: query.sortBy,
+
+      sortDirection: query.sortDirection,
+    };
+
+    // -------------------------------------------------------------------------
+    // Application Query
+    // -------------------------------------------------------------------------
+
+    const result = await this.getFinancialDisbursementsHandler.execute(
+      new GetFinancialDisbursementsQuery(criteria),
+    );
+
+    // -------------------------------------------------------------------------
+    // REST Response
+    // -------------------------------------------------------------------------
+
+    return {
+      items: result.items.map((aggregate) =>
+        FinancialDisbursementResponseMapper.toResponse(aggregate),
+      ),
+
+      totalItems: result.totalItems,
+    };
+  }
 
   // ---------------------------------------------------------------------------
   // Get Financial Disbursement Attempts

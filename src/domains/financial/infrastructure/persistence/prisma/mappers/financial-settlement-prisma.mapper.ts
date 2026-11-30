@@ -285,30 +285,16 @@ export class FinancialSettlementPrismaMapper {
     }
 
     // -------------------------------------------------------------------------
-    // Settlement Root
-    // -------------------------------------------------------------------------
-
-    const settlement = this.settlementToDomain(record);
-
-    // -------------------------------------------------------------------------
     // Settlement Items
     // -------------------------------------------------------------------------
 
     const items = record.items.map((item) => this.itemToDomain(item));
 
     // -------------------------------------------------------------------------
-    // Attach Items Through Aggregate Root
+    // Rehydrate Settlement Root With Existing Items
     // -------------------------------------------------------------------------
 
-    for (const item of items) {
-      settlement.addItem(item);
-    }
-
-    // -------------------------------------------------------------------------
-    // Restore Persistence Timestamp
-    // -------------------------------------------------------------------------
-
-    settlement.setUpdatedAt(record.updatedAt);
+    const settlement = this.settlementToDomain(record, items);
 
     // -------------------------------------------------------------------------
     // Aggregate Rehydration
@@ -327,6 +313,7 @@ export class FinancialSettlementPrismaMapper {
    */
   public static settlementToDomain(
     record: PrismaFinancialSettlement,
+    items: FinancialSettlementItemEntity[] = [],
   ): FinancialSettlementEntity {
     // -------------------------------------------------------------------------
     // Public Identity
@@ -358,7 +345,7 @@ export class FinancialSettlementPrismaMapper {
     // Entity
     // -------------------------------------------------------------------------
 
-    return new FinancialSettlementEntity(
+    return FinancialSettlementEntity.rehydrate(
       {
         status,
 
@@ -366,8 +353,7 @@ export class FinancialSettlementPrismaMapper {
 
         totalAmount,
 
-        // Items are aggregate-owned and attached separately.
-        items: [],
+        items,
 
         startedAt: record.startedAt ?? undefined,
 

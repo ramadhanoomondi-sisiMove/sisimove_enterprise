@@ -176,7 +176,56 @@ export class FinancialSettlementEntity extends Entity<
       new FinancialSettlementPublicId(),
     );
   }
+  // ---------------------------------------------------------------------------
+  // Persistence Rehydration
+  // ---------------------------------------------------------------------------
 
+  /**
+   * Rehydrates a persisted Financial Settlement.
+   *
+   * Unlike create(), rehydration restores existing items and does not execute
+   * new-item business operations.
+   *
+   * Structural aggregate invariants remain enforced.
+   */
+  public static rehydrate(
+    props: FinancialSettlementProps,
+    id: UniqueEntityId,
+    publicId: FinancialSettlementPublicId,
+  ): FinancialSettlementEntity {
+    const itemPublicIds = new Set<string>();
+
+    for (const item of props.items) {
+      if (!item.settlementId.equals(id)) {
+        throw new Error(
+          'Financial Settlement Item belongs to a different Financial Settlement',
+        );
+      }
+
+      if (!item.amount.currency.equals(props.currency)) {
+        throw new Error(
+          'Financial Settlement Item currency must match Financial Settlement currency',
+        );
+      }
+
+      if (itemPublicIds.has(item.publicId.value)) {
+        throw new Error(
+          `Financial Settlement Item "${item.publicId.value}" is already part of this Financial Settlement`,
+        );
+      }
+
+      itemPublicIds.add(item.publicId.value);
+    }
+
+    return new FinancialSettlementEntity(
+      {
+        ...props,
+        items: [...props.items],
+      },
+      id,
+      publicId,
+    );
+  }
   // ---------------------------------------------------------------------------
   // Identity
   // ---------------------------------------------------------------------------

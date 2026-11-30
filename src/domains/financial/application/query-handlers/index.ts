@@ -197,6 +197,8 @@ export * from './get-financial-account-withdrawals-by-status.handler';
 
 export * from './get-financial-disbursement.handler';
 
+export * from './get-financial-disbursements.handler';
+
 // -----------------------------------------------------------------------------
 // Financial Disbursement Attempts
 // -----------------------------------------------------------------------------

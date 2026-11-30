@@ -14,6 +14,7 @@
  * - Filtering execution remains in useAdminSettlements.
  * -----------------------------------------------------------------------------
  */
+'use client';
 
 import { useCallback, useState } from 'react';
 

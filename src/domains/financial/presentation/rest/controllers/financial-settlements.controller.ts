@@ -112,6 +112,7 @@ import type { QueryHandler } from '../../../../../foundation/kernel/application/
 
 import { FINANCIAL_SETTLEMENT_TOKENS } from '../../../application/financial-settlement.tokens';
 
+import type { FinancialSettlementItemEntity } from '../../../domain/entities/financial-settlement-item.entity';
 // -----------------------------------------------------------------------------
 // Application — Commands
 // -----------------------------------------------------------------------------
@@ -240,7 +241,7 @@ export class FinancialSettlementsController {
     @Inject(FINANCIAL_SETTLEMENT_TOKENS.QUERY_HANDLERS.GET_ITEMS)
     private readonly getFinancialSettlementItemsHandler: QueryHandler<
       GetFinancialSettlementItemsQuery,
-      FinancialSettlementAggregate | null
+      readonly FinancialSettlementItemEntity[]
     >,
   ) {}
 
@@ -262,7 +263,7 @@ export class FinancialSettlementsController {
    * entities and value objects through the HTTP boundary.
    */
   @Get()
-  @RequirePermissions('financial-settlement:read')
+  @RequirePermissions('settlement:read')
   public async getAll(): Promise<
     ReturnType<typeof FinancialSettlementResponseMapper.toResponse>[]
   > {
@@ -286,7 +287,7 @@ export class FinancialSettlementsController {
    * The controller never exposes domain entities or value objects directly.
    */
   @Get(':settlementPublicId')
-  @RequirePermissions('financial-settlement:read')
+  @RequirePermissions('settlement:read')
   public async get(
     @Param('settlementPublicId') settlementPublicId: string,
   ): Promise<ReturnType<
@@ -316,26 +317,36 @@ export class FinancialSettlementsController {
    *
    * The controller does not access persistence directly.
    */
+  // ---------------------------------------------------------------------------
+  // Get Financial Settlement Items
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Returns the Settlement Items belonging to a Financial Settlement.
+   *
+   * Retrieval remains a query responsibility.
+   *
+   * Settlement Items remain aggregate-owned entities.
+   * The query handler returns their readonly collection.
+   *
+   * The controller maps domain entities into REST response DTOs.
+   */
   @Get(':settlementPublicId/items')
-  @RequirePermissions('financial-settlement:read')
+  @RequirePermissions('settlement:read')
   public async getItems(
     @Param('settlementPublicId') settlementPublicId: string,
   ): Promise<
     ReturnType<typeof FinancialSettlementResponseMapper.fromItemEntities>
   > {
-    const aggregate = await this.getFinancialSettlementItemsHandler.execute(
+    const items = await this.getFinancialSettlementItemsHandler.execute(
       new GetFinancialSettlementItemsQuery(
         new FinancialSettlementPublicId(settlementPublicId),
       ),
     );
 
-    if (aggregate === null) {
-      return [];
-    }
-
     return FinancialSettlementResponseMapper.fromItemEntities(
-      aggregate.settlement.items,
-      aggregate.settlement.publicId.value,
+      items,
+      settlementPublicId,
     );
   }
 
@@ -356,7 +367,7 @@ export class FinancialSettlementsController {
    * policy and does not begin processing automatically.
    */
   @Post()
-  @RequirePermissions('financial-settlement:create')
+  @RequirePermissions('settlement:manage')
   public async create(
     @Body() dto: CreateFinancialSettlementRequestDto,
   ): Promise<ReturnType<typeof FinancialSettlementResponseMapper.toResponse>> {
@@ -419,7 +430,7 @@ export class FinancialSettlementsController {
    * The aggregate validates whether processing is allowed.
    */
   @Post(':settlementPublicId/process')
-  @RequirePermissions('financial-settlement:process')
+  @RequirePermissions('settlement:manage')
   public async process(
     @Param('settlementPublicId') settlementPublicId: string,
     @Body() dto: ProcessFinancialSettlementRequestDto,
@@ -471,7 +482,7 @@ export class FinancialSettlementsController {
    * correlation metadata.
    */
   @Post(':settlementPublicId/items/:itemPublicId/allocate')
-  @RequirePermissions('financial-settlement:allocate')
+  @RequirePermissions('settlement:manage')
   public async allocateItem(
     @Param('settlementPublicId') settlementPublicId: string,
     @Param('itemPublicId') itemPublicId: string,
@@ -527,7 +538,7 @@ export class FinancialSettlementsController {
    * invariants have been satisfied.
    */
   @Post(':settlementPublicId/complete')
-  @RequirePermissions('financial-settlement:complete')
+  @RequirePermissions('settlement:manage')
   public async complete(
     @Param('settlementPublicId') settlementPublicId: string,
     @Body() dto: CompleteFinancialSettlementRequestDto,
@@ -577,7 +588,7 @@ export class FinancialSettlementsController {
    * provider credentials, tokens, secrets, or private provider payloads.
    */
   @Post(':settlementPublicId/fail')
-  @RequirePermissions('financial-settlement:fail')
+  @RequirePermissions('settlement:manage')
   public async fail(
     @Param('settlementPublicId') settlementPublicId: string,
     @Body() dto: FailFinancialSettlementRequestDto,
@@ -635,7 +646,7 @@ export class FinancialSettlementsController {
    * transactions or mutate Financial Account balances.
    */
   @Post(':settlementPublicId/cancel')
-  @RequirePermissions('financial-settlement:cancel')
+  @RequirePermissions('settlement:manage')
   public async cancel(
     @Param('settlementPublicId') settlementPublicId: string,
     @Body() dto: CancelFinancialSettlementRequestDto,

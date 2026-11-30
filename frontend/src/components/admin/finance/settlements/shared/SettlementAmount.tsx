@@ -1,13 +1,14 @@
-
 import {
-  formatCurrencyMinorUnits,
+  formatCurrency,
 } from '@/foundation/formatters/currency';
 
 // -----------------------------------------------------------------------------
 // sisiMove Admin — Settlement Amount
 // -----------------------------------------------------------------------------
 //
-// Monetary amounts are supplied in integer minor currency units.
+// Settlement amounts supplied to this component are expressed in major
+// currency units.
+//
 // Formatting and currency precision are delegated to the foundation formatter.
 // -----------------------------------------------------------------------------
 
@@ -31,7 +32,7 @@ export function SettlementAmount({
         className,
       ].filter(Boolean).join(' ')}
     >
-      {formatCurrencyMinorUnits(amount, currency)}
+      {formatCurrency(amount, currency)}
     </span>
   );
 }

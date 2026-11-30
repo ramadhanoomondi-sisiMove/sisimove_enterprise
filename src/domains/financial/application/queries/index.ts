@@ -173,6 +173,8 @@ export * from './get-financial-settlement-items.query';
 
 export * from './get-financial-disbursement.query';
 
+export * from './get-financial-disbursements.query';
+
 // -----------------------------------------------------------------------------
 // Financial Disbursement Attempts
 // -----------------------------------------------------------------------------
