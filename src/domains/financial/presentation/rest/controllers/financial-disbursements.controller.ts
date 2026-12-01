@@ -287,7 +287,7 @@ export class FinancialDisbursementsController {
    */
 
   @Get()
-  @RequirePermissions('financial-disbursement:read')
+  @RequirePermissions('admin:read')
   public async getAll(
     @Query() query: GetFinancialDisbursementsQueryDto,
   ): Promise<FinancialDisbursementsCollectionResponse> {
@@ -389,7 +389,7 @@ export class FinancialDisbursementsController {
   // This route MUST remain before the generic /:disbursementPublicId route.
 
   @Get(':disbursementPublicId/attempts')
-  @RequirePermissions('financial-disbursement:read')
+  @RequirePermissions('admin:read')
   public async getAttempts(
     @Param() params: GetFinancialDisbursementAttemptsQueryDto,
   ): Promise<FinancialDisbursementAttemptResponse[]> {
@@ -407,7 +407,7 @@ export class FinancialDisbursementsController {
   // ---------------------------------------------------------------------------
 
   @Get(':disbursementPublicId')
-  @RequirePermissions('financial-disbursement:read')
+  @RequirePermissions('admin:read')
   public async get(
     @Param() params: GetFinancialDisbursementQueryDto,
   ): Promise<FinancialDisbursementResponse> {
@@ -429,7 +429,7 @@ export class FinancialDisbursementsController {
   // ---------------------------------------------------------------------------
 
   @Post()
-  @RequirePermissions('financial-disbursement:create')
+  @RequirePermissions('financial:manage')
   public async create(
     @Body() dto: CreateFinancialDisbursementRequestDto,
   ): Promise<FinancialDisbursementResponse> {
@@ -487,7 +487,7 @@ export class FinancialDisbursementsController {
   // ---------------------------------------------------------------------------
 
   @Post('process')
-  @RequirePermissions('financial-disbursement:process')
+  @RequirePermissions('financial:manage')
   public async process(
     @Body() dto: ProcessFinancialDisbursementRequestDto,
   ): Promise<FinancialDisbursementResponse> {
@@ -506,7 +506,7 @@ export class FinancialDisbursementsController {
   // ---------------------------------------------------------------------------
 
   @Post('complete')
-  @RequirePermissions('financial-disbursement:complete')
+  @RequirePermissions('financial:manage')
   public async complete(
     @Body() dto: CompleteFinancialDisbursementRequestDto,
   ): Promise<FinancialDisbursementResponse> {
@@ -525,7 +525,7 @@ export class FinancialDisbursementsController {
   // ---------------------------------------------------------------------------
 
   @Post('fail')
-  @RequirePermissions('financial-disbursement:fail')
+  @RequirePermissions('financial:manage')
   public async fail(
     @Body() dto: FailFinancialDisbursementRequestDto,
   ): Promise<FinancialDisbursementResponse> {
@@ -545,7 +545,7 @@ export class FinancialDisbursementsController {
   // ---------------------------------------------------------------------------
 
   @Post('cancel')
-  @RequirePermissions('financial-disbursement:cancel')
+  @RequirePermissions('financial:manage')
   public async cancel(
     @Body() dto: CancelFinancialDisbursementRequestDto,
   ): Promise<FinancialDisbursementResponse> {

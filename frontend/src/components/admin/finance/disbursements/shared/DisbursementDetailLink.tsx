@@ -10,19 +10,19 @@
  * - Next.js Link owns navigation.
  * - The caller supplies the destination route.
  * - This component does not construct route paths.
+ * - The caller controls the link content.
  * -----------------------------------------------------------------------------
  */
 
 import Link from 'next/link';
 
 import type { LinkProps } from 'next/link';
-
 import type { ReactNode } from 'react';
 
 import { cn } from '@/foundation/utils/cn';
 
 // =============================================================================
-// Component
+// Props
 // =============================================================================
 
 export interface DisbursementDetailLinkProps {
@@ -30,6 +30,10 @@ export interface DisbursementDetailLinkProps {
   readonly children?: ReactNode;
   readonly className?: string;
 }
+
+// =============================================================================
+// Component
+// =============================================================================
 
 export function DisbursementDetailLink({
   href,

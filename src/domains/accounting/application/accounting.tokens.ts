@@ -1,50 +1,57 @@
-// -----------------------------------------------------------------------------
-// Accounting — Application DI Tokens
-// -----------------------------------------------------------------------------
-//
-// Central dependency-injection tokens for the Accounting application layer.
-//
-// Covers:
-//
-// - repositories;
-// - command handlers;
-// - query handlers.
-//
-// Aggregate boundaries:
-//
-// AccountingAccountAggregate
-// └── AccountingAccountEntity
-//
-// AccountingPeriodAggregate
-// └── AccountingPeriodEntity
-//
-// AccountingJournalAggregate
-// └── AccountingJournalEntity
-//     └── AccountingJournalEntryEntity
-//         └── AccountingJournalLineEntity
-//
-// IMPORTANT:
-//
-// Accounting is responsible for:
-//
-// - chart-of-accounts lifecycle;
-// - accounting-period lifecycle;
-// - journal creation;
-// - journal entry composition;
-// - journal-line composition;
-// - journal balancing;
-// - journal posting;
-// - journal reversal.
-//
-// Repository implementations are provided by infrastructure.
-//
-// The application layer depends only on repository abstractions and MUST NOT
-// import concrete persistence implementations directly.
-//
-// Concrete infrastructure implementations are bound to these tokens by the
-// infrastructure dependency-injection layer.
-//
-// -----------------------------------------------------------------------------
+/**
+ * -----------------------------------------------------------------------------
+ * Accounting — Application DI Tokens
+ * -----------------------------------------------------------------------------
+ *
+ * Central dependency-injection tokens for the Accounting application layer.
+ *
+ * Covers:
+ *
+ * - repositories;
+ * - command handlers;
+ * - query handlers.
+ *
+ * Aggregate boundaries:
+ *
+ * AccountingAccountAggregate
+ * └── AccountingAccountEntity
+ *
+ * AccountingPeriodAggregate
+ * └── AccountingPeriodEntity
+ *
+ * AccountingJournalAggregate
+ * └── AccountingJournalEntity
+ *     └── AccountingJournalEntryEntity
+ *         └── AccountingJournalLineEntity
+ *
+ * IMPORTANT:
+ *
+ * Accounting is responsible for:
+ *
+ * - chart-of-accounts lifecycle;
+ * - accounting-period lifecycle;
+ * - journal creation;
+ * - journal entry composition;
+ * - journal-line composition;
+ * - journal balancing;
+ * - journal posting;
+ * - journal reversal.
+ *
+ * Reporting is a separate, read-only application capability.
+ *
+ * Reporting repositories provide projections over persisted accounting
+ * information. They do not replace or modify aggregate repositories.
+ *
+ * Repository implementations are provided by infrastructure.
+ *
+ * The application layer depends only on repository abstractions and MUST NOT
+ * import concrete persistence implementations directly.
+ *
+ * Concrete infrastructure implementations are bound to these tokens by the
+ * infrastructure dependency-injection layer.
+ *
+ * -----------------------------------------------------------------------------
+ */
 
 // =============================================================================
 // Accounting Tokens
@@ -83,6 +90,17 @@ export const ACCOUNTING_TOKENS = {
      * Infrastructure provides the concrete persistence implementation.
      */
     ACCOUNTING_JOURNAL: Symbol('AccountingJournalRepository'),
+
+    /**
+     * Accounting Report Read Repository.
+     *
+     * Provides read-only reporting projections over persisted accounting
+     * information.
+     *
+     * This is deliberately separate from aggregate repositories because
+     * reporting queries do not rehydrate or mutate accounting aggregates.
+     */
+    ACCOUNTING_REPORT_READ: Symbol('AccountingReportReadRepository'),
   } as const,
 
   // ===========================================================================
@@ -224,11 +242,46 @@ export const ACCOUNTING_TOKENS = {
     GET_ACCOUNTING_JOURNALS_BY_SOURCE: Symbol(
       'GetAccountingJournalsBySourceHandler',
     ),
+
+    // =========================================================================
+    // Accounting Reporting
+    // =========================================================================
+
+    /**
+     * Retrieves the Accounting Trial Balance as of a specified date.
+     *
+     * Reporting is read-only and uses the dedicated report read repository.
+     */
+    GET_ACCOUNTING_TRIAL_BALANCE: Symbol('GetAccountingTrialBalanceHandler'),
+
+    /**
+     * Retrieves the General Ledger for a specific Accounting Account.
+     */
+    GET_ACCOUNTING_GENERAL_LEDGER: Symbol('GetAccountingGeneralLedgerHandler'),
+
+    /**
+     * Retrieves the Accounting Journal Register.
+     */
+    GET_ACCOUNTING_JOURNAL_REGISTER: Symbol(
+      'GetAccountingJournalRegisterHandler',
+    ),
+
+    /**
+     * Retrieves the Accounting Income Statement.
+     */
+    GET_ACCOUNTING_INCOME_STATEMENT: Symbol(
+      'GetAccountingIncomeStatementHandler',
+    ),
+
+    /**
+     * Retrieves the Accounting Balance Sheet as of a specified date.
+     */
+    GET_ACCOUNTING_BALANCE_SHEET: Symbol('GetAccountingBalanceSheetHandler'),
   } as const,
 } as const;
 
-// -----------------------------------------------------------------------------
+// =============================================================================
 // Default Export
-// -----------------------------------------------------------------------------
+// =============================================================================
 
 export default ACCOUNTING_TOKENS;

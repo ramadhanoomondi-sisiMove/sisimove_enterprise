@@ -1,4 +1,4 @@
-//src/foundation/routing/admin-routes.ts
+
 /* -----------------------------------------------------------------------------
  * sisiMove — Admin Routes
  * -----------------------------------------------------------------------------
@@ -25,7 +25,6 @@
  *
  * It does NOT authenticate users, authorize administrators, enforce permissions,
  * perform navigation, redirect users, or fetch/mutate application data.
- * Those responsibilities belong to their respective application boundaries.
  *
  * -------------------------------------------------------------------------- */
 
@@ -184,13 +183,6 @@ export const ADMIN_ROUTES = {
   // Commissions
   // ---------------------------------------------------------------------------
 
-  /**
-   * Commission Management landing page.
-   *
-   * This is the main entry point for commission administration.
-   * It provides navigation to booking commissions, earning commissions,
-   * and commission rules.
-   */
   FINANCE_COMMISSIONS: '/admin/finance/commissions',
 
   // ---------------------------------------------------------------------------
@@ -220,31 +212,15 @@ export const ADMIN_ROUTES = {
   FINANCE_COMMISSION_RULE: (rulePublicId: string) =>
     `/admin/finance/commissions/rules/${encodeURIComponent(rulePublicId)}`,
 
-  
   // ---------------------------------------------------------------------------
   // Settlements
   // ---------------------------------------------------------------------------
 
-  /**
-   * Financial Settlements collection.
-   *
-   * Main entry point for settlement administration.
-   */
   FINANCE_SETTLEMENTS: '/admin/finance/settlements',
 
-  /**
-   * Individual financial settlement details.
-   */
   FINANCE_SETTLEMENT: (settlementPublicId: string) =>
     `/admin/finance/settlements/${encodeURIComponent(settlementPublicId)}`,
 
-
-  /**
-   * Individual settlement item details.
-   *
-   * Settlement items are nested under their parent settlement because
-   * the item detail query requires the parent settlement public ID.
-   */
   FINANCE_SETTLEMENT_ITEM: (
     settlementPublicId: string,
     itemPublicId: string,
@@ -291,16 +267,36 @@ export const ADMIN_ROUTES = {
   // Accounting
   // ---------------------------------------------------------------------------
 
+  /**
+   * Accounting control center landing page.
+   * Displays the Accounting overview and navigation to its resource areas.
+   */
   FINANCE_ACCOUNTING: '/admin/finance/accounting',
+
+  // Accounts
 
   FINANCE_ACCOUNTING_ACCOUNTS: '/admin/finance/accounting/accounts',
 
-  FINANCE_ACCOUNTING_PERIODS: '/admin/finance/accounting/periods',
+  FINANCE_ACCOUNTING_ACCOUNT: (accountPublicId: string) =>
+    `/admin/finance/accounting/accounts/${encodeURIComponent(accountPublicId)}`,
+
+  // Journals
 
   FINANCE_ACCOUNTING_JOURNALS: '/admin/finance/accounting/journals',
 
   FINANCE_ACCOUNTING_JOURNAL: (journalPublicId: string) =>
     `/admin/finance/accounting/journals/${encodeURIComponent(journalPublicId)}`,
+
+  // Periods
+
+  FINANCE_ACCOUNTING_PERIODS: '/admin/finance/accounting/periods',
+
+  FINANCE_ACCOUNTING_PERIOD: (periodPublicId: string) =>
+    `/admin/finance/accounting/periods/${encodeURIComponent(periodPublicId)}`,
+
+  // Reports
+
+  FINANCE_ACCOUNTING_REPORTS: '/admin/finance/accounting/reports',
 
   // ---------------------------------------------------------------------------
   // Backwards-Compatible Financial Routes

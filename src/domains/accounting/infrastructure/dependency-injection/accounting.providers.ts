@@ -5,11 +5,16 @@
 // Infrastructure dependency-injection providers for the Accounting bounded
 // context.
 //
-// The Accounting application layer depends on repository abstractions:
+// The Accounting application layer depends on repository abstractions.
 //
+// Aggregate repositories:
 // - AccountingAccountRepository;
+// - AccountingCalendarRepository;
 // - AccountingPeriodRepository;
 // - AccountingJournalRepository.
+//
+// Reporting read repository:
+// - AccountingReportReadRepository.
 //
 // This provider file binds those abstractions to their concrete Prisma
 // persistence implementations.
@@ -30,27 +35,40 @@
 //                      │       ▼
 //                      │   PrismaAccountingAccountRepository
 //                      │
+//                      ├── ACCOUNTING_CALENDAR
+//                      │       │
+//                      │       ▼
+//                      │   PrismaAccountingCalendarRepository
+//                      │
 //                      ├── ACCOUNTING_PERIOD
 //                      │       │
 //                      │       ▼
 //                      │   PrismaAccountingPeriodRepository
 //                      │
-//                      └── ACCOUNTING_JOURNAL
+//                      ├── ACCOUNTING_JOURNAL
+//                      │       │
+//                      │       ▼
+//                      │   PrismaAccountingJournalRepository
+//                      │
+//                      └── ACCOUNTING_REPORT_READ
 //                              │
 //                              ▼
-//                         PrismaAccountingJournalRepository
+//                         PrismaAccountingReportReadRepository
 //
 // -----------------------------------------------------------------------------
 //
 // IMPORTANT:
 //
-// The application layer resolves repository abstractions through:
+// Aggregate repositories are responsible for aggregate persistence.
 //
-//     ACCOUNTING_TOKENS.REPOSITORIES.ACCOUNTING_ACCOUNT
-//     ACCOUNTING_TOKENS.REPOSITORIES.ACCOUNTING_PERIOD
-//     ACCOUNTING_TOKENS.REPOSITORIES.ACCOUNTING_JOURNAL
+// The reporting read repository is responsible for read-only reporting
+// projections over persisted accounting information.
 //
-// It does NOT import or depend on Prisma repository implementations.
+// The reporting read repository is NOT an aggregate repository and does not
+// replace or extend the Accounting Journal aggregate repository.
+//
+// The application layer resolves repository abstractions through
+// ACCOUNTING_TOKENS and does NOT import concrete Prisma implementations.
 //
 // -----------------------------------------------------------------------------
 //
@@ -61,7 +79,7 @@
 //
 // Application orchestration remains inside command/query handlers.
 //
-// Persistence remains inside infrastructure.
+// Persistence and reporting data access remain inside infrastructure.
 //
 // -----------------------------------------------------------------------------
 
@@ -78,16 +96,23 @@ import type { Provider } from '@nestjs/common';
 import { ACCOUNTING_TOKENS } from '../../application/accounting.tokens';
 
 // -----------------------------------------------------------------------------
-// Infrastructure — Persistence
+// Infrastructure — Aggregate Persistence
 // -----------------------------------------------------------------------------
 
 import { PrismaAccountingAccountRepository } from '../persistence/prisma/repositories/prisma-accounting-account.repository';
+
+import { PrismaAccountingCalendarRepository } from '../persistence/prisma/repositories/prisma-accounting-calendar.repository';
 
 import { PrismaAccountingPeriodRepository } from '../persistence/prisma/repositories/prisma-accounting-period.repository';
 
 import { PrismaAccountingJournalRepository } from '../persistence/prisma/repositories/prisma-accounting-journal.repository';
 
-import { PrismaAccountingCalendarRepository } from '../persistence/prisma/repositories/prisma-accounting-calendar.repository';
+// -----------------------------------------------------------------------------
+// Infrastructure — Reporting Persistence
+// -----------------------------------------------------------------------------
+
+import { PrismaAccountingReportReadRepository } from '../persistence/prisma/repositories/prisma-accounting-report-read.repository';
+
 // =============================================================================
 // Providers
 // =============================================================================
@@ -96,16 +121,6 @@ export const ACCOUNTING_PROVIDERS: Provider[] = [
   // ===========================================================================
   // Accounting Account Repository
   // ===========================================================================
-  //
-  // Application abstraction:
-  //
-  //     ACCOUNTING_TOKENS.REPOSITORIES.ACCOUNTING_ACCOUNT
-  //
-  // Infrastructure implementation:
-  //
-  //     PrismaAccountingAccountRepository
-  //
-  // ---------------------------------------------------------------------------
 
   {
     provide: ACCOUNTING_TOKENS.REPOSITORIES.ACCOUNTING_ACCOUNT,
@@ -113,58 +128,68 @@ export const ACCOUNTING_PROVIDERS: Provider[] = [
   },
 
   // ===========================================================================
-  // Accounting Period Repository
-  // ===========================================================================
-  //
-  // Application abstraction:
-  //
-  //     ACCOUNTING_TOKENS.REPOSITORIES.ACCOUNTING_PERIOD
-  //
-  // Infrastructure implementation:
-  //
-  //     PrismaAccountingPeriodRepository
-  //
-  // ---------------------------------------------------------------------------
-
-  {
-    provide: ACCOUNTING_TOKENS.REPOSITORIES.ACCOUNTING_PERIOD,
-    useClass: PrismaAccountingPeriodRepository,
-  },
-  // ===========================================================================
   // Accounting Calendar Repository
   // ===========================================================================
-  //
-  // Application abstraction:
-  //
-  //     ACCOUNTING_TOKENS.REPOSITORIES.ACCOUNTING_CALENDAR
-  //
-  // Infrastructure implementation:
-  //
-  //     PrismaAccountingCalendarRepository
-  //
-  // ---------------------------------------------------------------------------
 
   {
     provide: ACCOUNTING_TOKENS.REPOSITORIES.ACCOUNTING_CALENDAR,
     useClass: PrismaAccountingCalendarRepository,
   },
+
+  // ===========================================================================
+  // Accounting Period Repository
+  // ===========================================================================
+
+  {
+    provide: ACCOUNTING_TOKENS.REPOSITORIES.ACCOUNTING_PERIOD,
+    useClass: PrismaAccountingPeriodRepository,
+  },
+
   // ===========================================================================
   // Accounting Journal Repository
   // ===========================================================================
-  //
-  // Application abstraction:
-  //
-  //     ACCOUNTING_TOKENS.REPOSITORIES.ACCOUNTING_JOURNAL
-  //
-  // Infrastructure implementation:
-  //
-  //     PrismaAccountingJournalRepository
-  //
-  // ---------------------------------------------------------------------------
 
   {
     provide: ACCOUNTING_TOKENS.REPOSITORIES.ACCOUNTING_JOURNAL,
     useClass: PrismaAccountingJournalRepository,
+  },
+
+  // ===========================================================================
+  // Accounting Reporting — Read Repository
+  // ===========================================================================
+  //
+  // Application abstraction:
+  //
+  //     ACCOUNTING_TOKENS.REPOSITORIES.ACCOUNTING_REPORT_READ
+  //
+  // Application port:
+  //
+  //     AccountingReportReadRepository
+  //
+  // Infrastructure implementation:
+  //
+  //     PrismaAccountingReportReadRepository
+  //
+  // ---------------------------------------------------------------------------
+  //
+  // Provides read-only reporting data retrieval for:
+  // - Trial Balance;
+  // - General Ledger;
+  // - Journal Register;
+  // - Income Statement;
+  // - Balance Sheet.
+  //
+  // The repository delegates report composition and calculations to the
+  // registered application projection services.
+  //
+  // It remains separate from aggregate persistence and does not mutate
+  // Accounting records.
+  //
+  // ---------------------------------------------------------------------------
+
+  {
+    provide: ACCOUNTING_TOKENS.REPOSITORIES.ACCOUNTING_REPORT_READ,
+    useClass: PrismaAccountingReportReadRepository,
   },
 ];
 

@@ -11,21 +11,28 @@
 // - Display reference and transaction information.
 // - Display execution attempts.
 // - Display lifecycle and audit information.
-// - Expose available operations through the actions menu.
+// - Expose disbursement operations through the existing actions menu.
 //
 // Architecture:
 // - Receives an already loaded disbursement aggregate.
 // - Does not fetch or mutate disbursement data directly.
 // - Does not determine operation eligibility.
-// - Available operations are supplied by the parent.
-// - Backend role and permission guards remain authoritative.
+// - Does not perform frontend role or permission checks.
+// - All operation commands remain visible.
+// - Backend endpoints enforce authorization and lifecycle rules.
+// - Parent component coordinates operation dialogs and mutations.
 // - Child panels remain presentation-focused.
 // - Execution attempts are displayed as part of the disbursement aggregate.
+// - Canonical route construction belongs to ADMIN_ROUTES.
 // -----------------------------------------------------------------------------
 
 import type {
   AdminDisbursement,
 } from '@/features/admin/finance/disbursements';
+
+import {
+  ADMIN_ROUTES,
+} from '@/foundation/routing/admin-routes';
 
 import {
   DisbursementActionsMenu,
@@ -78,9 +85,7 @@ import {
 
 export interface DisbursementDetailsLayoutProps {
   readonly disbursement: AdminDisbursement;
-  readonly availableActions: readonly DisbursementAction[];
   readonly onAction: (action: DisbursementAction) => void;
-  readonly actionsDisabled?: boolean;
   readonly className?: string;
 }
 
@@ -90,9 +95,7 @@ export interface DisbursementDetailsLayoutProps {
 
 export function DisbursementDetailsLayout({
   disbursement,
-  availableActions,
   onAction,
-  actionsDisabled = false,
   className,
 }: DisbursementDetailsLayoutProps) {
   return (
@@ -106,11 +109,10 @@ export function DisbursementDetailsLayout({
 
       <DisbursementDetailHeader
         disbursement={disbursement}
+        backHref={ADMIN_ROUTES.FINANCE_DISBURSEMENTS}
         actions={
           <DisbursementActionsMenu
-            availableActions={availableActions}
             onAction={onAction}
-            disabled={actionsDisabled}
           />
         }
       />

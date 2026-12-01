@@ -1,9 +1,32 @@
 
-"use client";
+'use client';
 
-import { useState } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+// -----------------------------------------------------------------------------
+// sisiMove Admin — Sidebar Navigation
+// -----------------------------------------------------------------------------
+//
+// Responsibilities:
+// - Display grouped Super Admin navigation.
+// - Support expanded and collapsed sidebar layouts.
+// - Provide expandable Trust & Reputation navigation.
+// - Provide expandable Finance Control Center navigation.
+// - Highlight the active navigation destination.
+// - Provide access to the main application.
+// - Coordinate logout.
+//
+// Architecture:
+// - Canonical routes belong to ADMIN_ROUTES and AUTHENTICATED_ROUTES.
+// - Navigation groups are presentation and navigation configuration.
+// - Finance Control Center and Trust & Reputation are non-navigable groups.
+// - Their child items own the actual navigation destinations.
+// - Logout behaviour belongs to the authentication feature.
+// -----------------------------------------------------------------------------
+
+import { useState } from 'react';
+
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+
 import {
   Activity,
   Award,
@@ -29,128 +52,140 @@ import {
   Users,
   Wallet,
   MonitorSmartphone,
-} from "lucide-react";
+} from 'lucide-react';
 
-import { ADMIN_ROUTES } from "@/foundation/routing/admin-routes";
-import { AUTHENTICATED_ROUTES } from "@/foundation/routing/authenticated-routes";
-import { useLogout } from "@/features/authentication/logout";
+import {
+  ADMIN_ROUTES,
+} from '@/foundation/routing/admin-routes';
+
+import {
+  AUTHENTICATED_ROUTES,
+} from '@/foundation/routing/authenticated-routes';
+
+import {
+  useLogout,
+} from '@/features/authentication/logout';
+
+// -----------------------------------------------------------------------------
+// Navigation Configuration
+// -----------------------------------------------------------------------------
 
 const NAVIGATION_GROUPS = [
   {
-    label: "Platform Overview",
+    label: 'Platform Overview',
     items: [
       {
-        label: "Overview",
+        label: 'Overview',
         href: ADMIN_ROUTES.HOME,
         icon: LayoutDashboard,
       },
     ],
   },
   {
-    label: "People & Trust",
+    label: 'People & Trust',
     items: [
       {
-        label: "Members",
+        label: 'Members',
         href: ADMIN_ROUTES.MEMBERS,
         icon: Users,
       },
       {
-        label: "Verifications",
+        label: 'Verifications',
         href: ADMIN_ROUTES.VERIFICATIONS,
         icon: BadgeCheck,
       },
       {
-        label: "Trust & Reputation",
+        label: 'Trust & Reputation',
         href: ADMIN_ROUTES.TRUST,
         icon: ShieldCheck,
       },
       {
-        label: "Assets",
+        label: 'Assets',
         href: ADMIN_ROUTES.ASSETS,
         icon: FileSearch,
       },
     ],
   },
   {
-    label: "Journey Operations",
+    label: 'Journey Operations',
     items: [
       {
-        label: "Journeys",
+        label: 'Journeys',
         href: ADMIN_ROUTES.JOURNEYS,
         icon: Route,
       },
       {
-        label: "Bookings",
+        label: 'Bookings',
         href: ADMIN_ROUTES.BOOKINGS,
         icon: ClipboardList,
       },
       {
-        label: "Booking Cancellations",
+        label: 'Booking Cancellations',
         href: ADMIN_ROUTES.BOOKING_CANCELLATIONS,
         icon: Activity,
       },
       {
-        label: "Boarding",
+        label: 'Boarding',
         href: ADMIN_ROUTES.BOARDING,
         icon: BriefcaseBusiness,
       },
       {
-        label: "Journey Completion",
+        label: 'Journey Completion',
         href: ADMIN_ROUTES.JOURNEY_COMPLETION,
         icon: BadgeCheck,
       },
     ],
   },
   {
-    label: "Finance & Transactions",
+    label: 'Finance & Transactions',
     items: [
       {
-        label: "Finance Control Center",
+        label: 'Finance Control Center',
         href: ADMIN_ROUTES.FINANCE_HOME,
         icon: Wallet,
       },
     ],
   },
   {
-    label: "Security & Governance",
+    label: 'Security & Governance',
     items: [
       {
-        label: "Authentications",
+        label: 'Authentications',
         href: ADMIN_ROUTES.AUTHENTICATIONS,
         icon: ShieldCheck,
       },
       {
-        label: "Sessions",
+        label: 'Sessions',
         href: ADMIN_ROUTES.SESSIONS,
         icon: MonitorSmartphone,
       },
       {
-        label: "Devices",
+        label: 'Devices',
         href: ADMIN_ROUTES.DEVICES,
         icon: MonitorSmartphone,
       },
       {
-        label: "Recoveries",
+        label: 'Recoveries',
         href: ADMIN_ROUTES.RECOVERIES,
         icon: Activity,
       },
       {
-        label: "Roles",
+        label: 'Roles',
         href: ADMIN_ROUTES.ROLES,
         icon: ShieldCheck,
       },
       {
-        label: "Permissions",
+        label: 'Permissions',
         href: ADMIN_ROUTES.PERMISSIONS,
         icon: BadgeCheck,
       },
       {
-        label: "Role Assignments",
+        label: 'Role Assignments',
         href: ADMIN_ROUTES.IDENTITY_ROLES,
         icon: Users,
       },
       {
-        label: "Audit Log",
+        label: 'Audit Log',
         href: ADMIN_ROUTES.AUDIT_LOG,
         icon: Activity,
       },
@@ -158,125 +193,141 @@ const NAVIGATION_GROUPS = [
   },
 ] as const;
 
+// -----------------------------------------------------------------------------
+// Trust Navigation
+// -----------------------------------------------------------------------------
+
 const TRUST_CHILDREN = [
   {
-    label: "Trust Profiles",
+    label: 'Trust Profiles',
     href: ADMIN_ROUTES.TRUST_PROFILES,
     icon: Users,
   },
   {
-    label: "Ratings",
+    label: 'Ratings',
     href: ADMIN_ROUTES.TRUST_RATINGS,
     icon: Award,
   },
   {
-    label: "Reviews",
+    label: 'Reviews',
     href: ADMIN_ROUTES.TRUST_REVIEWS,
     icon: ClipboardList,
   },
   {
-    label: "Badges",
+    label: 'Badges',
     href: ADMIN_ROUTES.TRUST_BADGES,
     icon: Award,
   },
   {
-    label: "Moderation",
+    label: 'Moderation',
     href: ADMIN_ROUTES.TRUST_MODERATION,
     icon: ShieldAlert,
   },
   {
-    label: "Trust Events",
+    label: 'Trust Events',
     href: ADMIN_ROUTES.TRUST_EVENTS,
     icon: Activity,
   },
 ] as const;
 
+// -----------------------------------------------------------------------------
+// Finance Navigation
+// -----------------------------------------------------------------------------
+
 const FINANCE_CHILDREN = [
   {
-    label: "Overview",
+    label: 'Overview',
     href: ADMIN_ROUTES.FINANCE_HOME,
     icon: LayoutDashboard,
   },
   {
-    label: "Accounts & Balances",
+    label: 'Accounts & Balances',
     href: ADMIN_ROUTES.FINANCE_ACCOUNTS,
     icon: Building2,
   },
   {
-    label: "Payments",
+    label: 'Payments',
     href: ADMIN_ROUTES.FINANCE_PAYMENTS,
     icon: Wallet,
   },
   {
-    label: "Payment Methods",
+    label: 'Payment Methods',
     href: ADMIN_ROUTES.FINANCE_PAYMENT_METHODS,
     icon: CreditCard,
   },
   {
-    label: "Payment Providers",
+    label: 'Payment Providers',
     href: ADMIN_ROUTES.FINANCE_PROVIDERS,
     icon: Network,
   },
   {
-    label: "Transactions & Ledger",
+    label: 'Transactions & Ledger',
     href: ADMIN_ROUTES.FINANCE_TRANSACTIONS,
     icon: CreditCard,
   },
   {
-    label: "Booking Payments",
-    href: ADMIN_ROUTES.FINANCE_BOOKING_PAYMENTS,
-    icon: ReceiptText,
-  },
-  {
-    label: "Commissions",
+    label: 'Commissions',
     href: ADMIN_ROUTES.FINANCE_COMMISSIONS,
     icon: Banknote,
   },
   {
-    label: "Settlements",
+    label: 'Settlements',
     href: ADMIN_ROUTES.FINANCE_SETTLEMENTS,
     icon: Scale,
   },
   {
-    label: "Provider Settlements",
-    href: ADMIN_ROUTES.FINANCE_PROVIDER_SETTLEMENTS,
-    icon: Users,
-  },
-  {
-    label: "Disbursements",
+    label: 'Disbursements',
     href: ADMIN_ROUTES.FINANCE_DISBURSEMENTS,
     icon: Banknote,
   },
   {
-    label: "Withdrawals",
+    label: 'Withdrawals',
     href: ADMIN_ROUTES.FINANCE_WITHDRAWALS,
     icon: Wallet,
   },
   {
-    label: "Account Holds",
+    label: 'Account Holds',
     href: ADMIN_ROUTES.FINANCE_HOLDS,
     icon: ShieldAlert,
   },
   {
-    label: "Accounting",
+    label: 'Accounting',
     href: ADMIN_ROUTES.FINANCE_ACCOUNTING,
     icon: Landmark,
   },
 ] as const;
 
-function isNavigationActive(pathname: string, href: string) {
+// -----------------------------------------------------------------------------
+// Navigation Helpers
+// -----------------------------------------------------------------------------
+
+function isNavigationActive(
+  pathname: string,
+  href: string,
+): boolean {
   if (href === ADMIN_ROUTES.HOME) {
     return pathname === href;
   }
 
-  return pathname === href || pathname.startsWith(`${href}/`);
+  return (
+    pathname === href ||
+    pathname.startsWith(`${href}/`)
+  );
 }
 
+// -----------------------------------------------------------------------------
+// Props
+// -----------------------------------------------------------------------------
+
 interface AdminSidebarProps {
-  pathname: string;
-  collapsed: boolean;
-  onNavigate?: () => void;
+  readonly pathname: string;
+  readonly collapsed: boolean;
+  readonly onNavigate?: () => void;
 }
+
+// -----------------------------------------------------------------------------
+// Component
+// -----------------------------------------------------------------------------
 
 export default function AdminSidebar({
   pathname,
@@ -284,35 +335,63 @@ export default function AdminSidebar({
   onNavigate,
 }: AdminSidebarProps) {
   const router = useRouter();
-  const { logout, isLoggingOut } = useLogout();
 
-  const isTrustRoute = isNavigationActive(pathname, ADMIN_ROUTES.TRUST);
+  const {
+    logout,
+    isLoggingOut,
+  } = useLogout();
+
+  // ---------------------------------------------------------------------------
+  // Navigation State
+  // ---------------------------------------------------------------------------
+
+  const isTrustRoute = isNavigationActive(
+    pathname,
+    ADMIN_ROUTES.TRUST,
+  );
+
   const isFinanceRoute = isNavigationActive(
     pathname,
     ADMIN_ROUTES.FINANCE_HOME,
   );
 
-  const [trustExpanded, setTrustExpanded] = useState(isTrustRoute);
-  const [financeExpanded, setFinanceExpanded] = useState(isFinanceRoute);
+  const [trustExpanded, setTrustExpanded] =
+    useState(isTrustRoute);
 
-  const handleLogout = async () => {
+  const [financeExpanded, setFinanceExpanded] =
+    useState(isFinanceRoute);
+
+  // ---------------------------------------------------------------------------
+  // Logout
+  // ---------------------------------------------------------------------------
+
+  const handleLogout = async (): Promise<void> => {
     try {
       await logout();
-      router.replace("/login");
+
+      router.replace('/login');
     } catch {
       // Preserve the current page if logout fails.
       // The logout hook retains its error state.
     }
   };
 
+  // ---------------------------------------------------------------------------
+  // Render
+  // ---------------------------------------------------------------------------
+
   return (
     <aside
       className={[
-        "flex h-full flex-col border-r border-slate-200 bg-white",
-        collapsed ? "w-[76px]" : "w-[260px]",
-      ].join(" ")}
+        'flex h-full flex-col',
+        'border-r border-slate-200 bg-white',
+        collapsed ? 'w-[76px]' : 'w-[260px]',
+      ].join(' ')}
     >
-      {/* Brand */}
+      {/* ------------------------------------------------------------------ */}
+      {/* Brand                                                              */}
+      {/* ------------------------------------------------------------------ */}
+
       <div className="flex h-16 shrink-0 items-center gap-3 border-b border-slate-100 px-5">
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-sm font-bold text-white">
           sM
@@ -323,12 +402,18 @@ export default function AdminSidebar({
             <p className="truncate text-sm font-bold text-slate-900">
               sisiMove
             </p>
-            <p className="text-xs text-slate-500">Super Admin</p>
+
+            <p className="text-xs text-slate-500">
+              Super Admin
+            </p>
           </div>
         )}
       </div>
 
-      {/* Grouped navigation */}
+      {/* ------------------------------------------------------------------ */}
+      {/* Grouped Navigation                                                 */}
+      {/* ------------------------------------------------------------------ */}
+
       <nav
         aria-label="Super Admin navigation"
         className="flex-1 space-y-4 overflow-y-auto p-3"
@@ -344,10 +429,21 @@ export default function AdminSidebar({
             <div className="space-y-1">
               {group.items.map((item) => {
                 const Icon = item.icon;
-                const active = isNavigationActive(pathname, item.href);
-                const isTrustParent = item.href === ADMIN_ROUTES.TRUST;
+
+                const active = isNavigationActive(
+                  pathname,
+                  item.href,
+                );
+
+                const isTrustParent =
+                  item.href === ADMIN_ROUTES.TRUST;
+
                 const isFinanceParent =
                   item.href === ADMIN_ROUTES.FINANCE_HOME;
+
+                // ---------------------------------------------------------
+                // Expandable Navigation Groups
+                // ---------------------------------------------------------
 
                 if (isTrustParent || isFinanceParent) {
                   const children = isTrustParent
@@ -363,68 +459,71 @@ export default function AdminSidebar({
                     : setFinanceExpanded;
 
                   const parentLabel = isTrustParent
-                    ? "Trust & Reputation"
-                    : "Finance Control Center";
+                    ? 'Trust & Reputation'
+                    : 'Finance Control Center';
 
                   const childrenId = isTrustParent
-                    ? "trust-navigation-children"
-                    : "finance-navigation-children";
+                    ? 'trust-navigation-children'
+                    : 'finance-navigation-children';
 
                   return (
-                    <div key={item.href} className="space-y-1">
-                      <div className="flex items-center gap-1">
-                        <Link
-                          href={item.href}
-                          onClick={onNavigate}
-                          title={collapsed ? item.label : undefined}
-                          aria-current={
-                            pathname === item.href ? "page" : undefined
-                          }
-                          className={[
-                            "flex min-h-10 min-w-0 flex-1 items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors",
-                            collapsed ? "justify-center" : "",
-                            active
-                              ? "bg-blue-50 font-semibold text-blue-700"
-                              : "text-slate-600 hover:bg-slate-50 hover:text-slate-900",
-                          ].join(" ")}
-                        >
-                          <Icon className="h-[18px] w-[18px] shrink-0" />
-                          {!collapsed && (
-                            <span className="truncate">{item.label}</span>
-                          )}
-                        </Link>
+                    <div
+                      key={item.href}
+                      className="space-y-1"
+                    >
+                      {/* Parent is a disclosure button, never a link. */}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExpanded((value) => !value);
+                        }}
+                        title={collapsed ? parentLabel : undefined}
+                        aria-label={
+                          expanded
+                            ? `Collapse ${parentLabel} submenu`
+                            : `Expand ${parentLabel} submenu`
+                        }
+                        aria-expanded={expanded}
+                        aria-controls={childrenId}
+                        className={[
+                          'flex min-h-10 w-full items-center gap-3',
+                          'rounded-lg px-3 py-2',
+                          'text-sm transition-colors',
+                          'focus-visible:outline-none',
+                          'focus-visible:ring-2 focus-visible:ring-blue-500',
+                          collapsed ? 'justify-center' : '',
+                          active
+                            ? 'bg-blue-50 font-semibold text-blue-700'
+                            : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900',
+                        ].join(' ')}
+                      >
+                        <Icon className="h-[18px] w-[18px] shrink-0" />
 
                         {!collapsed && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setExpanded((value) => !value)
-                            }
-                            aria-label={
-                              expanded
-                                ? `Collapse ${parentLabel} submenu`
-                                : `Expand ${parentLabel} submenu`
-                            }
-                            aria-expanded={expanded}
-                            aria-controls={childrenId}
-                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                          >
-                            {expanded ? (
-                              <ChevronDown className="h-4 w-4" />
-                            ) : (
-                              <ChevronRight className="h-4 w-4" />
-                            )}
-                          </button>
-                        )}
-                      </div>
+                          <>
+                            <span className="min-w-0 flex-1 truncate text-left">
+                              {item.label}
+                            </span>
 
-                      {(expanded || collapsed) && (
+                            {expanded ? (
+                              <ChevronDown className="h-4 w-4 shrink-0" />
+                            ) : (
+                              <ChevronRight className="h-4 w-4 shrink-0" />
+                            )}
+                          </>
+                        )}
+                      </button>
+
+                      {/* Child Navigation Links */}
+
+                      {expanded && (
                         <div
                           id={childrenId}
                           className={
                             collapsed
-                              ? "space-y-1"
-                              : "ml-5 space-y-1 border-l border-slate-200 pl-3"
+                              ? 'space-y-1'
+                              : 'ml-5 space-y-1 border-l border-slate-200 pl-3'
                           }
                         >
                           {children.map((child) => {
@@ -433,26 +532,36 @@ export default function AdminSidebar({
                             const childActive =
                               child.href === ADMIN_ROUTES.FINANCE_HOME
                                 ? pathname === child.href
-                                : isNavigationActive(pathname, child.href);
+                                : isNavigationActive(
+                                    pathname,
+                                    child.href,
+                                  );
 
                             return (
                               <Link
                                 key={child.href}
                                 href={child.href}
                                 onClick={onNavigate}
-                                title={collapsed ? child.label : undefined}
+                                title={
+                                  collapsed
+                                    ? child.label
+                                    : undefined
+                                }
                                 aria-current={
-                                  childActive ? "page" : undefined
+                                  childActive ? 'page' : undefined
                                 }
                                 className={[
-                                  "flex min-h-9 items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors",
-                                  collapsed ? "justify-center" : "",
+                                  'flex min-h-9 items-center gap-3',
+                                  'rounded-lg px-3 py-2',
+                                  'text-sm transition-colors',
+                                  collapsed ? 'justify-center' : '',
                                   childActive
-                                    ? "bg-blue-50 font-semibold text-blue-700"
-                                    : "text-slate-500 hover:bg-slate-50 hover:text-slate-900",
-                                ].join(" ")}
+                                    ? 'bg-blue-50 font-semibold text-blue-700'
+                                    : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900',
+                                ].join(' ')}
                               >
                                 <ChildIcon className="h-4 w-4 shrink-0" />
+
                                 {!collapsed && (
                                   <span className="truncate">
                                     {child.label}
@@ -467,24 +576,35 @@ export default function AdminSidebar({
                   );
                 }
 
+                // ---------------------------------------------------------
+                // Standard Navigation Links
+                // ---------------------------------------------------------
+
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
                     onClick={onNavigate}
                     title={collapsed ? item.label : undefined}
-                    aria-current={active ? "page" : undefined}
+                    aria-current={
+                      active ? 'page' : undefined
+                    }
                     className={[
-                      "flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors",
-                      collapsed ? "justify-center" : "",
+                      'flex min-h-10 items-center gap-3',
+                      'rounded-lg px-3 py-2',
+                      'text-sm transition-colors',
+                      collapsed ? 'justify-center' : '',
                       active
-                        ? "bg-blue-50 font-semibold text-blue-700"
-                        : "text-slate-600 hover:bg-slate-50 hover:text-slate-900",
-                    ].join(" ")}
+                        ? 'bg-blue-50 font-semibold text-blue-700'
+                        : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900',
+                    ].join(' ')}
                   >
                     <Icon className="h-[18px] w-[18px] shrink-0" />
+
                     {!collapsed && (
-                      <span className="truncate">{item.label}</span>
+                      <span className="truncate">
+                        {item.label}
+                      </span>
                     )}
                   </Link>
                 );
@@ -494,21 +614,30 @@ export default function AdminSidebar({
         ))}
       </nav>
 
-      {/* Footer actions */}
+      {/* ------------------------------------------------------------------ */}
+      {/* Footer Actions                                                     */}
+      {/* ------------------------------------------------------------------ */}
+
       <div className="space-y-3 border-t border-slate-100 p-4">
         <Link
           href={AUTHENTICATED_ROUTES.HOME}
           onClick={onNavigate}
-          title={collapsed ? "Open Main App" : undefined}
+          title={collapsed ? 'Open Main App' : undefined}
           className={[
-            "flex min-h-10 w-full items-center gap-3 rounded-lg px-3 py-2",
-            "text-sm text-slate-600 transition-colors",
-            "hover:bg-blue-50 hover:text-blue-700",
-            collapsed ? "justify-center" : "",
-          ].join(" ")}
+            'flex min-h-10 w-full items-center gap-3',
+            'rounded-lg px-3 py-2',
+            'text-sm text-slate-600 transition-colors',
+            'hover:bg-blue-50 hover:text-blue-700',
+            collapsed ? 'justify-center' : '',
+          ].join(' ')}
         >
           <Store className="h-[18px] w-[18px] shrink-0" />
-          {!collapsed && <span className="truncate">Open Main App</span>}
+
+          {!collapsed && (
+            <span className="truncate">
+              Open Main App
+            </span>
+          )}
         </Link>
 
         {!collapsed && (
@@ -523,18 +652,25 @@ export default function AdminSidebar({
           type="button"
           onClick={handleLogout}
           disabled={isLoggingOut}
-          title={collapsed ? "Log out" : undefined}
-          aria-label={isLoggingOut ? "Logging out" : "Log out"}
+          title={collapsed ? 'Log out' : undefined}
+          aria-label={
+            isLoggingOut ? 'Logging out' : 'Log out'
+          }
           className={[
-            "flex min-h-10 w-full items-center gap-3 rounded-lg px-3 py-2",
-            "text-sm text-red-600 transition-colors",
-            "hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60",
-            collapsed ? "justify-center" : "",
-          ].join(" ")}
+            'flex min-h-10 w-full items-center gap-3',
+            'rounded-lg px-3 py-2',
+            'text-sm text-red-600 transition-colors',
+            'hover:bg-red-50',
+            'disabled:cursor-not-allowed disabled:opacity-60',
+            collapsed ? 'justify-center' : '',
+          ].join(' ')}
         >
           <LogOut className="h-[18px] w-[18px] shrink-0" />
+
           {!collapsed && (
-            <span>{isLoggingOut ? "Logging out..." : "Log out"}</span>
+            <span>
+              {isLoggingOut ? 'Logging out...' : 'Log out'}
+            </span>
           )}
         </button>
       </div>

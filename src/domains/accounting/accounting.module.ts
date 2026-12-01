@@ -14,14 +14,16 @@
 // - journal composition;
 // - journal posting;
 // - journal reversal;
-// - accounting queries.
+// - accounting queries;
+// - accounting reporting.
 //
 // The module wires:
 //
 // - REST controllers;
 // - infrastructure repository providers;
 // - application command handlers;
-// - application query handlers.
+// - application query handlers;
+// - accounting reporting projection services.
 //
 // Domain behavior remains inside:
 //
@@ -29,20 +31,32 @@
 // - AccountingPeriodAggregate;
 // - AccountingJournalAggregate.
 //
-// Application handlers coordinate use cases and depend only on:
+// Application handlers coordinate use cases and depend only on application
+// abstractions and ports.
+//
+// Aggregate repository abstractions:
 //
 // - AccountingAccountRepository;
+// - AccountingCalendarRepository;
 // - AccountingPeriodRepository;
 // - AccountingJournalRepository.
 //
-// Infrastructure implements those abstractions through:
+// Reporting read-side abstraction:
+//
+// - AccountingReportReadRepository.
+//
+// Infrastructure implements these abstractions through:
 //
 // - PrismaAccountingAccountRepository;
+// - PrismaAccountingCalendarRepository;
 // - PrismaAccountingPeriodRepository;
-// - PrismaAccountingJournalRepository.
+// - PrismaAccountingJournalRepository;
+// - PrismaAccountingReportReadRepository.
+//
+// Reporting is a read-only capability. It does not introduce a reporting
+// aggregate, reporting persistence model, or reporting database table.
 //
 // -----------------------------------------------------------------------------
-//
 // Aggregate boundaries:
 //
 // AccountingAccountAggregate
@@ -57,8 +71,9 @@
 //         └── AccountingJournalLineEntity
 //
 // -----------------------------------------------------------------------------
+// Infrastructure boundaries:
 //
-// Infrastructure boundary:
+// Aggregate repositories:
 //
 // Accounting Application
 //          │
@@ -68,33 +83,45 @@
 //          └── REPOSITORIES
 //                  │
 //                  ├── ACCOUNTING_ACCOUNT
-//                  │       │
-//                  │       ▼
-//                  │   PrismaAccountingAccountRepository
+//                  │       └── PrismaAccountingAccountRepository
+//                  │
+//                  ├── ACCOUNTING_CALENDAR
+//                  │       └── PrismaAccountingCalendarRepository
 //                  │
 //                  ├── ACCOUNTING_PERIOD
-//                  │       │
-//                  │       ▼
-//                  │   PrismaAccountingPeriodRepository
+//                  │       └── PrismaAccountingPeriodRepository
 //                  │
 //                  └── ACCOUNTING_JOURNAL
-//                          │
-//                          ▼
-//                     PrismaAccountingJournalRepository
+//                          └── PrismaAccountingJournalRepository
+//
+// Reporting read side:
+//
+// Reporting Query Handlers
+//          │
+//          ▼
+//   ACCOUNTING_TOKENS
+//          │
+//          └── ACCOUNTING_REPORT_READ
+//                  │
+//                  ▼
+//       PrismaAccountingReportReadRepository
+//                  │
+//                  ▼
+//          Accounting Database
 //
 // -----------------------------------------------------------------------------
-//
 // Prisma:
 //
 // PrismaModule provides PrismaService to the concrete Accounting Prisma
 // repositories.
 //
-// The repositories remain hidden behind:
+// Repository bindings are centralized in:
 //
-//     ACCOUNTING_TOKENS.REPOSITORIES.*
+//     infrastructure/dependency-injection/accounting.providers.ts
+//
+// The repositories remain hidden behind their application-facing tokens.
 //
 // -----------------------------------------------------------------------------
-//
 // Application command handlers:
 //
 // Accounting Account:
@@ -119,7 +146,6 @@
 // - ReverseAccountingJournalHandler
 //
 // -----------------------------------------------------------------------------
-//
 // Application query handlers:
 //
 // Accounting Account:
@@ -139,8 +165,28 @@
 // - GetAccountingJournalsHandler
 // - GetAccountingJournalsBySourceHandler
 //
-// -----------------------------------------------------------------------------
+// Accounting Reporting:
 //
+// - GetTrialBalanceHandler
+// - GetGeneralLedgerHandler
+// - GetJournalRegisterHandler
+// - GetIncomeStatementHandler
+// - GetBalanceSheetHandler
+//
+// -----------------------------------------------------------------------------
+// Reporting projection services:
+//
+// - AccountingReportCalculationService
+// - AccountingTrialBalanceProjectionService
+// - AccountingGeneralLedgerProjectionService
+// - AccountingJournalRegisterProjectionService
+// - AccountingIncomeStatementProjectionService
+// - AccountingBalanceSheetProjectionService
+//
+// Projection services transform repository read data into application report
+// contracts. They do not persist reporting data.
+//
+// -----------------------------------------------------------------------------
 // Dependency direction:
 //
 // Presentation
@@ -148,38 +194,46 @@
 //      ▼
 // Application
 //      │
-//      ├── Accounting repository abstractions
+//      ├── Aggregate repository abstractions
 //      │
-//      ▼
-// Infrastructure DI
+//      ├── Reporting read-side port
 //      │
-//      ├── PrismaAccountingAccountRepository
-//      ├── PrismaAccountingPeriodRepository
-//      └── PrismaAccountingJournalRepository
+//      └── Reporting projection services
+//              │
+//              ▼
+//       Infrastructure DI
+//              │
+//              ├── Aggregate Prisma repositories
+//              │
+//              └── PrismaAccountingReportReadRepository
 //
 // The application layer does not import concrete infrastructure
 // implementations.
 //
 // -----------------------------------------------------------------------------
-//
 // Module boundary:
 //
 // AccountingModule owns:
 //
 // - controller registration;
-// - repository registration;
+// - repository provider registration;
 // - command-handler registration;
-// - query-handler registration.
+// - query-handler registration;
+// - reporting projection service registration;
+// - Accounting bootstrap provisioners.
 //
 // Concrete Prisma repositories remain internal to AccountingModule.
 //
 // -----------------------------------------------------------------------------
-//
 // IMPORTANT:
 //
-// Handler registrations MUST use the exact tokens defined in:
+// Handler and repository registrations MUST use the exact tokens defined in:
 //
 //     application/accounting.tokens.ts
+//
+// Repository bindings are maintained in:
+//
+//     infrastructure/dependency-injection/accounting.providers.ts
 //
 // No additional or inferred tokens are introduced here.
 //
@@ -206,6 +260,8 @@ import {
   AccountingJournalsController,
   AccountingPeriodsController,
 } from './presentation/rest/controllers';
+
+import AccountingReportsController from './presentation/rest/controllers/accounting-reports.controller';
 
 // -----------------------------------------------------------------------------
 // Infrastructure — Dependency Injection
@@ -243,8 +299,30 @@ import type { AccountingPeriodRepository } from './domain/repositories/accountin
 
 import type { UnitOfWork } from '../../foundation/persistence/unit-of-work.interface';
 
+// -----------------------------------------------------------------------------
+// Infrastructure — Event Registration
+// -----------------------------------------------------------------------------
+
 import { EventRehydratorRegistry } from '../../infrastructure/events/event-rehydrator.registry';
+
 import { AccountingEventRegistry } from './domain/events/registry/AccountingEventRegistry';
+
+// -----------------------------------------------------------------------------
+// Application — Reporting Projection Services
+// -----------------------------------------------------------------------------
+
+import { AccountingReportCalculationService } from './application/services/accounting-report-calculation.service';
+
+import { AccountingTrialBalanceProjectionService } from './application/services/accounting-trial-balance-projection.service';
+
+import { AccountingGeneralLedgerProjectionService } from './application/services/accounting-general-ledger-projection.service';
+
+import { AccountingJournalRegisterProjectionService } from './application/services/accounting-journal-register-projection.service';
+
+import { AccountingIncomeStatementProjectionService } from './application/services/accounting-income-statement-projection.service';
+
+import { AccountingBalanceSheetProjectionService } from './application/services/accounting-balance-sheet-projection.service';
+
 // -----------------------------------------------------------------------------
 // Application — Command Handlers
 // -----------------------------------------------------------------------------
@@ -279,6 +357,20 @@ import {
   GetAccountingPeriodsHandler,
 } from './application/query-handlers';
 
+// -----------------------------------------------------------------------------
+// Application — Reporting Query Handlers
+// -----------------------------------------------------------------------------
+
+import GetTrialBalanceHandler from './application/query-handlers/reporting/get-trial-balance.handler';
+
+import GetGeneralLedgerHandler from './application/query-handlers/reporting/get-general-ledger.handler';
+
+import GetJournalRegisterHandler from './application/query-handlers/reporting/get-journal-register.handler';
+
+import GetIncomeStatementHandler from './application/query-handlers/reporting/get-income-statement.handler';
+
+import GetBalanceSheetHandler from './application/query-handlers/reporting/get-balance-sheet.handler';
+
 // =============================================================================
 // Accounting Module
 // =============================================================================
@@ -287,56 +379,54 @@ import {
   // ===========================================================================
   // Imports
   // ===========================================================================
-  //
+
   // PrismaModule provides PrismaService to the concrete Accounting Prisma
   // repositories registered through ACCOUNTING_PROVIDERS.
-  //
-  // ---------------------------------------------------------------------------
 
   imports: [PrismaModule],
 
   // ===========================================================================
   // Controllers
   // ===========================================================================
-  //
+
   // Accounting REST transport boundary.
   //
   // Controllers contain no domain business rules.
-  //
-  // ---------------------------------------------------------------------------
 
   controllers: [
     AccountingAccountsController,
     AccountingPeriodsController,
     AccountingJournalsController,
+    AccountingReportsController,
   ],
 
   // ===========================================================================
   // Providers
   // ===========================================================================
-  //
+
   // Infrastructure repository bindings are supplied by
   // ACCOUNTING_PROVIDERS.
   //
   // Application handlers are bound to their exact Accounting DI tokens.
-  //
-  // ---------------------------------------------------------------------------
 
   providers: [
     // =========================================================================
-    // Infrastructure
+    // Infrastructure — Repository Providers
     // =========================================================================
 
     ...ACCOUNTING_PROVIDERS,
 
     // =========================================================================
-    // Platform Accounting Calendar — Provisioner
+    // Application — Accounting Reporting Services
     // =========================================================================
-    //
-    // Creates the immutable PLATFORM Accounting Calendar when it does not
-    // already exist. Existing configuration and lifecycle state are preserved.
-    //
-    // -------------------------------------------------------------------------
+
+    AccountingReportCalculationService,
+    AccountingTrialBalanceProjectionService,
+    AccountingGeneralLedgerProjectionService,
+    AccountingJournalRegisterProjectionService,
+    AccountingIncomeStatementProjectionService,
+    AccountingBalanceSheetProjectionService,
+
     // =========================================================================
     // Accounting — Event Registry
     // =========================================================================
@@ -352,6 +442,14 @@ import {
       },
       inject: [EventRehydratorRegistry],
     },
+
+    // =========================================================================
+    // Platform Accounting Calendar — Provisioner
+    // =========================================================================
+
+    // Creates the immutable PLATFORM Accounting Calendar when it does not
+    // already exist. Existing configuration and lifecycle state are preserved.
+
     {
       provide: PlatformAccountingCalendarProvisioner,
       useFactory: (
@@ -371,11 +469,9 @@ import {
     // =========================================================================
     // Accounting Period — Provisioner
     // =========================================================================
-    //
+
     // Provisions the current month and the next 23 months for the PLATFORM
     // Accounting Calendar. Existing and closed periods are preserved.
-    //
-    // -------------------------------------------------------------------------
 
     {
       provide: AccountingPeriodProvisioner,
@@ -400,19 +496,13 @@ import {
     },
 
     // =========================================================================
-    // Temporary — Rename Platform Wallet Liability Account
-    // =========================================================================
-
-    // =========================================================================
     // Platform GL — Chart of Accounts Provisioner
     // =========================================================================
-    //
+
     // The provisioner runs automatically through OnApplicationBootstrap.
     //
     // It receives the Accounting Account repository abstraction and the
     // shared UnitOfWork token.
-    //
-    // -------------------------------------------------------------------------
 
     {
       provide: PlatformGlAccountsProvisioner,
@@ -547,17 +637,44 @@ import {
         ACCOUNTING_TOKENS.QUERY_HANDLERS.GET_ACCOUNTING_JOURNALS_BY_SOURCE,
       useClass: GetAccountingJournalsBySourceHandler,
     },
+
+    // =========================================================================
+    // Accounting Reporting — Query Handlers
+    // =========================================================================
+
+    {
+      provide: ACCOUNTING_TOKENS.QUERY_HANDLERS.GET_ACCOUNTING_TRIAL_BALANCE,
+      useClass: GetTrialBalanceHandler,
+    },
+
+    {
+      provide: ACCOUNTING_TOKENS.QUERY_HANDLERS.GET_ACCOUNTING_GENERAL_LEDGER,
+      useClass: GetGeneralLedgerHandler,
+    },
+
+    {
+      provide: ACCOUNTING_TOKENS.QUERY_HANDLERS.GET_ACCOUNTING_JOURNAL_REGISTER,
+      useClass: GetJournalRegisterHandler,
+    },
+
+    {
+      provide: ACCOUNTING_TOKENS.QUERY_HANDLERS.GET_ACCOUNTING_INCOME_STATEMENT,
+      useClass: GetIncomeStatementHandler,
+    },
+
+    {
+      provide: ACCOUNTING_TOKENS.QUERY_HANDLERS.GET_ACCOUNTING_BALANCE_SHEET,
+      useClass: GetBalanceSheetHandler,
+    },
   ],
 
   // ===========================================================================
   // Exports
   // ===========================================================================
-  //
+
   // Expose application-facing tokens only.
   //
   // Concrete Prisma repositories remain private to AccountingModule.
-  //
-  // ---------------------------------------------------------------------------
 
   exports: [
     // =========================================================================
