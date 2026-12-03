@@ -1,5 +1,5 @@
-import { AccountingPageContainer } from '@/components/admin/accounting/layout';
-import { AccountingAccountDirectoryContainer } from '@/components/admin/accounting/accounts/directory';
+import { AccountingPageContainer } from '@/components/admin/finance/accounting/layout';
+import { AccountingAccountDirectoryContainer } from '@/components/admin/finance/accounting/accounts/directory';
 
 export default function AdminAccountingAccountsPage() {
   return (

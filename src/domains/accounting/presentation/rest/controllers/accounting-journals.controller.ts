@@ -282,7 +282,7 @@ export class AccountingJournalsController {
    * POST /accounting/journals
    */
   @Post()
-  @RequirePermissions('accounting-journal:create')
+  @RequirePermissions('financial:manage')
   @ApiOperation({
     summary: 'Create an Accounting Journal',
     description:
@@ -350,7 +350,7 @@ export class AccountingJournalsController {
    * GET /accounting/journals
    */
   @Get()
-  @RequirePermissions('accounting-journal:read')
+  @RequirePermissions('financial:manage')
   @ApiOperation({
     summary: 'Get Accounting Journals',
     description:
@@ -424,7 +424,7 @@ export class AccountingJournalsController {
    * "source" segment cannot be interpreted as a journal public identifier.
    */
   @Get('source')
-  @RequirePermissions('accounting-journal:read')
+  @RequirePermissions('financial:manage')
   @ApiOperation({
     summary: 'Get Accounting Journals by source',
     description:
@@ -468,7 +468,7 @@ export class AccountingJournalsController {
    * GET /accounting/journals/:publicId
    */
   @Get(':publicId')
-  @RequirePermissions('accounting-journal:read')
+  @RequirePermissions('financial:manage')
   @ApiOperation({
     summary: 'Get an Accounting Journal',
     description:
@@ -521,7 +521,7 @@ export class AccountingJournalsController {
    * POST /accounting/journals/:publicId/entries
    */
   @Post(':publicId/entries')
-  @RequirePermissions('accounting-journal:update')
+  @RequirePermissions('financial:manage')
   @ApiOperation({
     summary: 'Add an Accounting Journal Entry',
     description:
@@ -571,7 +571,7 @@ export class AccountingJournalsController {
    * POST /accounting/journals/:publicId/entries/:entryId/lines
    */
   @Post(':publicId/entries/:entryId/lines')
-  @RequirePermissions('accounting-journal:update')
+  @RequirePermissions('financial:manage')
   @ApiOperation({
     summary: 'Add an Accounting Journal Line',
     description:
@@ -646,7 +646,7 @@ export class AccountingJournalsController {
    * DRAFT → POSTED
    */
   @Post(':publicId/post')
-  @RequirePermissions('accounting-journal:post')
+  @RequirePermissions('financial:manage')
   @ApiOperation({
     summary: 'Post an Accounting Journal',
     description:
@@ -696,7 +696,7 @@ export class AccountingJournalsController {
    * DRAFT → POSTED → REVERSED
    */
   @Post(':publicId/reverse')
-  @RequirePermissions('accounting-journal:reverse')
+  @RequirePermissions('financial:manage')
   @ApiOperation({
     summary: 'Reverse an Accounting Journal',
     description:

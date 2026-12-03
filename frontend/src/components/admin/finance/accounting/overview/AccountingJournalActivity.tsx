@@ -1,4 +1,4 @@
-import type { AdminAccountingJournal } from '@/features/admin/accounting/models/admin-accounting-journal.model';
+import type { AdminAccountingJournal } from '@/features/admin/finance/accounting/models/admin-accounting-journal.model';
 
 export interface AccountingJournalActivityProps {
   readonly journals: readonly AdminAccountingJournal[];

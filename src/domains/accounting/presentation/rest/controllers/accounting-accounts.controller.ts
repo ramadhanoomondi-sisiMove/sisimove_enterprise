@@ -294,7 +294,7 @@ export class AccountingAccountsController {
   })
   @Get()
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('accounting-account:read')
+  @RequirePermissions('financial:manage')
   public async getAccounts(
     @Query() dto: GetAccountingAccountsQueryDto,
   ): Promise<AccountingAccountResponse[]> {
@@ -335,7 +335,7 @@ export class AccountingAccountsController {
   })
   @Get('code/:code')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('accounting-account:read')
+  @RequirePermissions('financial:manage')
   public async getByCode(
     @Param('code') code: string,
   ): Promise<AccountingAccountResponse | null> {
@@ -370,7 +370,7 @@ export class AccountingAccountsController {
   })
   @Get(':publicId')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('accounting-account:read')
+  @RequirePermissions('financial:manage')
   public async get(
     @Param('publicId') publicId: string,
   ): Promise<AccountingAccountResponse | null> {
@@ -402,7 +402,7 @@ export class AccountingAccountsController {
   })
   @Post()
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('accounting-account:create')
+  @RequirePermissions('financial:manage')
   public async create(
     @Body() dto: CreateAccountingAccountRequestDto,
   ): Promise<AccountingAccountResponse> {
@@ -442,7 +442,7 @@ export class AccountingAccountsController {
   })
   @Patch(':publicId')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('accounting-account:update')
+  @RequirePermissions('financial:manage')
   public async update(
     @Param('publicId') publicId: string,
     @Body() dto: UpdateAccountingAccountRequestDto,
@@ -497,7 +497,7 @@ export class AccountingAccountsController {
   })
   @Patch(':publicId/activate')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('accounting-account:activate')
+  @RequirePermissions('financial:manage')
   public async activate(
     @Param('publicId') publicId: string,
   ): Promise<AccountingAccountResponse> {
@@ -530,7 +530,7 @@ export class AccountingAccountsController {
   })
   @Patch(':publicId/inactivate')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('accounting-account:inactivate')
+  @RequirePermissions('financial:manage')
   public async inactivate(
     @Param('publicId') publicId: string,
   ): Promise<AccountingAccountResponse> {
@@ -563,7 +563,7 @@ export class AccountingAccountsController {
   })
   @Patch(':publicId/close')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('accounting-account:close')
+  @RequirePermissions('financial:manage')
   public async close(
     @Param('publicId') publicId: string,
   ): Promise<AccountingAccountResponse> {

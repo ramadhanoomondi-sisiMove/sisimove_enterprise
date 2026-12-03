@@ -203,7 +203,7 @@ export class AccountingReportsController {
    * Reports account balances as of the supplied cutoff timestamp.
    */
   @Get('trial-balance')
-  @RequirePermissions('accounting-report:read')
+  @RequirePermissions('financial:manage')
   @ApiOperation({
     summary: 'Get Accounting Trial Balance',
     description:
@@ -244,7 +244,7 @@ export class AccountingReportsController {
    * GET /accounting/reports/general-ledger
    */
   @Get('general-ledger')
-  @RequirePermissions('accounting-report:read')
+  @RequirePermissions('financial:manage')
   @ApiOperation({
     summary: 'Get Accounting General Ledger',
     description:
@@ -305,7 +305,7 @@ export class AccountingReportsController {
    * GET /accounting/reports/journal-register
    */
   @Get('journal-register')
-  @RequirePermissions('accounting-report:read')
+  @RequirePermissions('afinancial:manage')
   @ApiOperation({
     summary: 'Get Accounting Journal Register',
     description:
@@ -368,7 +368,7 @@ export class AccountingReportsController {
    * GET /accounting/reports/income-statement
    */
   @Get('income-statement')
-  @RequirePermissions('accounting-report:read')
+  @RequirePermissions('financial:manage')
   @ApiOperation({
     summary: 'Get Accounting Income Statement',
     description:
@@ -427,7 +427,7 @@ export class AccountingReportsController {
    * GET /accounting/reports/balance-sheet
    */
   @Get('balance-sheet')
-  @RequirePermissions('accounting-report:read')
+  @RequirePermissions('financial:manage')
   @ApiOperation({
     summary: 'Get Accounting Balance Sheet',
     description:

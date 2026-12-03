@@ -321,6 +321,7 @@ export const ADMIN_ROUTES = {
   ASSET: (assetPublicId: string) =>
     `/admin/assets/${encodeURIComponent(assetPublicId)}`,
 
+
   // ---------------------------------------------------------------------------
   // Authentication and Security
   // ---------------------------------------------------------------------------
@@ -340,7 +341,10 @@ export const ADMIN_ROUTES = {
   DEVICE: (devicePublicId: string) =>
     `/admin/security/devices/${encodeURIComponent(devicePublicId)}`,
 
+  OTP_CHALLENGES: '/admin/security/otp-challenges',
+
   RECOVERIES: '/admin/security/recoveries',
+
 
   // ---------------------------------------------------------------------------
   // Access Control

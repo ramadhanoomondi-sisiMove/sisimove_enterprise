@@ -8,22 +8,20 @@
 // Responsibilities:
 // - Display grouped Super Admin navigation.
 // - Support expanded and collapsed sidebar layouts.
-// - Provide expandable Trust & Reputation navigation.
-// - Provide expandable Finance Control Center navigation.
-// - Highlight the active navigation destination.
+// - Provide expandable Auth, Trust & Reputation and Finance navigation.
+// - Highlight active navigation destinations.
 // - Provide access to the main application.
 // - Coordinate logout.
 //
 // Architecture:
 // - Canonical routes belong to ADMIN_ROUTES and AUTHENTICATED_ROUTES.
 // - Navigation groups are presentation and navigation configuration.
-// - Finance Control Center and Trust & Reputation are non-navigable groups.
-// - Their child items own the actual navigation destinations.
+// - Auth, Finance and Trust parents are non-navigable disclosure controls.
+// - Child items own actual navigation destinations.
 // - Logout behaviour belongs to the authentication feature.
 // -----------------------------------------------------------------------------
 
 import { useState } from 'react';
-
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
@@ -42,8 +40,9 @@ import {
   Landmark,
   LayoutDashboard,
   LogOut,
+  MonitorSmartphone,
   Network,
-  ReceiptText,
+  RotateCcw,
   Route,
   Scale,
   ShieldAlert,
@@ -51,7 +50,7 @@ import {
   Store,
   Users,
   Wallet,
-  MonitorSmartphone,
+  KeyRound,
 } from 'lucide-react';
 
 import {
@@ -150,24 +149,9 @@ const NAVIGATION_GROUPS = [
     label: 'Security & Governance',
     items: [
       {
-        label: 'Authentications',
+        label: 'Auth',
         href: ADMIN_ROUTES.AUTHENTICATIONS,
-        icon: ShieldCheck,
-      },
-      {
-        label: 'Sessions',
-        href: ADMIN_ROUTES.SESSIONS,
-        icon: MonitorSmartphone,
-      },
-      {
-        label: 'Devices',
-        href: ADMIN_ROUTES.DEVICES,
-        icon: MonitorSmartphone,
-      },
-      {
-        label: 'Recoveries',
-        href: ADMIN_ROUTES.RECOVERIES,
-        icon: Activity,
+        icon: KeyRound,
       },
       {
         label: 'Roles',
@@ -190,6 +174,38 @@ const NAVIGATION_GROUPS = [
         icon: Activity,
       },
     ],
+  },
+] as const;
+
+// -----------------------------------------------------------------------------
+// Auth Navigation
+// -----------------------------------------------------------------------------
+
+const AUTH_CHILDREN = [
+  {
+    label: 'Authentications',
+    href: ADMIN_ROUTES.AUTHENTICATIONS,
+    icon: ShieldCheck,
+  },
+  {
+    label: 'Sessions',
+    href: ADMIN_ROUTES.SESSIONS,
+    icon: MonitorSmartphone,
+  },
+  {
+    label: 'Devices',
+    href: ADMIN_ROUTES.DEVICES,
+    icon: MonitorSmartphone,
+  },
+  {
+    label: 'OTP Challenges',
+    href: ADMIN_ROUTES.OTP_CHALLENGES,
+    icon: KeyRound,
+  },
+  {
+    label: 'Recoveries',
+    href: ADMIN_ROUTES.RECOVERIES,
+    icon: RotateCcw,
   },
 ] as const;
 
@@ -235,11 +251,6 @@ const TRUST_CHILDREN = [
 // -----------------------------------------------------------------------------
 
 const FINANCE_CHILDREN = [
-  {
-    label: 'Overview',
-    href: ADMIN_ROUTES.FINANCE_HOME,
-    icon: LayoutDashboard,
-  },
   {
     label: 'Accounts & Balances',
     href: ADMIN_ROUTES.FINANCE_ACCOUNTS,
@@ -315,6 +326,15 @@ function isNavigationActive(
   );
 }
 
+function isAnyChildActive(
+  pathname: string,
+  children: readonly { readonly href: string }[],
+): boolean {
+  return children.some((child) =>
+    isNavigationActive(pathname, child.href),
+  );
+}
+
 // -----------------------------------------------------------------------------
 // Props
 // -----------------------------------------------------------------------------
@@ -341,25 +361,93 @@ export default function AdminSidebar({
     isLoggingOut,
   } = useLogout();
 
+
   // ---------------------------------------------------------------------------
   // Navigation State
   // ---------------------------------------------------------------------------
 
-  const isTrustRoute = isNavigationActive(
+  const isAuthRoute = isAnyChildActive(
     pathname,
-    ADMIN_ROUTES.TRUST,
+    AUTH_CHILDREN,
   );
 
-  const isFinanceRoute = isNavigationActive(
+  const isTrustRoute = isAnyChildActive(
     pathname,
-    ADMIN_ROUTES.FINANCE_HOME,
+    TRUST_CHILDREN,
   );
 
-  const [trustExpanded, setTrustExpanded] =
-    useState(isTrustRoute);
+  const isFinanceRoute = isAnyChildActive(
+    pathname,
+    FINANCE_CHILDREN,
+  );
 
-  const [financeExpanded, setFinanceExpanded] =
-    useState(isFinanceRoute);
+  interface NavigationState {
+    pathname: string;
+    authExpanded: boolean;
+    trustExpanded: boolean;
+    financeExpanded: boolean;
+  }
+
+  const [navigationState, setNavigationState] =
+    useState<NavigationState>(() => ({
+      pathname,
+      authExpanded: isAuthRoute,
+      trustExpanded: isTrustRoute,
+      financeExpanded: isFinanceRoute,
+    }));
+
+  // Adjust navigation state when the route changes.
+  // This guarded render-phase update avoids synchronously
+  // updating state inside an effect.
+
+  if (navigationState.pathname !== pathname) {
+    setNavigationState({
+      pathname,
+      authExpanded: isAuthRoute
+        ? true
+        : navigationState.authExpanded,
+      trustExpanded: isTrustRoute
+        ? true
+        : navigationState.trustExpanded,
+      financeExpanded: isFinanceRoute
+        ? true
+        : navigationState.financeExpanded,
+    });
+  }
+
+  const {
+    authExpanded,
+    trustExpanded,
+    financeExpanded,
+  } = navigationState;
+
+  const setAuthExpanded = (
+    updater: (value: boolean) => boolean,
+  ) => {
+    setNavigationState((previous) => ({
+      ...previous,
+      authExpanded: updater(previous.authExpanded),
+    }));
+  };
+
+  const setTrustExpanded = (
+    updater: (value: boolean) => boolean,
+  ) => {
+    setNavigationState((previous) => ({
+      ...previous,
+      trustExpanded: updater(previous.trustExpanded),
+    }));
+  };
+
+  const setFinanceExpanded = (
+    updater: (value: boolean) => boolean,
+  ) => {
+    setNavigationState((previous) => ({
+      ...previous,
+      financeExpanded: updater(previous.financeExpanded),
+    }));
+  };
+
 
   // ---------------------------------------------------------------------------
   // Logout
@@ -430,10 +518,8 @@ export default function AdminSidebar({
               {group.items.map((item) => {
                 const Icon = item.icon;
 
-                const active = isNavigationActive(
-                  pathname,
-                  item.href,
-                );
+                const isAuthParent =
+                  item.label === 'Auth';
 
                 const isTrustParent =
                   item.href === ADMIN_ROUTES.TRUST;
@@ -441,30 +527,52 @@ export default function AdminSidebar({
                 const isFinanceParent =
                   item.href === ADMIN_ROUTES.FINANCE_HOME;
 
+                const isExpandable =
+                  isAuthParent ||
+                  isTrustParent ||
+                  isFinanceParent;
+
+                const active = isAuthParent
+                  ? isAuthRoute
+                  : isTrustParent
+                    ? isTrustRoute
+                    : isFinanceParent
+                      ? isFinanceRoute
+                      : isNavigationActive(
+                          pathname,
+                          item.href,
+                        );
+
                 // ---------------------------------------------------------
                 // Expandable Navigation Groups
                 // ---------------------------------------------------------
 
-                if (isTrustParent || isFinanceParent) {
-                  const children = isTrustParent
-                    ? TRUST_CHILDREN
-                    : FINANCE_CHILDREN;
+                if (isExpandable) {
+                  const children = isAuthParent
+                    ? AUTH_CHILDREN
+                    : isTrustParent
+                      ? TRUST_CHILDREN
+                      : FINANCE_CHILDREN;
 
-                  const expanded = isTrustParent
-                    ? trustExpanded
-                    : financeExpanded;
+                  const expanded = isAuthParent
+                    ? authExpanded
+                    : isTrustParent
+                      ? trustExpanded
+                      : financeExpanded;
 
-                  const setExpanded = isTrustParent
-                    ? setTrustExpanded
-                    : setFinanceExpanded;
+                  const setExpanded = isAuthParent
+                    ? setAuthExpanded
+                    : isTrustParent
+                      ? setTrustExpanded
+                      : setFinanceExpanded;
 
-                  const parentLabel = isTrustParent
-                    ? 'Trust & Reputation'
-                    : 'Finance Control Center';
+                  const parentLabel = item.label;
 
-                  const childrenId = isTrustParent
-                    ? 'trust-navigation-children'
-                    : 'finance-navigation-children';
+                  const childrenId = isAuthParent
+                    ? 'auth-navigation-children'
+                    : isTrustParent
+                      ? 'trust-navigation-children'
+                      : 'finance-navigation-children';
 
                   return (
                     <div
@@ -478,7 +586,11 @@ export default function AdminSidebar({
                         onClick={() => {
                           setExpanded((value) => !value);
                         }}
-                        title={collapsed ? parentLabel : undefined}
+                        title={
+                          collapsed
+                            ? parentLabel
+                            : undefined
+                        }
                         aria-label={
                           expanded
                             ? `Collapse ${parentLabel} submenu`
@@ -530,12 +642,10 @@ export default function AdminSidebar({
                             const ChildIcon = child.icon;
 
                             const childActive =
-                              child.href === ADMIN_ROUTES.FINANCE_HOME
-                                ? pathname === child.href
-                                : isNavigationActive(
-                                    pathname,
-                                    child.href,
-                                  );
+                              isNavigationActive(
+                                pathname,
+                                child.href,
+                              );
 
                             return (
                               <Link
@@ -548,7 +658,9 @@ export default function AdminSidebar({
                                     : undefined
                                 }
                                 aria-current={
-                                  childActive ? 'page' : undefined
+                                  childActive
+                                    ? 'page'
+                                    : undefined
                                 }
                                 className={[
                                   'flex min-h-9 items-center gap-3',
@@ -585,7 +697,11 @@ export default function AdminSidebar({
                     key={item.href}
                     href={item.href}
                     onClick={onNavigate}
-                    title={collapsed ? item.label : undefined}
+                    title={
+                      collapsed
+                        ? item.label
+                        : undefined
+                    }
                     aria-current={
                       active ? 'page' : undefined
                     }

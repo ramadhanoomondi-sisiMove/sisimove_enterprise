@@ -242,7 +242,7 @@ export class AccountingPeriodsController {
   })
   @Get()
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('accounting-period:read')
+  @RequirePermissions('financial:manage')
   public async getPeriods(
     @Query() dto: GetAccountingPeriodsQueryDto,
   ): Promise<AccountingPeriodResponse[]> {
@@ -278,7 +278,7 @@ export class AccountingPeriodsController {
   })
   @Get(':publicId')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('accounting-period:read')
+  @RequirePermissions('financial:manage')
   public async get(
     @Param('publicId') publicId: string,
   ): Promise<AccountingPeriodResponse | null> {
@@ -310,7 +310,7 @@ export class AccountingPeriodsController {
   })
   @Post()
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('accounting-period:create')
+  @RequirePermissions('financial:manage')
   public async create(
     @Body() dto: CreateAccountingPeriodRequestDto,
   ): Promise<AccountingPeriodResponse> {
@@ -344,7 +344,7 @@ export class AccountingPeriodsController {
   })
   @Patch(':publicId/close')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('accounting-period:close')
+  @RequirePermissions('financial:manage')
   public async close(
     @Param('publicId') publicId: string,
   ): Promise<AccountingPeriodResponse> {
