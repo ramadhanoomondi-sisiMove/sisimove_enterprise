@@ -1,4 +1,4 @@
-interface SessionTableSkeletonProps {
+export interface SessionTableSkeletonProps {
   readonly rows?: number;
 }
 

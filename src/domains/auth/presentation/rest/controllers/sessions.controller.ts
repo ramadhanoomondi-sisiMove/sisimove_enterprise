@@ -4,510 +4,17 @@
 //
 // REST controller for Session aggregate operations.
 //
-// Aggregate:
+// Responsibilities:
+// - HTTP transport and DTO binding;
+// - authenticated principal extraction;
+// - transport-to-domain value-object conversion;
+// - command/query construction and dispatch;
+// - response mapping.
 //
-//     SessionAggregate
-//     └── SessionEntity
-//
-// -----------------------------------------------------------------------------
-//
-// CONTROLLER ROLE
-// -----------------------------------------------------------------------------
-//
-// Session is security infrastructure rather than a normal SisiMove business
-// resource.
-//
-// Physical-world users do not directly manage Session records through the
-// normal SisiMove application surface.
-//
-// Session administration is therefore an authorized security-management
-// capability.
-//
-// Authentication workflows may create, refresh, revoke, or otherwise manage
-// Sessions through application capabilities directly.
-//
-// This HTTP controller exposes:
-//
-//     1. authorized Session administration;
-//     2. authenticated logout;
-//     3. refresh-token session continuation.
+// Session business rules remain in the domain and application layers.
+// Token security workflows remain in their respective application handlers.
 //
 // -----------------------------------------------------------------------------
-//
-// RESPONSIBILITIES
-// -----------------------------------------------------------------------------
-//
-// This controller is responsible only for:
-//
-// - HTTP transport;
-// - DTO binding;
-// - DTO validation through NestJS pipes;
-// - conversion of transport primitives into domain value objects;
-// - construction of application commands and queries;
-// - dispatching commands and queries;
-// - mapping application/domain results into HTTP responses.
-//
-// This controller contains NO Session business rules.
-//
-// -----------------------------------------------------------------------------
-//
-// ARCHITECTURAL BOUNDARIES
-// -----------------------------------------------------------------------------
-//
-// Domain:
-//
-//     SessionAggregate
-//     SessionEntity
-//
-// Application:
-//
-//     command handlers
-//     query handlers
-//
-// Persistence:
-//
-//     SessionRepository
-//
-// Security:
-//
-//     JWT authentication;
-//     refresh-token authentication;
-//     refresh-token hashing/comparison;
-//     token rotation;
-//     token-reuse detection;
-//     session security policy.
-//
-// Security behavior is implemented by the appropriate security/application
-// services and handlers rather than by this HTTP controller.
-//
-// -----------------------------------------------------------------------------
-//
-// AGGREGATE BOUNDARY
-// -----------------------------------------------------------------------------
-//
-// Session is an independent aggregate:
-//
-//     SessionAggregate
-//     └── SessionEntity
-//
-// Authentication is a separate aggregate:
-//
-//     AuthenticationAggregate
-//     └── AuthenticationEntity
-//
-// Device is a separate aggregate:
-//
-//     DeviceAggregate
-//     └── DeviceEntity
-//
-// Recovery is a separate aggregate:
-//
-//     RecoveryAggregate
-//     └── RecoveryEntity
-//
-// OTP is a separate aggregate:
-//
-//     OtpChallengeAggregate
-//     └── OtpChallengeEntity
-//
-// This controller does not directly construct or mutate those aggregates.
-//
-// -----------------------------------------------------------------------------
-//
-// AUTHENTICATION VS AUTHORIZATION
-// -----------------------------------------------------------------------------
-//
-// Authentication answers:
-//
-//     "Is this request associated with an authenticated principal?"
-//
-// Authorization answers:
-//
-//     "Is this authenticated principal permitted to perform this operation?"
-//
-// These are deliberately separate concerns.
-//
-// Session administration:
-//
-//     JwtAuthGuard
-//     PermissionsGuard
-//     @RequirePermissions(...)
-//
-// Logout:
-//
-//     JwtAuthGuard
-//
-// Refresh:
-//
-//     Refresh Token
-//
-// Logout and refresh do not require Session management permissions because
-// they are part of the authentication/security lifecycle rather than
-// administrative Session management.
-//
-// -----------------------------------------------------------------------------
-//
-// ENDPOINT SECURITY MODEL
-// -----------------------------------------------------------------------------
-//
-// ADMINISTRATIVE / SECURITY-MANAGEMENT OPERATIONS
-//
-//     GET /sessions/active
-//         JwtAuthGuard + PermissionsGuard
-//         session:read
-//
-//     GET /sessions/:sessionPublicId
-//         JwtAuthGuard + PermissionsGuard
-//         session:read
-//
-//     GET /sessions
-//         JwtAuthGuard + PermissionsGuard
-//         session:read
-//
-//     POST /sessions
-//         JwtAuthGuard + PermissionsGuard
-//         session:create
-//
-//     PATCH /sessions/:sessionPublicId/revoke
-//         JwtAuthGuard + PermissionsGuard
-//         session:revoke
-//
-//     PATCH /sessions/:sessionPublicId/expire
-//         JwtAuthGuard + PermissionsGuard
-//         session:expire
-//
-// AUTHENTICATED SESSION LIFECYCLE
-//
-//     POST /sessions/logout
-//         JwtAuthGuard only
-//
-//     POST /sessions/:sessionPublicId/refresh
-//         Refresh-token authentication only
-//
-// There are intentionally no:
-//
-//     session:logout
-//     session:refresh
-//
-// permissions.
-//
-// -----------------------------------------------------------------------------
-//
-// SESSION CREATION
-// -----------------------------------------------------------------------------
-//
-// Normal Session creation occurs inside successful authentication:
-//
-//     AuthenticateLoginHandler
-//                 │
-//                 ├── resolve Identity
-//                 ├── resolve Authentication
-//                 ├── verify password
-//                 ├── establish Device
-//                 ├── generate refresh token
-//                 ├── hash refresh token
-//                 ├── establish token family
-//                 └── create Session
-//
-// The authentication workflow should invoke the Session application
-// capability directly rather than making an internal HTTP request to this
-// controller.
-//
-// Therefore:
-//
-//     POST /sessions
-//
-// is an explicitly authorized Session-provisioning/management operation.
-//
-// CreateSessionCommand accepts a SessionRefreshTokenHash, not a raw refresh
-// token.
-//
-// Therefore this controller must provide the hashed representation required
-// by the command contract.
-//
-// -----------------------------------------------------------------------------
-//
-// LOGOUT
-// -----------------------------------------------------------------------------
-//
-// Logout belongs to the Session security lifecycle.
-//
-//     POST /sessions/logout
-//             │
-//             ▼
-//       JwtAuthGuard
-//             │
-//             ▼
-//       request.user
-//             │
-//             └── sessionPublicId
-//                     │
-//                     ▼
-//          RevokeSessionCommand
-//                     │
-//                     ├── USER_LOGOUT
-//                     │
-//                     ▼
-//            RevokeSessionHandler
-//                     │
-//                     ▼
-//              SessionAggregate
-//                     │
-//                     ▼
-//                  revoke()
-//
-// The client does NOT provide:
-//
-// - sessionPublicId;
-// - revocation reason;
-// - revokedAt.
-//
-// These values are derived from the authenticated security context and
-// application policy.
-//
-// Session transition:
-//
-//     ACTIVE → REVOKED
-//
-// -----------------------------------------------------------------------------
-//
-// LOGOUT SECURITY
-// -----------------------------------------------------------------------------
-//
-// The access JWT contains:
-//
-//     sub → Identity.publicId
-//     sid → Session.publicId
-//
-// JwtStrategy transforms these claims into:
-//
-//     identityPublicId
-//     sessionPublicId
-//
-// Therefore logout consumes:
-//
-//     request.user.identityPublicId
-//     request.user.sessionPublicId
-//
-// The client cannot select an arbitrary Session for logout.
-//
-// The application layer MUST additionally verify that:
-//
-//     Session.identityPublicId
-//         ===
-//     authenticatedIdentity.identityPublicId
-//
-// Therefore:
-//
-//     Authentication: YES
-//     Authorization:  NO
-//     Session ownership: YES
-//
-// -----------------------------------------------------------------------------
-//
-// REFRESH
-// -----------------------------------------------------------------------------
-//
-// Refresh deliberately does NOT use JwtAuthGuard.
-//
-// Reason:
-//
-//     access token
-//         ↓
-//     may already be expired
-//         ↓
-//     refresh is required
-//
-// Therefore an access token cannot be the credential required to refresh
-// itself.
-//
-// The refresh token is the credential for the refresh workflow.
-//
-// This endpoint also does NOT use PermissionsGuard.
-//
-// RefreshSessionHandler owns the complete refresh security workflow.
-//
-// The controller forwards the raw refresh token exactly as received.
-//
-// The controller does NOT:
-//
-// - trim the refresh token;
-// - hash the refresh token;
-// - compare the refresh token;
-// - construct SessionRefreshTokenHash from the raw token.
-//
-// -----------------------------------------------------------------------------
-//
-// REFRESH SESSION PUBLIC ID
-// -----------------------------------------------------------------------------
-//
-// The endpoint:
-//
-//     POST /sessions/:sessionPublicId/refresh
-//
-// accepts a Session public ID as a binding/lookup value.
-//
-// The path parameter MUST NOT independently establish:
-//
-// - authentication;
-// - authorization;
-// - Session ownership.
-//
-// The application/security workflow validates:
-//
-//     sessionPublicId + presented refresh token
-//
-// together.
-//
-// -----------------------------------------------------------------------------
-//
-// TOKEN REUSE DETECTION
-// -----------------------------------------------------------------------------
-//
-// Token reuse detection is NOT exposed as a public Session operation.
-//
-// There must not be an endpoint such as:
-//
-//     POST /sessions/:sessionPublicId/token-reuse
-//
-// Token reuse is a security event produced by the refresh workflow.
-//
-//     refresh request
-//          │
-//          ▼
-//     RefreshSessionHandler
-//          │
-//          ├── validate Session
-//          ├── validate presented refresh token
-//          ├── detect reuse
-//          │
-//          └── rotate token
-//
-// The client must never be able to declare:
-//
-//     "token reuse occurred"
-//
-// through an HTTP endpoint.
-//
-// -----------------------------------------------------------------------------
-//
-// RAW REFRESH TOKEN VS HASH
-// -----------------------------------------------------------------------------
-//
-// A refresh-token value supplied over HTTP is a RAW credential.
-//
-// A SessionRefreshTokenHash is a persisted security representation.
-//
-// Therefore:
-//
-//     CreateSessionCommand
-//
-// receives:
-//
-//     refreshTokenHash: SessionRefreshTokenHash
-//
-// while:
-//
-//     RefreshSessionCommand
-//
-// receives:
-//
-//     refreshToken: string
-//
-// The controller forwards the raw credential without implementing refresh
-// security policy.
-//
-// -----------------------------------------------------------------------------
-//
-// REFRESH RESPONSE
-// -----------------------------------------------------------------------------
-//
-// RefreshSessionHandler returns:
-//
-//     RefreshSessionResult
-//
-// containing:
-//
-//     accessToken
-//     refreshToken
-//     sessionPublicId
-//     identityPublicId
-//
-// The controller MUST NOT map RefreshSessionResult through
-// SessionResponseMapper because the result is not a SessionAggregate.
-//
-// -----------------------------------------------------------------------------
-//
-// SECURITY BOUNDARY
-// -----------------------------------------------------------------------------
-//
-// This controller does NOT:
-//
-// - compare raw refresh tokens;
-// - hash refresh tokens;
-// - generate refresh tokens;
-// - generate access tokens;
-// - sign JWTs;
-// - verify JWTs;
-// - determine token-reuse policy;
-// - determine refresh expiration policy;
-// - revoke token families directly;
-// - mutate Session state directly.
-//
-// Those responsibilities belong to the application/security layer.
-//
-// -----------------------------------------------------------------------------
-//
-// AUTHORIZATION BOUNDARY
-// -----------------------------------------------------------------------------
-//
-// Administrative Session operations are protected through the authorization
-// layer:
-//
-//     JwtAuthGuard
-//          │
-//          ▼
-//     PermissionsGuard
-//          │
-//          ▼
-//     @RequirePermissions(...)
-//
-// Authorization remains outside the Session domain.
-//
-// Conceptually:
-//
-//     Identity
-//        │
-//        └── IdentityRole
-//               │
-//               └── Role
-//                      │
-//                      └── RolePermission
-//                             │
-//                             └── Permission
-//
-// The access JWT authenticates the principal.
-//
-// Authorization may resolve current authorization state independently.
-//
-// The absence of roles or permissions in the JWT does NOT invalidate an
-// authenticated Session.
-//
-// -----------------------------------------------------------------------------
-//
-// CORRELATION
-// -----------------------------------------------------------------------------
-//
-// Direct HTTP operations generate a new correlation ID:
-//
-//     correlationId = randomUUID()
-//
-// Causation IDs are propagated only when supplied by the transport contract.
-//
-// With exactOptionalPropertyTypes enabled, optional object properties are
-// omitted rather than explicitly assigned undefined.
-//
-// =============================================================================
 
 // -----------------------------------------------------------------------------
 // Node
@@ -538,7 +45,12 @@ import {
 // Swagger
 // -----------------------------------------------------------------------------
 
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiParam,
+  ApiTags,
+} from '@nestjs/swagger';
 
 // -----------------------------------------------------------------------------
 // Express
@@ -672,7 +184,7 @@ export class SessionsController {
 
   public constructor(
     // -------------------------------------------------------------------------
-    // Create Session
+    // Command Handlers
     // -------------------------------------------------------------------------
 
     @Inject(AUTH_TOKENS.COMMAND_HANDLERS.CREATE_SESSION)
@@ -681,29 +193,17 @@ export class SessionsController {
       SessionAggregate
     >,
 
-    // -------------------------------------------------------------------------
-    // Refresh Session
-    // -------------------------------------------------------------------------
-
     @Inject(AUTH_TOKENS.COMMAND_HANDLERS.REFRESH_SESSION)
     private readonly refreshSessionHandler: CommandHandler<
       RefreshSessionCommand,
       RefreshSessionResult
     >,
 
-    // -------------------------------------------------------------------------
-    // Revoke Session
-    // -------------------------------------------------------------------------
-
     @Inject(AUTH_TOKENS.COMMAND_HANDLERS.REVOKE_SESSION)
     private readonly revokeSessionHandler: CommandHandler<
       RevokeSessionCommand,
       SessionAggregate
     >,
-
-    // -------------------------------------------------------------------------
-    // Expire Session
-    // -------------------------------------------------------------------------
 
     @Inject(AUTH_TOKENS.COMMAND_HANDLERS.EXPIRE_SESSION)
     private readonly expireSessionHandler: CommandHandler<
@@ -712,7 +212,7 @@ export class SessionsController {
     >,
 
     // -------------------------------------------------------------------------
-    // Get Session
+    // Query Handlers
     // -------------------------------------------------------------------------
 
     @Inject(AUTH_TOKENS.QUERY_HANDLERS.GET_SESSION)
@@ -721,19 +221,11 @@ export class SessionsController {
       SessionAggregate | null
     >,
 
-    // -------------------------------------------------------------------------
-    // Get Sessions
-    // -------------------------------------------------------------------------
-
     @Inject(AUTH_TOKENS.QUERY_HANDLERS.GET_SESSIONS)
     private readonly getSessionsHandler: QueryHandler<
       GetSessionsQuery,
       SessionAggregate[]
     >,
-
-    // -------------------------------------------------------------------------
-    // Get Active Sessions
-    // -------------------------------------------------------------------------
 
     @Inject(AUTH_TOKENS.QUERY_HANDLERS.GET_ACTIVE_SESSIONS)
     private readonly getActiveSessionsHandler: QueryHandler<
@@ -743,7 +235,7 @@ export class SessionsController {
   ) {}
 
   // ===========================================================================
-  // Queries
+  // Session Queries
   // ===========================================================================
 
   // ---------------------------------------------------------------------------
@@ -755,10 +247,10 @@ export class SessionsController {
   @ApiOperation({
     summary: 'List active sessions',
     description:
-      'Returns active sessions for the authenticated identity. This is an authorized Session security-management operation.',
+      'Returns active sessions belonging to the authenticated identity.',
   })
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('session:read')
+  @RequirePermissions('admin:read')
   public async getActive(@Req() request: Request): Promise<SessionResponse[]> {
     const identityPublicId = this.getAuthenticatedIdentityPublicId(request);
 
@@ -772,15 +264,21 @@ export class SessionsController {
   }
 
   // ---------------------------------------------------------------------------
-  // Get Session
+  // Get Session By Public ID
   // ---------------------------------------------------------------------------
 
   @Get(':sessionPublicId')
   @ApiBearerAuth('access-token')
   @ApiOperation({
     summary: 'Get session',
-    description:
-      'Retrieves a Session by public ID. This is an authorized Session security-management operation.',
+    description: 'Retrieves a Session by its public ID.',
+  })
+  @ApiParam({
+    name: 'sessionPublicId',
+    type: String,
+    required: true,
+    description: 'Public ID of the Session.',
+    example: 'SES-8VBLAO',
   })
   @UseGuards(JwtAuthGuard, PermissionsGuard)
   @RequirePermissions('session:read')
@@ -807,10 +305,10 @@ export class SessionsController {
   @ApiOperation({
     summary: 'List sessions',
     description:
-      'Returns sessions according to the authorized Session-management query. Access requires the session:read permission.',
+      'Returns sessions across the platform, optionally scoped to an identity.',
   })
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('session:read')
+  @RequirePermissions('admin:read')
   public async getMany(
     @Query() dto: GetSessionsQueryDto,
   ): Promise<SessionResponse[]> {
@@ -829,7 +327,7 @@ export class SessionsController {
   }
 
   // ===========================================================================
-  // Administrative / Security Management Commands
+  // Administrative Session Commands
   // ===========================================================================
 
   // ---------------------------------------------------------------------------
@@ -841,10 +339,10 @@ export class SessionsController {
   @ApiOperation({
     summary: 'Create session',
     description:
-      'Creates a Session through an explicitly authorized Session-management operation. Normal Session creation should occur inside the authentication application workflow.',
+      'Creates a Session through an explicitly authorized Session-management operation. Normal Session creation should occur inside the authentication workflow.',
   })
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('session:create')
+  @RequirePermissions('admin:read')
   public async create(
     @Body() dto: CreateSessionRequestDto,
   ): Promise<SessionResponse> {
@@ -924,19 +422,14 @@ export class SessionsController {
 
     const command = new RevokeSessionCommand(
       sessionPublicId,
-
       SessionRevokedAt.create(new Date()),
-
       SessionRevocationReason.create(SessionRevocationReason.USER_LOGOUT),
-
       randomUUID(),
     );
 
     await this.revokeSessionHandler.execute(command);
 
-    return {
-      success: true,
-    };
+    return { success: true };
   }
 
   // ---------------------------------------------------------------------------
@@ -947,7 +440,14 @@ export class SessionsController {
   @ApiOperation({
     summary: 'Refresh session',
     description:
-      'Refreshes an authenticated Session using its refresh-token credential. This endpoint does not use the access-token JWT or Session-management permissions.',
+      'Refreshes a Session using its refresh-token credential. This endpoint does not use access-token authentication or Session-management permissions.',
+  })
+  @ApiParam({
+    name: 'sessionPublicId',
+    type: String,
+    required: true,
+    description: 'Public ID of the Session being refreshed.',
+    example: 'SES-8VBLAO',
   })
   public async refresh(
     @Param('sessionPublicId') sessionPublicId: string,
@@ -956,36 +456,19 @@ export class SessionsController {
     const command = new RefreshSessionCommand(
       new SessionPublicId(sessionPublicId),
 
-      // -----------------------------------------------------------------------
-      // RAW REFRESH TOKEN
-      // -----------------------------------------------------------------------
-      //
-      // Preserve exactly as supplied.
-      //
-
+      // Preserve the raw refresh token exactly as supplied.
       dto.refreshToken,
-
-      // -----------------------------------------------------------------------
-      // Last Activity
-      // -----------------------------------------------------------------------
 
       SessionLastActivityAt.create(new Date(dto.lastActivityAt)),
 
-      // -----------------------------------------------------------------------
-      // Correlation
-      // -----------------------------------------------------------------------
-
       randomUUID(),
-
-      // -----------------------------------------------------------------------
-      // Causation
-      // -----------------------------------------------------------------------
 
       ...(dto.causationId !== undefined ? [dto.causationId] : []),
     );
 
     return this.refreshSessionHandler.execute(command);
   }
+
   // ===========================================================================
   // Authorized Session Management
   // ===========================================================================
@@ -1001,8 +484,15 @@ export class SessionsController {
     description:
       'Revokes a Session through an authorized security-management operation.',
   })
+  @ApiParam({
+    name: 'sessionPublicId',
+    type: String,
+    required: true,
+    description: 'Public ID of the Session to revoke.',
+    example: 'SES-8VBLAO',
+  })
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('session:revoke')
+  @RequirePermissions('admin:read')
   public async revoke(
     @Param('sessionPublicId') sessionPublicId: string,
     @Body() dto: RevokeSessionRequestDto,
@@ -1018,12 +508,105 @@ export class SessionsController {
 
       randomUUID(),
 
-      dto.causationId,
+      ...(dto.causationId !== undefined ? [dto.causationId] : []),
     );
 
     const aggregate = await this.revokeSessionHandler.execute(command);
 
     return SessionResponseMapper.toResponse(aggregate);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Expire Session
+  // ---------------------------------------------------------------------------
+
+  @Patch(':sessionPublicId/expire')
+  @ApiBearerAuth('access-token')
+  @ApiOperation({
+    summary: 'Expire session',
+    description:
+      'Expires a Session through an authorized security-management operation.',
+  })
+  @ApiParam({
+    name: 'sessionPublicId',
+    type: String,
+    required: true,
+    description: 'Public ID of the Session to expire.',
+    example: 'SES-8VBLAO',
+  })
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @RequirePermissions('admin:read')
+  public async expire(
+    @Param('sessionPublicId') sessionPublicId: string,
+    @Body() dto: ExpireSessionRequestDto,
+  ): Promise<SessionResponse> {
+    const command = new ExpireSessionCommand(
+      new SessionPublicId(sessionPublicId),
+
+      new Date(dto.referenceDate),
+
+      randomUUID(),
+
+      ...(dto.causationId !== undefined ? [dto.causationId] : []),
+    );
+
+    const aggregate = await this.expireSessionHandler.execute(command);
+
+    return SessionResponseMapper.toResponse(aggregate);
+  }
+
+  // ===========================================================================
+  // Private Helpers
+  // ===========================================================================
+
+  // ---------------------------------------------------------------------------
+  // Authenticated Principal
+  // ---------------------------------------------------------------------------
+
+  private getAuthenticatedPrincipal(
+    request: Request,
+  ): AuthenticatedSessionPrincipal {
+    return request.user as AuthenticatedSessionPrincipal;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Authenticated Identity
+  // ---------------------------------------------------------------------------
+
+  private getAuthenticatedIdentityPublicId(
+    request: Request,
+  ): SessionIdentityPublicId {
+    const user = this.getAuthenticatedPrincipal(request);
+
+    if (
+      typeof user.identityPublicId !== 'string' ||
+      user.identityPublicId.trim().length === 0
+    ) {
+      throw new UnauthorizedException(
+        'Authenticated principal does not contain identityPublicId.',
+      );
+    }
+
+    return new SessionIdentityPublicId(user.identityPublicId.trim());
+  }
+
+  // ---------------------------------------------------------------------------
+  // Authenticated Session
+  // ---------------------------------------------------------------------------
+
+  private getAuthenticatedSessionPublicId(request: Request): SessionPublicId {
+    const user = this.getAuthenticatedPrincipal(request);
+
+    if (
+      typeof user.sessionPublicId !== 'string' ||
+      user.sessionPublicId.trim().length === 0
+    ) {
+      throw new UnauthorizedException(
+        'Authenticated principal does not contain sessionPublicId.',
+      );
+    }
+
+    return new SessionPublicId(user.sessionPublicId.trim());
   }
 
   // ---------------------------------------------------------------------------
@@ -1067,96 +650,10 @@ export class SessionsController {
         );
     }
   }
-
-  // ---------------------------------------------------------------------------
-  // Expire Session
-  // ---------------------------------------------------------------------------
-
-  @Patch(':sessionPublicId/expire')
-  @ApiBearerAuth('access-token')
-  @ApiOperation({
-    summary: 'Expire session',
-    description:
-      'Expires a Session through an authorized security-management operation.',
-  })
-  @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('session:expire')
-  public async expire(
-    @Param('sessionPublicId') sessionPublicId: string,
-    @Body() dto: ExpireSessionRequestDto,
-  ): Promise<SessionResponse> {
-    const command = new ExpireSessionCommand(
-      new SessionPublicId(sessionPublicId),
-
-      new Date(dto.referenceDate),
-
-      randomUUID(),
-
-      ...(dto.causationId !== undefined ? [dto.causationId] : []),
-    );
-
-    const aggregate = await this.expireSessionHandler.execute(command);
-
-    return SessionResponseMapper.toResponse(aggregate);
-  }
-
-  // ===========================================================================
-  // Private Security Context Helpers
-  // ===========================================================================
-
-  // ---------------------------------------------------------------------------
-  // Get Authenticated Principal
-  // ---------------------------------------------------------------------------
-
-  private getAuthenticatedPrincipal(
-    request: Request,
-  ): AuthenticatedSessionPrincipal {
-    return request.user as AuthenticatedSessionPrincipal;
-  }
-
-  // ---------------------------------------------------------------------------
-  // Get Authenticated Identity
-  // ---------------------------------------------------------------------------
-
-  private getAuthenticatedIdentityPublicId(
-    request: Request,
-  ): SessionIdentityPublicId {
-    const user = this.getAuthenticatedPrincipal(request);
-
-    if (
-      typeof user.identityPublicId !== 'string' ||
-      user.identityPublicId.trim().length === 0
-    ) {
-      throw new UnauthorizedException(
-        'Authenticated principal does not contain identityPublicId.',
-      );
-    }
-
-    return new SessionIdentityPublicId(user.identityPublicId.trim());
-  }
-
-  // ---------------------------------------------------------------------------
-  // Get Authenticated Session
-  // ---------------------------------------------------------------------------
-
-  private getAuthenticatedSessionPublicId(request: Request): SessionPublicId {
-    const user = this.getAuthenticatedPrincipal(request);
-
-    if (
-      typeof user.sessionPublicId !== 'string' ||
-      user.sessionPublicId.trim().length === 0
-    ) {
-      throw new UnauthorizedException(
-        'Authenticated principal does not contain sessionPublicId.',
-      );
-    }
-
-    return new SessionPublicId(user.sessionPublicId.trim());
-  }
 }
 
-// -----------------------------------------------------------------------------
+// =============================================================================
 // Default Export
-// -----------------------------------------------------------------------------
+// =============================================================================
 
 export default SessionsController;

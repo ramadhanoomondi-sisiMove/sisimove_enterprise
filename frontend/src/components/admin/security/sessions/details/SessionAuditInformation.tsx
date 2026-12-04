@@ -1,7 +1,7 @@
 
 import type { AdminSession } from '@/features/admin/security/sessions/models/admin-session.model';
 
-import { formatDateTime } from '@/foundation/formatter/dates';
+import { formatDateTime } from '@/foundation';
 
 interface Props {
   readonly session: AdminSession;

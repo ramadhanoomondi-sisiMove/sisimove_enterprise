@@ -270,7 +270,24 @@ export class PrismaSessionRepository implements SessionRepository {
 
     return SessionPrismaMapper.toDomain(record);
   }
+  /**
+   * Finds all Session aggregates across the platform.
+   *
+   * No Identity filter is applied.
+   *
+   * Records are ordered by creation time, oldest first.
+   *
+   * Each persistence record is rehydrated into a complete SessionAggregate.
+   */
+  public async findAll(): Promise<SessionAggregate[]> {
+    const records = await this.prisma.session.findMany({
+      orderBy: {
+        createdAt: 'asc',
+      },
+    });
 
+    return records.map((record) => SessionPrismaMapper.toDomain(record));
+  }
   /**
    * Finds all Sessions belonging to an Identity.
    *

@@ -13,6 +13,10 @@ import type {
 
 import { AuthenticationOperationConfirmation } from './AuthenticationOperationConfirmation';
 
+// =============================================================================
+// Types
+// =============================================================================
+
 export interface AuthenticationLockDialogProps {
   readonly open: boolean;
   readonly authentication: AdminAuthentication;
@@ -23,6 +27,10 @@ export interface AuthenticationLockDialogProps {
   ) => void | Promise<void>;
 }
 
+// =============================================================================
+// Component
+// =============================================================================
+
 export function AuthenticationLockDialog({
   open,
   authentication,
@@ -30,33 +38,71 @@ export function AuthenticationLockDialog({
   onClose,
   onConfirm,
 }: AuthenticationLockDialogProps) {
+  // ---------------------------------------------------------------------------
+  // Form State
+  // ---------------------------------------------------------------------------
+
   const [reason, setReason] = useState('');
   const [lockedUntil, setLockedUntil] = useState('');
+
+  // ---------------------------------------------------------------------------
+  // Expiration Validation
+  // ---------------------------------------------------------------------------
 
   const parsedLockedUntil = lockedUntil
     ? new Date(lockedUntil)
     : undefined;
 
+  const expirationTimestamp =
+    parsedLockedUntil?.getTime();
+
   const invalidExpiration = Boolean(
     parsedLockedUntil &&
     (
-      Number.isNaN(parsedLockedUntil.getTime()) ||
-      parsedLockedUntil.getTime() <= Date.now()
+      expirationTimestamp === undefined ||
+      !Number.isFinite(expirationTimestamp)
     ),
   );
 
+  // ---------------------------------------------------------------------------
+  // Confirmation
+  // ---------------------------------------------------------------------------
+
   const handleConfirm = async () => {
-    if (invalidExpiration) {
+    if (isPending || invalidExpiration) {
+      return;
+    }
+
+    const now = new Date();
+
+    // Revalidate against the current time at confirmation.
+    const confirmedExpiration = lockedUntil
+      ? new Date(lockedUntil)
+      : undefined;
+
+    if (
+      confirmedExpiration &&
+      (
+        !Number.isFinite(confirmedExpiration.getTime()) ||
+        confirmedExpiration.getTime() <= now.getTime()
+      )
+    ) {
       return;
     }
 
     const payload: AdminLockAuthenticationRequest = {
-      lockedAt: new Date().toISOString(),
-      ...(lockedUntil && parsedLockedUntil
-        ? { lockedUntil: parsedLockedUntil.toISOString() }
+      lockedAt: now.toISOString(),
+
+      ...(confirmedExpiration
+        ? {
+            lockedUntil: confirmedExpiration.toISOString(),
+          }
         : {}),
+
       ...(reason.trim()
-        ? { reason: reason.trim() }
+        ? {
+            reason: reason.trim(),
+          }
         : {}),
     };
 
@@ -65,6 +111,10 @@ export function AuthenticationLockDialog({
     setReason('');
     setLockedUntil('');
   };
+
+  // ---------------------------------------------------------------------------
+  // Close
+  // ---------------------------------------------------------------------------
 
   const handleClose = () => {
     if (isPending) {
@@ -75,6 +125,10 @@ export function AuthenticationLockDialog({
     setLockedUntil('');
     onClose();
   };
+
+  // ---------------------------------------------------------------------------
+  // Render
+  // ---------------------------------------------------------------------------
 
   return (
     <AuthenticationOperationConfirmation
@@ -88,12 +142,15 @@ export function AuthenticationLockDialog({
       onCancel={handleClose}
     >
       <div className="space-y-4">
+        {/* Lock Reason */}
+
         <div className="space-y-1.5">
           <label
             htmlFor="authentication-lock-reason"
             className="text-sm font-medium text-foreground"
           >
             Lock reason
+
             <span className="ml-1 text-muted-foreground">
               (optional)
             </span>
@@ -116,12 +173,15 @@ export function AuthenticationLockDialog({
           </p>
         </div>
 
+        {/* Lock Expiration */}
+
         <div className="space-y-1.5">
           <label
             htmlFor="authentication-locked-until"
             className="text-sm font-medium text-foreground"
           >
             Lock expiration
+
             <span className="ml-1 text-muted-foreground">
               (optional)
             </span>
@@ -134,16 +194,23 @@ export function AuthenticationLockDialog({
             onChange={(event) => setLockedUntil(event.target.value)}
             disabled={isPending}
             aria-invalid={invalidExpiration}
+            aria-describedby="authentication-lock-expiration-help"
             className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-50"
           />
 
           {invalidExpiration && (
-            <p className="text-xs text-destructive">
-              The expiration must be a valid future date and time.
+            <p
+              className="text-xs text-destructive"
+              role="alert"
+            >
+              The expiration must be a valid date and time.
             </p>
           )}
 
-          <p className="text-xs text-muted-foreground">
+          <p
+            id="authentication-lock-expiration-help"
+            className="text-xs text-muted-foreground"
+          >
             Leave empty for a lock without an expiration timestamp.
           </p>
         </div>
@@ -151,3 +218,5 @@ export function AuthenticationLockDialog({
     </AuthenticationOperationConfirmation>
   );
 }
+
+export default AuthenticationLockDialog;

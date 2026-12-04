@@ -733,7 +733,7 @@ export class AuthenticationsController {
   @ApiBearerAuth('access-token')
   @Get('identity/:identityPublicId')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('authentication:read')
+  @RequirePermissions('admin:read')
   public async getByIdentity(
     @Param() dto: GetAuthenticationByIdentityQueryDto,
   ): Promise<AuthenticationResponse | null> {
@@ -758,7 +758,7 @@ export class AuthenticationsController {
   @ApiBearerAuth('access-token')
   @Get(':authenticationPublicId')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('authentication:read')
+  @RequirePermissions('admin:read')
   public async get(
     @Param() dto: GetAuthenticationQueryDto,
   ): Promise<AuthenticationResponse | null> {
@@ -1075,7 +1075,7 @@ export class AuthenticationsController {
   @ApiBearerAuth('access-token')
   @Patch(':authenticationPublicId/lock')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('authentication:lock')
+  @RequirePermissions('admin:read')
   public async lock(
     @Param('authenticationPublicId')
     authenticationPublicId: string,
@@ -1110,7 +1110,7 @@ export class AuthenticationsController {
   @ApiBearerAuth('access-token')
   @Patch(':authenticationPublicId/unlock')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('authentication:unlock')
+  @RequirePermissions('admin:read')
   public async unlock(
     @Param('authenticationPublicId')
     authenticationPublicId: string,
@@ -1132,7 +1132,7 @@ export class AuthenticationsController {
   @ApiBearerAuth('access-token')
   @Patch(':authenticationPublicId/disable')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('authentication:disable')
+  @RequirePermissions('admin:read')
   public async disable(
     @Param('authenticationPublicId')
     authenticationPublicId: string,
@@ -1172,7 +1172,7 @@ export class AuthenticationsController {
   @ApiBearerAuth('access-token')
   @Post(':authenticationPublicId/failures')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('authentication:record-failure')
+  @RequirePermissions('admin:read')
   public async recordFailure(
     @Param('authenticationPublicId')
     authenticationPublicId: string,

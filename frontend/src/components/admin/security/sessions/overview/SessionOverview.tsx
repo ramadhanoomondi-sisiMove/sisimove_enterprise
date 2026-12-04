@@ -1,3 +1,4 @@
+
 'use client';
 
 // -----------------------------------------------------------------------------
@@ -19,6 +20,8 @@
 // - Keeps overview calculations within the presentation layer.
 //
 // -----------------------------------------------------------------------------
+
+import { useState } from 'react';
 
 import { cn } from '@/foundation/utils/cn';
 
@@ -185,6 +188,9 @@ function buildSessionOverview(
 
   const totalSessions = sessions.length;
 
+  const activeSessions =
+    statusCounts[AdminSessionStatus.ACTIVE];
+
   const statusDistribution = [
     AdminSessionStatus.ACTIVE,
     AdminSessionStatus.EXPIRED,
@@ -201,8 +207,7 @@ function buildSessionOverview(
   return {
     totalSessions,
 
-    activeSessions:
-      statusCounts[AdminSessionStatus.ACTIVE],
+    activeSessions,
 
     expiredSessions:
       statusCounts[AdminSessionStatus.EXPIRED],
@@ -214,11 +219,12 @@ function buildSessionOverview(
 
     activity: {
       totalSessions,
-      activeSessions:
-        statusCounts[AdminSessionStatus.ACTIVE],
+      activeSessions,
       recentlyActiveSessions,
+
+      // Inactive means active sessions without recent activity.
       inactiveSessions:
-        totalSessions - recentlyActiveSessions,
+        Math.max(0, activeSessions - recentlyActiveSessions),
     },
 
     expiry: {
@@ -275,6 +281,16 @@ export function SessionOverview({
   className,
 }: SessionOverviewProps) {
   // ---------------------------------------------------------------------------
+  // Reference Time
+  // ---------------------------------------------------------------------------
+  // Keep the time snapshot stable across renders.
+  // All hooks must execute before any conditional return.
+
+  const [referenceTime] = useState<number>(
+    () => Date.now(),
+  );
+
+  // ---------------------------------------------------------------------------
   // Session Query
   // ---------------------------------------------------------------------------
 
@@ -286,6 +302,15 @@ export function SessionOverview({
     error,
     refetch,
   } = useAdminSessions();
+
+  // ---------------------------------------------------------------------------
+  // Derived Overview
+  // ---------------------------------------------------------------------------
+
+  const overview = buildSessionOverview(
+    sessions,
+    referenceTime,
+  );
 
   // ---------------------------------------------------------------------------
   // Loading
@@ -339,15 +364,6 @@ export function SessionOverview({
       </section>
     );
   }
-
-  // ---------------------------------------------------------------------------
-  // Derived Overview
-  // ---------------------------------------------------------------------------
-
-  const overview = buildSessionOverview(
-    sessions,
-    Date.now(),
-  );
 
   // ---------------------------------------------------------------------------
   // Metrics

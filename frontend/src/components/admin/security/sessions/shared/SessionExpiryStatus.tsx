@@ -1,4 +1,6 @@
 
+'use client';
+
 // -----------------------------------------------------------------------------
 // sisiMove Admin — Session Expiry Status
 // -----------------------------------------------------------------------------
@@ -10,6 +12,8 @@
 // - Avoid changing Session status or lifecycle state.
 //
 // -----------------------------------------------------------------------------
+
+import { useState } from 'react';
 
 import { Badge } from '@/components/ui';
 
@@ -36,21 +40,38 @@ export function SessionExpiryStatus({
   expiringWithinMs,
   className,
 }: SessionExpiryStatusProps) {
+  // ---------------------------------------------------------------------------
+  // Reference Time
+  // ---------------------------------------------------------------------------
+  // Capture the reference time once when the component mounts.
+  // Avoid calling Date.now() directly during render.
+
+  const [referenceTime] = useState<number>(
+    () => Date.now(),
+  );
+
+  // ---------------------------------------------------------------------------
+  // Expiry Calculations
+  // ---------------------------------------------------------------------------
+
   const expiryTimestamp = new Date(expiresAt).getTime();
-  const now = Date.now();
 
   const isValid =
     Number.isFinite(expiryTimestamp);
 
   const isExpired =
-    isValid && expiryTimestamp <= now;
+    isValid && expiryTimestamp <= referenceTime;
 
   const isExpiringSoon =
     isValid &&
     !isExpired &&
     expiringWithinMs !== undefined &&
     expiringWithinMs >= 0 &&
-    expiryTimestamp - now <= expiringWithinMs;
+    expiryTimestamp - referenceTime <= expiringWithinMs;
+
+  // ---------------------------------------------------------------------------
+  // Invalid Expiry Date
+  // ---------------------------------------------------------------------------
 
   if (!isValid) {
     return (
@@ -67,6 +88,10 @@ export function SessionExpiryStatus({
       </span>
     );
   }
+
+  // ---------------------------------------------------------------------------
+  // Render
+  // ---------------------------------------------------------------------------
 
   return (
     <div

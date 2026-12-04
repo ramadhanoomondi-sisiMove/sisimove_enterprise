@@ -191,7 +191,15 @@ export interface SessionRepository {
    * Finds a Session aggregate by its internal identifier.
    */
   findById(id: UniqueEntityId): Promise<SessionAggregate | null>;
-
+  /**
+   * Finds all Session aggregates across the platform.
+   *
+   * No Identity filter is applied.
+   *
+   * Access to platform-wide retrieval must be authorized by the
+   * application presentation/security boundary.
+   */
+  findAll(): Promise<SessionAggregate[]>;
   /**
    * Finds all Session aggregates belonging to an Identity.
    *

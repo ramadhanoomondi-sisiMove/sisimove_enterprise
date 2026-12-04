@@ -1,22 +1,41 @@
+
 import { Card, Divider } from '@/components/ui';
 
-import type { AdminSessionOverview } from '@/features/admin/security/sessions/models';
+import {
+  AdminSessionStatus,
+} from '@/features/admin/security/sessions/models/admin-session.enums';
+
+import type {
+  AdminSessionOverview,
+} from '@/features/admin/security/sessions/models';
 
 import { SessionStatusBadge } from '../shared/SessionStatusBadge';
 import { SessionSectionHeader } from '../layout/SessionSectionHeader';
 
 import { cn } from '@/foundation/utils/cn';
 
+// =============================================================================
+// Types
+// =============================================================================
+
 export interface SessionStatusDistributionProps {
   readonly overview: AdminSessionOverview;
   readonly className?: string;
 }
 
-const statusOrder = [
-  'ACTIVE',
-  'EXPIRED',
-  'REVOKED',
-] as const;
+// =============================================================================
+// Status Configuration
+// =============================================================================
+
+const statusOrder: readonly AdminSessionStatus[] = [
+  AdminSessionStatus.ACTIVE,
+  AdminSessionStatus.EXPIRED,
+  AdminSessionStatus.REVOKED,
+];
+
+// =============================================================================
+// Component
+// =============================================================================
 
 export function SessionStatusDistribution({
   overview,
@@ -67,17 +86,26 @@ export function SessionStatusDistribution({
               aria-label={`${item.status.toLowerCase()} sessions`}
               aria-valuemin={0}
               aria-valuemax={100}
-              aria-valuenow={Math.min(100, Math.max(0, item.percentage))}
+              aria-valuenow={Math.min(
+                100,
+                Math.max(0, item.percentage),
+              )}
             >
               <div
                 className={cn(
                   'h-full rounded-full transition-[width]',
-                  item.status === 'ACTIVE' && 'bg-[var(--success)]',
-                  item.status === 'EXPIRED' && 'bg-[var(--warning)]',
-                  item.status === 'REVOKED' && 'bg-[var(--danger)]',
+                  item.status === AdminSessionStatus.ACTIVE &&
+                    'bg-[var(--success)]',
+                  item.status === AdminSessionStatus.EXPIRED &&
+                    'bg-[var(--warning)]',
+                  item.status === AdminSessionStatus.REVOKED &&
+                    'bg-[var(--danger)]',
                 )}
                 style={{
-                  width: `${Math.min(100, Math.max(0, item.percentage))}%`,
+                  width: `${Math.min(
+                    100,
+                    Math.max(0, item.percentage),
+                  )}%`,
                 }}
               />
             </div>

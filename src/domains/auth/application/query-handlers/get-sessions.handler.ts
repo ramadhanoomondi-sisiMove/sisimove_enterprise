@@ -2,30 +2,24 @@
 // Session — Get Sessions Query Handler
 // -----------------------------------------------------------------------------
 //
-// Application query handler for retrieving all Session aggregates belonging
-// to an Identity.
+// Application query handler for retrieving Session aggregates.
 //
-// Aggregate:
+// Supported query modes:
 //
-// SessionAggregate
-// └── SessionEntity
+// 1. Platform-wide retrieval:
+//      GetSessionsQuery({})
+//      SessionRepository.findAll()
 //
-// Query:
-//
-// GetSessionsQuery
-//        │
-//        │ Identity public ID
-//        ▼
-// SessionRepository.findByIdentityPublicId()
-//        │
-//        ▼
-// SessionAggregate[]
+// 2. Identity-scoped retrieval:
+//      GetSessionsQuery({ identityPublicId })
+//      SessionRepository.findByIdentityPublicId()
 //
 // Responsibilities:
 //
 // - resolve Session aggregates through SessionRepository;
-// - retrieve Sessions belonging to the supplied Identity;
-// - return the complete rehydrated Session aggregates.
+// - support platform-wide retrieval;
+// - support Identity-scoped retrieval;
+// - return complete rehydrated Session aggregates.
 //
 // The handler does NOT:
 //
@@ -36,41 +30,10 @@
 // - record domain events;
 // - persist aggregates;
 // - access Prisma directly;
-// - resolve persistence models;
-// - generate or hash refresh tokens;
-// - compare refresh tokens;
-// - sign or verify JWTs;
-// - validate Identity domain state;
-// - validate Device domain state;
 // - perform authorization;
 // - communicate with external systems.
 //
-// Query behavior belongs to the application layer.
-// Aggregate reconstruction belongs to the repository/infrastructure layer.
-//
-// -----------------------------------------------------------------------------
-//
-// Application flow:
-//
-//     GetSessionsQuery
-//            │
-//            ▼
-// sessionRepository.findByIdentityPublicId()
-//            │
-//            ▼
-//     SessionAggregate[]
-//            │
-//            ▼
-//          return
-//
-// -----------------------------------------------------------------------------
-//
-// Aggregate retrieval:
-//
-// SessionRepository.findByIdentityPublicId() is responsible for retrieving
-// and rehydrating the complete Session aggregates.
-//
-// The handler intentionally does not reconstruct individual aggregates.
+// Authorization belongs to the presentation/security boundary.
 //
 // -----------------------------------------------------------------------------
 
@@ -120,17 +83,6 @@ import { SessionException } from '../../domain/exceptions/session.exception';
 // Handler
 // =============================================================================
 
-/**
- * Handles retrieval of all Sessions belonging to an Identity.
- *
- * The repository is responsible for retrieving and rehydrating the complete
- * Session aggregates:
- *
- * SessionAggregate[]
- * └── SessionEntity
- *
- * The handler performs no domain mutation.
- */
 @Injectable()
 export class GetSessionsHandler implements QueryHandler<
   GetSessionsQuery,
@@ -152,7 +104,10 @@ export class GetSessionsHandler implements QueryHandler<
   /**
    * Executes the GetSessionsQuery.
    *
-   * Returns all Session aggregates belonging to the supplied Identity.
+   * When identityPublicId is supplied, retrieves Sessions belonging
+   * to that Identity.
+   *
+   * When identityPublicId is omitted, retrieves all platform Sessions.
    */
   public async execute(query: GetSessionsQuery): Promise<SessionAggregate[]> {
     // -------------------------------------------------------------------------
@@ -164,43 +119,20 @@ export class GetSessionsHandler implements QueryHandler<
     }
 
     // -------------------------------------------------------------------------
-    // 2. Identity public ID guard
+    // 2. Identity-scoped retrieval
     // -------------------------------------------------------------------------
 
-    if (query.identityPublicId === undefined) {
-      throw new SessionException(
-        'Identity public ID is required to retrieve Sessions.',
+    if (query.identityPublicId !== undefined) {
+      return this.sessionRepository.findByIdentityPublicId(
+        query.identityPublicId,
       );
     }
 
     // -------------------------------------------------------------------------
-    // 3. Load Session aggregates
-    // -------------------------------------------------------------------------
-    //
-    // SessionRepository.findByIdentityPublicId() is responsible for:
-    //
-    // - querying persistence;
-    // - rehydrating each SessionEntity;
-    // - constructing each SessionAggregate.
-    //
-    // The handler does not reconstruct aggregates itself.
+    // 3. Platform-wide retrieval
     // -------------------------------------------------------------------------
 
-    const aggregates = await this.sessionRepository.findByIdentityPublicId(
-      query.identityPublicId,
-    );
-
-    // -------------------------------------------------------------------------
-    // 4. Return aggregates
-    // -------------------------------------------------------------------------
-    //
-    // An Identity with no Sessions is a valid result.
-    //
-    // Therefore, an empty array is returned rather than throwing a
-    // SessionNotFoundException.
-    // -------------------------------------------------------------------------
-
-    return aggregates;
+    return this.sessionRepository.findAll();
   }
 }
 
