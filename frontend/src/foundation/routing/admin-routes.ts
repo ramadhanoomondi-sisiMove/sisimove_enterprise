@@ -341,7 +341,10 @@ export const ADMIN_ROUTES = {
   DEVICE: (devicePublicId: string) =>
     `/admin/security/devices/${encodeURIComponent(devicePublicId)}`,
 
-  OTP_CHALLENGES: '/admin/security/otp-challenges',
+OTP_CHALLENGES: '/admin/security/otp-challenges',
+
+OTP_CHALLENGE: (challengePublicId: string) =>
+  `/admin/security/otp-challenges/${encodeURIComponent(challengePublicId)}`,
 
   RECOVERIES: '/admin/security/recoveries',
 
