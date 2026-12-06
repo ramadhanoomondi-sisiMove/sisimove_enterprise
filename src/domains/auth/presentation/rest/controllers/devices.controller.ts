@@ -629,7 +629,7 @@ export class DevicesController {
   @Get('active')
   @ApiBearerAuth('access-token')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('device:read')
+  @RequirePermissions('admin:read')
   public async getActive(@Req() request: Request): Promise<DeviceResponse[]> {
     const identityPublicId = this.getAuthenticatedIdentityPublicId(request);
 
@@ -658,7 +658,7 @@ export class DevicesController {
   @Get(':devicePublicId')
   @ApiBearerAuth('access-token')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('device:read')
+  @RequirePermissions('admin:read')
   public async get(
     @Req() request: Request,
     @Param() dto: GetDeviceQueryDto,
@@ -694,7 +694,7 @@ export class DevicesController {
   @Get()
   @ApiBearerAuth('access-token')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('device:read')
+  @RequirePermissions('admin:read')
   public async getMany(@Req() request: Request): Promise<DeviceResponse[]> {
     const identityPublicId = this.getAuthenticatedIdentityPublicId(request);
 
@@ -728,7 +728,7 @@ export class DevicesController {
   @Post()
   @ApiBearerAuth('access-token')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('device:create')
+  @RequirePermissions('admin:read')
   public async create(
     @Req() request: Request,
     @Body() dto: CreateDeviceRequestDto,
@@ -789,7 +789,7 @@ export class DevicesController {
   @Patch(':devicePublicId/trust')
   @ApiBearerAuth('access-token')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('device:trust')
+  @RequirePermissions('admin:read')
   public async trust(
     @Param('devicePublicId') devicePublicId: string,
     @Body() dto: TrustDeviceRequestDto,
@@ -829,7 +829,7 @@ export class DevicesController {
   @Patch(':devicePublicId/seen')
   @ApiBearerAuth('access-token')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('device:write')
+  @RequirePermissions('admin:read')
   public async recordSeen(
     @Param('devicePublicId') devicePublicId: string,
     @Body() dto: RecordDeviceSeenRequestDto,
@@ -866,7 +866,7 @@ export class DevicesController {
   @Patch(':devicePublicId/revoke')
   @ApiBearerAuth('access-token')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('device:revoke')
+  @RequirePermissions('admin:read')
   public async revoke(
     @Param('devicePublicId') devicePublicId: string,
     @Body() dto: RevokeDeviceRequestDto,

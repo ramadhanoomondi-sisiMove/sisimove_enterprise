@@ -8,7 +8,8 @@
 // Responsibilities:
 // - Display grouped Super Admin navigation.
 // - Support expanded and collapsed sidebar layouts.
-// - Provide expandable Auth, Trust & Reputation and Finance navigation.
+// - Provide expandable Authentication, Access Control,
+//   Trust & Reputation and Finance navigation.
 // - Highlight active navigation destinations.
 // - Provide access to the main application.
 // - Coordinate logout.
@@ -16,7 +17,7 @@
 // Architecture:
 // - Canonical routes belong to ADMIN_ROUTES and AUTHENTICATED_ROUTES.
 // - Navigation groups are presentation and navigation configuration.
-// - Auth, Finance and Trust parents are non-navigable disclosure controls.
+// - Expandable parents are non-navigable disclosure controls.
 // - Child items own actual navigation destinations.
 // - Logout behaviour belongs to the authentication feature.
 // -----------------------------------------------------------------------------
@@ -37,8 +38,10 @@ import {
   ClipboardList,
   CreditCard,
   FileSearch,
+  Fingerprint,
   Landmark,
   LayoutDashboard,
+  Link2,
   LogOut,
   MonitorSmartphone,
   Network,
@@ -149,24 +152,14 @@ const NAVIGATION_GROUPS = [
     label: 'Security & Governance',
     items: [
       {
-        label: 'Auth',
+        label: 'Authentication',
         href: ADMIN_ROUTES.AUTHENTICATIONS,
         icon: KeyRound,
       },
       {
-        label: 'Roles',
-        href: ADMIN_ROUTES.ROLES,
-        icon: ShieldCheck,
-      },
-      {
-        label: 'Permissions',
-        href: ADMIN_ROUTES.PERMISSIONS,
-        icon: BadgeCheck,
-      },
-      {
-        label: 'Role Assignments',
-        href: ADMIN_ROUTES.IDENTITY_ROLES,
-        icon: Users,
+        label: 'Access Control',
+        href: ADMIN_ROUTES.IDENTITIES,
+        icon: Fingerprint,
       },
       {
         label: 'Audit Log',
@@ -178,7 +171,7 @@ const NAVIGATION_GROUPS = [
 ] as const;
 
 // -----------------------------------------------------------------------------
-// Auth Navigation
+// Authentication Navigation
 // -----------------------------------------------------------------------------
 
 const AUTH_CHILDREN = [
@@ -206,6 +199,33 @@ const AUTH_CHILDREN = [
     label: 'Recoveries',
     href: ADMIN_ROUTES.RECOVERIES,
     icon: RotateCcw,
+  },
+] as const;
+
+// -----------------------------------------------------------------------------
+// Access Control Navigation
+// -----------------------------------------------------------------------------
+
+const ACCESS_CONTROL_CHILDREN = [
+  {
+    label: 'Identities',
+    href: ADMIN_ROUTES.IDENTITIES,
+    icon: Fingerprint,
+  },
+  {
+    label: 'Permissions',
+    href: ADMIN_ROUTES.PERMISSIONS,
+    icon: ShieldCheck,
+  },
+  {
+    label: 'Roles',
+    href: ADMIN_ROUTES.ROLES,
+    icon: Users,
+  },
+  {
+    label: 'Role Permissions',
+    href: ADMIN_ROUTES.ROLE_PERMISSIONS,
+    icon: Link2,
   },
 ] as const;
 
@@ -361,7 +381,6 @@ export default function AdminSidebar({
     isLoggingOut,
   } = useLogout();
 
-
   // ---------------------------------------------------------------------------
   // Navigation State
   // ---------------------------------------------------------------------------
@@ -369,6 +388,11 @@ export default function AdminSidebar({
   const isAuthRoute = isAnyChildActive(
     pathname,
     AUTH_CHILDREN,
+  );
+
+  const isAccessControlRoute = isAnyChildActive(
+    pathname,
+    ACCESS_CONTROL_CHILDREN,
   );
 
   const isTrustRoute = isAnyChildActive(
@@ -384,6 +408,7 @@ export default function AdminSidebar({
   interface NavigationState {
     pathname: string;
     authExpanded: boolean;
+    accessControlExpanded: boolean;
     trustExpanded: boolean;
     financeExpanded: boolean;
   }
@@ -392,13 +417,13 @@ export default function AdminSidebar({
     useState<NavigationState>(() => ({
       pathname,
       authExpanded: isAuthRoute,
+      accessControlExpanded: isAccessControlRoute,
       trustExpanded: isTrustRoute,
       financeExpanded: isFinanceRoute,
     }));
 
-  // Adjust navigation state when the route changes.
-  // This guarded render-phase update avoids synchronously
-  // updating state inside an effect.
+  // Preserve expansion preferences across navigation.
+  // Automatically expand the group containing the active route.
 
   if (navigationState.pathname !== pathname) {
     setNavigationState({
@@ -406,6 +431,9 @@ export default function AdminSidebar({
       authExpanded: isAuthRoute
         ? true
         : navigationState.authExpanded,
+      accessControlExpanded: isAccessControlRoute
+        ? true
+        : navigationState.accessControlExpanded,
       trustExpanded: isTrustRoute
         ? true
         : navigationState.trustExpanded,
@@ -417,6 +445,7 @@ export default function AdminSidebar({
 
   const {
     authExpanded,
+    accessControlExpanded,
     trustExpanded,
     financeExpanded,
   } = navigationState;
@@ -427,6 +456,17 @@ export default function AdminSidebar({
     setNavigationState((previous) => ({
       ...previous,
       authExpanded: updater(previous.authExpanded),
+    }));
+  };
+
+  const setAccessControlExpanded = (
+    updater: (value: boolean) => boolean,
+  ) => {
+    setNavigationState((previous) => ({
+      ...previous,
+      accessControlExpanded: updater(
+        previous.accessControlExpanded,
+      ),
     }));
   };
 
@@ -447,7 +487,6 @@ export default function AdminSidebar({
       financeExpanded: updater(previous.financeExpanded),
     }));
   };
-
 
   // ---------------------------------------------------------------------------
   // Logout
@@ -519,7 +558,10 @@ export default function AdminSidebar({
                 const Icon = item.icon;
 
                 const isAuthParent =
-                  item.label === 'Auth';
+                  item.label === 'Authentication';
+
+                const isAccessControlParent =
+                  item.label === 'Access Control';
 
                 const isTrustParent =
                   item.href === ADMIN_ROUTES.TRUST;
@@ -529,19 +571,22 @@ export default function AdminSidebar({
 
                 const isExpandable =
                   isAuthParent ||
+                  isAccessControlParent ||
                   isTrustParent ||
                   isFinanceParent;
 
                 const active = isAuthParent
                   ? isAuthRoute
-                  : isTrustParent
-                    ? isTrustRoute
-                    : isFinanceParent
-                      ? isFinanceRoute
-                      : isNavigationActive(
-                          pathname,
-                          item.href,
-                        );
+                  : isAccessControlParent
+                    ? isAccessControlRoute
+                    : isTrustParent
+                      ? isTrustRoute
+                      : isFinanceParent
+                        ? isFinanceRoute
+                        : isNavigationActive(
+                            pathname,
+                            item.href,
+                          );
 
                 // ---------------------------------------------------------
                 // Expandable Navigation Groups
@@ -550,29 +595,37 @@ export default function AdminSidebar({
                 if (isExpandable) {
                   const children = isAuthParent
                     ? AUTH_CHILDREN
-                    : isTrustParent
-                      ? TRUST_CHILDREN
-                      : FINANCE_CHILDREN;
+                    : isAccessControlParent
+                      ? ACCESS_CONTROL_CHILDREN
+                      : isTrustParent
+                        ? TRUST_CHILDREN
+                        : FINANCE_CHILDREN;
 
                   const expanded = isAuthParent
                     ? authExpanded
-                    : isTrustParent
-                      ? trustExpanded
-                      : financeExpanded;
+                    : isAccessControlParent
+                      ? accessControlExpanded
+                      : isTrustParent
+                        ? trustExpanded
+                        : financeExpanded;
 
                   const setExpanded = isAuthParent
                     ? setAuthExpanded
-                    : isTrustParent
-                      ? setTrustExpanded
-                      : setFinanceExpanded;
+                    : isAccessControlParent
+                      ? setAccessControlExpanded
+                      : isTrustParent
+                        ? setTrustExpanded
+                        : setFinanceExpanded;
 
                   const parentLabel = item.label;
 
                   const childrenId = isAuthParent
                     ? 'auth-navigation-children'
-                    : isTrustParent
-                      ? 'trust-navigation-children'
-                      : 'finance-navigation-children';
+                    : isAccessControlParent
+                      ? 'access-control-navigation-children'
+                      : isTrustParent
+                        ? 'trust-navigation-children'
+                        : 'finance-navigation-children';
 
                   return (
                     <div

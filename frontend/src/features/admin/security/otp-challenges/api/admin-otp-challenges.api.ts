@@ -1,5 +1,5 @@
 
-//-----------------------------------------------------------------------------
+// -----------------------------------------------------------------------------
 // sisiMove Admin — OTP Challenges API
 // -----------------------------------------------------------------------------
 //
@@ -8,6 +8,7 @@
 // Responsibilities:
 // - Execute authenticated OTP Challenge API requests.
 // - Keep endpoint paths out of feature hooks and UI components.
+// - Validate public identifiers before making detail requests.
 // - Map backend responses into AdminOtpChallenge models.
 // - Preserve the backend request and response contract.
 //
@@ -55,7 +56,7 @@ export class AdminOtpChallengesApi {
    * administrator.
    *
    * Requires:
-   * - otp-challenge:read
+   * - admin:read
    */
   public async getActiveOtpChallenges(): Promise<
     readonly AdminOtpChallenge[]
@@ -76,17 +77,33 @@ export class AdminOtpChallengesApi {
    * Returns null when the backend does not find the challenge.
    *
    * Requires:
-   * - otp-challenge:read
+   * - admin:read
+   *
+   * IMPORTANT:
+   * An empty public ID must never produce an HTTP request.
    */
   public async getOtpChallenge(
     publicId: string,
   ): Promise<AdminOtpChallenge | null> {
+    const normalizedPublicId = publicId.trim();
+
+    if (!normalizedPublicId) {
+      throw new Error(
+        'Cannot retrieve an OTP Challenge without a valid public ID.',
+      );
+    }
+
+    const endpoint =
+      ADMIN_OTP_CHALLENGES_ENDPOINTS.DETAIL(normalizedPublicId);
+
     const response =
       await authenticatedApiClient.get<AdminOtpChallengeResponse | null>(
-        ADMIN_OTP_CHALLENGES_ENDPOINTS.DETAIL(publicId),
+        endpoint,
       );
 
-    return response ? mapAdminOtpChallenge(response) : null;
+    return response
+      ? mapAdminOtpChallenge(response)
+      : null;
   }
 }
 

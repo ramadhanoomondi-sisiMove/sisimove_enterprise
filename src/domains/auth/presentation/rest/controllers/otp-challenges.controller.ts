@@ -554,7 +554,7 @@ export class OtpChallengesController {
       'Returns active OTP challenges for authorized management or reviewer access.',
   })
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('otp-challenge:read')
+  @RequirePermissions('admin:read')
   public async getActive(): Promise<OtpChallengeResponse[]> {
     const query = new GetActiveOtpChallengesQuery();
 
@@ -598,7 +598,7 @@ export class OtpChallengesController {
     example: 'OTP-8VBLAO',
   })
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('otp-challenge:read')
+  @RequirePermissions('admin:read')
   public async get(
     @Param() dto: GetOtpChallengeQueryDto,
   ): Promise<OtpChallengeResponse | null> {

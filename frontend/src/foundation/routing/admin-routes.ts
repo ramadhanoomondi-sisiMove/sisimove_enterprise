@@ -26,7 +26,8 @@
  * It does NOT authenticate users, authorize administrators, enforce permissions,
  * perform navigation, redirect users, or fetch/mutate application data.
  *
- * -------------------------------------------------------------------------- */
+ * -----------------------------------------------------------------------------
+ */
 
 export const ADMIN_ROUTES = {
   // ---------------------------------------------------------------------------
@@ -36,7 +37,7 @@ export const ADMIN_ROUTES = {
   HOME: '/admin',
 
   // ---------------------------------------------------------------------------
-  // Member and Identity Management
+  // Member Management
   // ---------------------------------------------------------------------------
 
   MEMBERS: '/admin/members',
@@ -321,7 +322,6 @@ export const ADMIN_ROUTES = {
   ASSET: (assetPublicId: string) =>
     `/admin/assets/${encodeURIComponent(assetPublicId)}`,
 
-
   // ---------------------------------------------------------------------------
   // Authentication and Security
   // ---------------------------------------------------------------------------
@@ -341,27 +341,57 @@ export const ADMIN_ROUTES = {
   DEVICE: (devicePublicId: string) =>
     `/admin/security/devices/${encodeURIComponent(devicePublicId)}`,
 
-OTP_CHALLENGES: '/admin/security/otp-challenges',
+  OTP_CHALLENGES: '/admin/security/otp-challenges',
 
-OTP_CHALLENGE: (challengePublicId: string) =>
-  `/admin/security/otp-challenges/${encodeURIComponent(challengePublicId)}`,
+  OTP_CHALLENGE: (challengePublicId: string) =>
+    `/admin/security/otp-challenges/${encodeURIComponent(challengePublicId)}`,
+
+  // ---------------------------------------------------------------------------
+  // Recovery Management
+  // ---------------------------------------------------------------------------
 
   RECOVERIES: '/admin/security/recoveries',
 
+  RECOVERY: (recoveryPublicId: string) =>
+    `/admin/security/recoveries/${encodeURIComponent(recoveryPublicId)}`,
 
   // ---------------------------------------------------------------------------
   // Access Control
   // ---------------------------------------------------------------------------
+
+  /**
+   * User identity administration.
+   *
+   * Manages identity records and their lifecycle independently
+   * from authentication and member-facing profile management.
+   */
+  IDENTITIES: '/admin/access-control/identities',
+
+  IDENTITY: (identityPublicId: string) =>
+    `/admin/access-control/identities/${encodeURIComponent(identityPublicId)}`,
+
+  // Permissions
+
+  PERMISSIONS: '/admin/access-control/permissions',
+
+  PERMISSION: (permissionPublicId: string) =>
+    `/admin/access-control/permissions/${encodeURIComponent(permissionPublicId)}`,
+
+  // Roles
 
   ROLES: '/admin/access-control/roles',
 
   ROLE: (rolePublicId: string) =>
     `/admin/access-control/roles/${encodeURIComponent(rolePublicId)}`,
 
-  PERMISSIONS: '/admin/access-control/permissions',
+  // Role Permissions
 
-  PERMISSION: (permissionPublicId: string) =>
-    `/admin/access-control/permissions/${encodeURIComponent(permissionPublicId)}`,
+  ROLE_PERMISSIONS: '/admin/access-control/role-permissions',
+
+  ROLE_PERMISSION: (rolePermissionPublicId: string) =>
+    `/admin/access-control/role-permissions/${encodeURIComponent(rolePermissionPublicId)}`,
+
+  // Identity Role Assignments — retained for existing integrations.
 
   IDENTITY_ROLES: '/admin/access-control/assignments',
 

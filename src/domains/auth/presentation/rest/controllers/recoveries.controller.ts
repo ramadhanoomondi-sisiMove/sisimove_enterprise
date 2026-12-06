@@ -525,7 +525,7 @@ export class RecoveriesController {
       'Returns Recovery aggregates accessible to the authenticated principal. Authorization and query scope are enforced by the application layer.',
   })
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('recovery:read')
+  @RequirePermissions('admin:read')
   public async getMany(): Promise<RecoveryResponse[]> {
     const query = new GetRecoveriesQuery();
 
@@ -561,7 +561,7 @@ export class RecoveriesController {
     example: 'REC-8VBLAO',
   })
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('recovery:read')
+  @RequirePermissions('admin:read')
   public async get(
     @Param() dto: GetRecoveryQueryDto,
   ): Promise<RecoveryResponse | null> {

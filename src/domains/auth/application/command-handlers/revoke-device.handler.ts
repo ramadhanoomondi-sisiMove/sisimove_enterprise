@@ -16,7 +16,8 @@
 // - validate required command input;
 // - retrieve the Device aggregate;
 // - request the aggregate to revoke the Device;
-// - persist the changed aggregate.
+// - persist the changed aggregate;
+// - return the updated aggregate.
 //
 // -----------------------------------------------------------------------------
 //
@@ -33,17 +34,6 @@
 // - establishes REVOKED state;
 // - owns revokedAt;
 // - enforces terminal revocation invariants.
-//
-// -----------------------------------------------------------------------------
-//
-// Revocation is terminal.
-//
-// A revoked Device:
-//
-// - cannot authenticate;
-// - cannot be activated;
-// - cannot be trusted;
-// - cannot record activity.
 //
 // -----------------------------------------------------------------------------
 //
@@ -85,6 +75,12 @@ import { AUTH_TOKENS } from '../auth.tokens';
 import type { RevokeDeviceCommand } from '../commands/revoke-device.command';
 
 // -----------------------------------------------------------------------------
+// Domain Aggregate
+// -----------------------------------------------------------------------------
+
+import type { DeviceAggregate } from '../../domain/aggregates/device.aggregate';
+
+// -----------------------------------------------------------------------------
 // Domain Repository
 // -----------------------------------------------------------------------------
 
@@ -121,9 +117,15 @@ import { DeviceException } from '../../domain/exceptions/device.exception';
  *             │
  *             ▼
  *       repository.save()
+ *             │
+ *             ▼
+ *       return DeviceAggregate
  */
 @Injectable()
-export class RevokeDeviceHandler implements CommandHandler<RevokeDeviceCommand> {
+export class RevokeDeviceHandler implements CommandHandler<
+  RevokeDeviceCommand,
+  DeviceAggregate
+> {
   // ===========================================================================
   // Constructor
   // ===========================================================================
@@ -139,8 +141,10 @@ export class RevokeDeviceHandler implements CommandHandler<RevokeDeviceCommand> 
 
   /**
    * Executes the RevokeDeviceCommand.
+   *
+   * Returns the updated Device aggregate after successful persistence.
    */
-  public async execute(command: RevokeDeviceCommand): Promise<void> {
+  public async execute(command: RevokeDeviceCommand): Promise<DeviceAggregate> {
     // -------------------------------------------------------------------------
     // 1. Command guard
     // -------------------------------------------------------------------------
@@ -187,6 +191,12 @@ export class RevokeDeviceHandler implements CommandHandler<RevokeDeviceCommand> 
     // -------------------------------------------------------------------------
 
     await this.deviceRepository.save(aggregate);
+
+    // -------------------------------------------------------------------------
+    // 6. Return updated aggregate
+    // -------------------------------------------------------------------------
+
+    return aggregate;
   }
 
   // ===========================================================================

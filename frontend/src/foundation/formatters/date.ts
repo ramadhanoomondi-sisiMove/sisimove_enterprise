@@ -1,4 +1,4 @@
-// src/foundation/formatter/dates.ts
+// src/foundation/formatters/date.ts
 
 // -----------------------------------------------------------------------------
 // Date Formatter
