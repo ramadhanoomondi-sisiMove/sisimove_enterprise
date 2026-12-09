@@ -43,6 +43,7 @@ import {
   LayoutDashboard,
   Link2,
   LogOut,
+  MessageSquare,
   MonitorSmartphone,
   Network,
   RotateCcw,
@@ -135,6 +136,26 @@ const NAVIGATION_GROUPS = [
         label: 'Journey Completion',
         href: ADMIN_ROUTES.JOURNEY_COMPLETION,
         icon: BadgeCheck,
+      },
+    ],
+  },
+  {
+    label: 'Communications',
+    items: [
+      {
+        label: 'Messaging Control Center',
+        href: ADMIN_ROUTES.MESSAGING_HOME,
+        icon: MessageSquare,
+      },
+      {
+        label: 'Conversations',
+        href: ADMIN_ROUTES.MESSAGING_CONVERSATIONS,
+        icon: Users,
+      },
+      {
+        label: 'Messages',
+        href: ADMIN_ROUTES.MESSAGING_MESSAGES,
+        icon: MessageSquare,
       },
     ],
   },

@@ -1,4 +1,4 @@
-
+//src/foundation/routing/admin-routes.ts
 /* -----------------------------------------------------------------------------
  * sisiMove — Admin Routes
  * -----------------------------------------------------------------------------
@@ -12,6 +12,7 @@
  * - Journey operations
  * - Booking and boarding operations
  * - Journey completion operations
+ * - Communications and messaging
  * - Financial oversight and accounting
  * - Asset management
  * - Authentication and session oversight
@@ -120,6 +121,30 @@ export const ADMIN_ROUTES = {
 
   JOURNEY_COMPLETION_JOURNEY: (journeyPublicId: string) =>
     `/admin/journey-completion/${encodeURIComponent(journeyPublicId)}`,
+
+  // ---------------------------------------------------------------------------
+  // Communications and Messaging
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Messaging control center landing page.
+   * Displays the messaging overview and navigation to its resource areas.
+   */
+  MESSAGING_HOME: '/admin/communications/messaging',
+
+  // Conversations
+
+  MESSAGING_CONVERSATIONS: '/admin/communications/messaging/conversations',
+
+  MESSAGING_CONVERSATION: (conversationPublicId: string) =>
+    `/admin/communications/messaging/conversations/${encodeURIComponent(conversationPublicId)}`,
+
+  // Messages
+
+  MESSAGING_MESSAGES: '/admin/communications/messaging/messages',
+
+  MESSAGING_MESSAGE: (messagePublicId: string) =>
+    `/admin/communications/messaging/messages/${encodeURIComponent(messagePublicId)}`,
 
   // ---------------------------------------------------------------------------
   // Finance Control Center

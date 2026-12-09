@@ -355,7 +355,7 @@ export class RolePermissionsController {
       'The authenticated identity does not have the required permission.',
   })
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('role-permission:read')
+  @RequirePermissions('admin:read')
   public async get(
     @Param() dto: GetRolePermissionQueryDto,
   ): Promise<RolePermissionResponse | null> {
@@ -406,7 +406,7 @@ export class RolePermissionsController {
       'The authenticated identity does not have the required permission.',
   })
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('role-permission:read')
+  @RequirePermissions('admin:read')
   public async getMany(): Promise<RolePermissionResponse[]> {
     const query = new GetRolePermissionsQuery();
 
@@ -460,7 +460,7 @@ export class RolePermissionsController {
       'The authenticated identity does not have the required permission.',
   })
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('role-permission:assign')
+  @RequirePermissions('admin:read')
   public async assign(
     @Body() dto: AssignRolePermissionRequestDto,
   ): Promise<RolePermissionResponse> {
@@ -525,7 +525,7 @@ export class RolePermissionsController {
       'The authenticated identity does not have the required permission.',
   })
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('role-permission:revoke')
+  @RequirePermissions('admin:read')
   public async revoke(
     @Param('rolePermissionPublicId') rolePermissionPublicId: string,
     @Body() dto: RevokeRolePermissionRequestDto,
