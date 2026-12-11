@@ -1,27 +1,28 @@
 
-"use client";
+'use client';
 
-// -----------------------------------------------------------------------------
-// Path: src/components/navigation/admin-header.tsx
 // -----------------------------------------------------------------------------
 // sisiMove — Admin Header
 // -----------------------------------------------------------------------------
 //
 // Responsibilities:
 // - identify the administrative workspace;
-// - expose notification and messaging entry points;
+// - provide navigation to Notifications and Messaging Control Centers;
 // - expose the sidebar collapse/expand control.
-//
-// Notification and messaging actions will be connected to their respective
-// features when those integrations are available.
 // -----------------------------------------------------------------------------
+
+import Link from 'next/link';
 
 import {
   Bell,
   ChevronLeft,
   ChevronRight,
   MessageSquare,
-} from "lucide-react";
+} from 'lucide-react';
+
+import {
+  ADMIN_ROUTES,
+} from '@/foundation/routing/admin-routes';
 
 // -----------------------------------------------------------------------------
 // Props
@@ -100,10 +101,11 @@ export default function AdminHeader({
 
         {/* Administrative utilities */}
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-          {/* Notifications */}
-          <button
-            type="button"
-            aria-label="Notifications"
+
+          {/* Notifications Control Center */}
+          <Link
+            href={ADMIN_ROUTES.NOTIFICATIONS_HOME}
+            aria-label="Open Notifications Control Center"
             title="Notifications"
             className={utilityButtonClassName}
           >
@@ -111,12 +113,12 @@ export default function AdminHeader({
               aria-hidden="true"
               className="h-[18px] w-[18px]"
             />
-          </button>
+          </Link>
 
-          {/* Messages */}
-          <button
-            type="button"
-            aria-label="Messages"
+          {/* Messaging Control Center */}
+          <Link
+            href={ADMIN_ROUTES.MESSAGING_HOME}
+            aria-label="Open Messaging Control Center"
             title="Messages"
             className={utilityButtonClassName}
           >
@@ -124,17 +126,19 @@ export default function AdminHeader({
               aria-hidden="true"
               className="h-[18px] w-[18px]"
             />
-          </button>
+          </Link>
 
           {/* Sidebar toggle */}
           <button
             type="button"
             onClick={onToggleSidebar}
             aria-label={
-              collapsed ? "Expand sidebar" : "Collapse sidebar"
+              collapsed ? 'Expand sidebar' : 'Collapse sidebar'
             }
             aria-expanded={!collapsed}
-            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={
+              collapsed ? 'Expand sidebar' : 'Collapse sidebar'
+            }
             className={`
               ${utilityButtonClassName}
               border

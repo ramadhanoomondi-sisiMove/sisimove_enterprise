@@ -55,6 +55,7 @@ import {
   Users,
   Wallet,
   KeyRound,
+  Bell
 } from 'lucide-react';
 
 import {
@@ -139,26 +140,31 @@ const NAVIGATION_GROUPS = [
       },
     ],
   },
-  {
-    label: 'Communications',
-    items: [
-      {
-        label: 'Messaging Control Center',
-        href: ADMIN_ROUTES.MESSAGING_HOME,
-        icon: MessageSquare,
-      },
-      {
-        label: 'Conversations',
-        href: ADMIN_ROUTES.MESSAGING_CONVERSATIONS,
-        icon: Users,
-      },
-      {
-        label: 'Messages',
-        href: ADMIN_ROUTES.MESSAGING_MESSAGES,
-        icon: MessageSquare,
-      },
-    ],
-  },
+{
+  label: 'Communications',
+  items: [
+    {
+      label: 'Messaging Control Center',
+      href: ADMIN_ROUTES.MESSAGING_HOME,
+      icon: MessageSquare,
+    },
+    {
+      label: 'Conversations',
+      href: ADMIN_ROUTES.MESSAGING_CONVERSATIONS,
+      icon: Users,
+    },
+    {
+      label: 'Messages',
+      href: ADMIN_ROUTES.MESSAGING_MESSAGES,
+      icon: MessageSquare,
+    },
+    {
+      label: 'Notifications Control Center',
+      href: ADMIN_ROUTES.NOTIFICATIONS_HOME,
+      icon: Bell,
+    },
+  ],
+},
   {
     label: 'Finance & Transactions',
     items: [

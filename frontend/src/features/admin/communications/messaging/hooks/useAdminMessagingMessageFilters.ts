@@ -1,6 +1,7 @@
 
-import { useCallback, useState } from 'react';
+'use client';
 
+import { useCallback, useState } from 'react';
 import type {
   AdminMessagingMessageFilters,
 } from '../models/admin-messaging-message-filters.model';

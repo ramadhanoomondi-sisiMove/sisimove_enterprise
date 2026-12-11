@@ -122,13 +122,14 @@ export const ADMIN_ROUTES = {
   JOURNEY_COMPLETION_JOURNEY: (journeyPublicId: string) =>
     `/admin/journey-completion/${encodeURIComponent(journeyPublicId)}`,
 
+
   // ---------------------------------------------------------------------------
-  // Communications and Messaging
+  // Communications
   // ---------------------------------------------------------------------------
 
   /**
    * Messaging control center landing page.
-   * Displays the messaging overview and navigation to its resource areas.
+   * Displays messaging overview and navigation to its resource areas.
    */
   MESSAGING_HOME: '/admin/communications/messaging',
 
@@ -145,6 +146,40 @@ export const ADMIN_ROUTES = {
 
   MESSAGING_MESSAGE: (messagePublicId: string) =>
     `/admin/communications/messaging/messages/${encodeURIComponent(messagePublicId)}`,
+
+  // ---------------------------------------------------------------------------
+  // Notifications Control Center
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Notifications control center landing page.
+   * Displays notification overview and navigation to notification resources.
+   */
+  NOTIFICATIONS_HOME: '/admin/communications/notifications',
+
+  // Notifications
+
+  NOTIFICATIONS: '/admin/communications/notifications/notifications',
+
+  NOTIFICATION: (notificationPublicId: string) =>
+    `/admin/communications/notifications/notifications/${encodeURIComponent(notificationPublicId)}`,
+
+  // Notification Deliveries
+
+  NOTIFICATION_DELIVERIES: '/admin/communications/notifications/deliveries',
+
+  NOTIFICATION_DELIVERY: (
+    notificationPublicId: string,
+    deliveryPublicId: string,
+  ) =>
+    `/admin/communications/notifications/notifications/${encodeURIComponent(notificationPublicId)}/deliveries/${encodeURIComponent(deliveryPublicId)}`,
+
+  // Notification Preferences
+
+  NOTIFICATION_PREFERENCES: '/admin/communications/notifications/preferences',
+
+  NOTIFICATION_PREFERENCE: (preferencePublicId: string) =>
+    `/admin/communications/notifications/preferences/${encodeURIComponent(preferencePublicId)}`,
 
   // ---------------------------------------------------------------------------
   // Finance Control Center
