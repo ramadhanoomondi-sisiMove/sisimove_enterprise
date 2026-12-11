@@ -222,6 +222,11 @@ export const NOTIFICATION_TOKENS = {
     GET_NOTIFICATION_PREFERENCE_BY_MEMBER: Symbol(
       'GetNotificationPreferenceByMemberHandler',
     ),
+
+    /**
+     * Retrieves all Notification Preferences.
+     */
+    GET_NOTIFICATION_PREFERENCES: Symbol('GetNotificationPreferencesHandler'),
   } as const,
 } as const;
 

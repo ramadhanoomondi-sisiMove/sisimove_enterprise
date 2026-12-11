@@ -67,6 +67,7 @@
 //
 // Routes:
 //
+// GET   /notification-preferences
 // GET   /notification-preferences/by-member/:memberPublicId
 // GET   /notification-preferences/:preferencePublicId
 //
@@ -93,6 +94,7 @@
 //      ↓
 // NotificationMemberPublicId.create(...)
 //
+//
 // -----------------------------------------------------------------------------
 //
 // Preference update:
@@ -114,7 +116,15 @@
 //
 // -----------------------------------------------------------------------------
 
+// -----------------------------------------------------------------------------
+// Node.js
+// -----------------------------------------------------------------------------
+
 import { randomUUID } from 'node:crypto';
+
+// -----------------------------------------------------------------------------
+// NestJS
+// -----------------------------------------------------------------------------
 
 import {
   Body,
@@ -128,6 +138,10 @@ import {
   UseGuards,
 } from '@nestjs/common';
 
+// -----------------------------------------------------------------------------
+// Swagger
+// -----------------------------------------------------------------------------
+
 import {
   ApiBearerAuth,
   ApiOperation,
@@ -135,38 +149,75 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 
+// -----------------------------------------------------------------------------
+// Security
+// -----------------------------------------------------------------------------
+
 import {
   JwtAuthGuard,
   PermissionsGuard,
   RequirePermissions,
 } from '../../../../../foundation/security/auth';
 
+// -----------------------------------------------------------------------------
+// Foundation — Application Contracts
+// -----------------------------------------------------------------------------
+
 import type { CommandHandler } from '../../../../../foundation/kernel/application/command-handler';
 import type { QueryHandler } from '../../../../../foundation/kernel/application/query-handler';
 
+// -----------------------------------------------------------------------------
+// Notification — Application Tokens
+// -----------------------------------------------------------------------------
+
 import { NOTIFICATION_TOKENS } from '../../../application/notification.tokens';
+
+// -----------------------------------------------------------------------------
+// Notification — Commands
+// -----------------------------------------------------------------------------
 
 import {
   CreateNotificationPreferenceCommand,
   UpdateNotificationPreferenceCommand,
 } from '../../../application/commands';
 
+// -----------------------------------------------------------------------------
+// Notification — Queries
+// -----------------------------------------------------------------------------
+
 import {
   GetNotificationPreferenceByMemberQuery,
   GetNotificationPreferenceQuery,
+  GetNotificationPreferencesQuery,
 } from '../../../application/queries';
 
+// -----------------------------------------------------------------------------
+// Notification Preference — Aggregate
+// -----------------------------------------------------------------------------
+
 import type { NotificationPreferenceAggregate } from '../../../domain/aggregates/notification-preference.aggregate';
+
+// -----------------------------------------------------------------------------
+// Notification Preference — Value Objects
+// -----------------------------------------------------------------------------
 
 import {
   NotificationMemberPublicId,
   NotificationPreferencePublicId,
 } from '../../../domain/value-objects';
 
+// -----------------------------------------------------------------------------
+// Notification Preference — Request DTOs
+// -----------------------------------------------------------------------------
+
 import {
   CreateNotificationPreferenceRequestDto,
   UpdateNotificationPreferenceRequestDto,
 } from '../dto/request';
+
+// -----------------------------------------------------------------------------
+// Notification Preference — Response Mapper
+// -----------------------------------------------------------------------------
 
 import {
   NotificationPreferenceResponseMapper,
@@ -219,7 +270,43 @@ export class NotificationPreferencesController {
       GetNotificationPreferenceByMemberQuery,
       NotificationPreferenceAggregate | null
     >,
+
+    @Inject(NOTIFICATION_TOKENS.QUERY_HANDLERS.GET_NOTIFICATION_PREFERENCES)
+    private readonly getNotificationPreferencesHandler: QueryHandler<
+      GetNotificationPreferencesQuery,
+      NotificationPreferenceAggregate[]
+    >,
   ) {}
+
+  // ===========================================================================
+  // Get All Preferences
+  // ===========================================================================
+
+  @ApiOperation({
+    summary: 'Get all notification preferences',
+    description: 'Returns all Notification Preference aggregates.',
+  })
+  @Get()
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @RequirePermissions('notification-preference:read')
+  public async getAll(): Promise<NotificationPreferenceResponse[]> {
+    // -------------------------------------------------------------------------
+    // Query
+    // -------------------------------------------------------------------------
+
+    const query = new GetNotificationPreferencesQuery();
+
+    const preferences =
+      await this.getNotificationPreferencesHandler.execute(query);
+
+    // -------------------------------------------------------------------------
+    // Response Mapping
+    // -------------------------------------------------------------------------
+
+    return preferences.map((preference) =>
+      NotificationPreferenceResponseMapper.toResponse(preference),
+    );
+  }
 
   // ===========================================================================
   // Get Preference By Member

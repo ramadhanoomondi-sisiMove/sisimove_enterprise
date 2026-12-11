@@ -133,6 +133,7 @@
 //
 // - GetNotificationPreferenceHandler
 // - GetNotificationPreferenceByMemberHandler
+// - GetNotificationPreferencesHandler
 //
 // -----------------------------------------------------------------------------
 //
@@ -245,6 +246,7 @@ import {
   GetNotificationsHandler,
   GetNotificationPreferenceByMemberHandler,
   GetNotificationPreferenceHandler,
+  GetNotificationPreferencesHandler,
 } from './application/query-handlers';
 
 // =============================================================================
@@ -432,6 +434,11 @@ import {
           .GET_NOTIFICATION_PREFERENCE_BY_MEMBER,
       useClass: GetNotificationPreferenceByMemberHandler,
     },
+
+    {
+      provide: NOTIFICATION_TOKENS.QUERY_HANDLERS.GET_NOTIFICATION_PREFERENCES,
+      useClass: GetNotificationPreferencesHandler,
+    },
   ],
 
   // ===========================================================================
@@ -519,6 +526,8 @@ import {
     NOTIFICATION_TOKENS.QUERY_HANDLERS.GET_NOTIFICATION_PREFERENCE,
 
     NOTIFICATION_TOKENS.QUERY_HANDLERS.GET_NOTIFICATION_PREFERENCE_BY_MEMBER,
+
+    NOTIFICATION_TOKENS.QUERY_HANDLERS.GET_NOTIFICATION_PREFERENCES,
   ],
 })
 export class NotificationModule {}

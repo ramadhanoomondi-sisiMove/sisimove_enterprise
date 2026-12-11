@@ -83,37 +83,25 @@ export function NotificationDeliveryLifecyclePanel({
       {/* Lifecycle Timestamps */}
 
       <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div className="space-y-1">
-          <span className="text-xs font-medium text-[var(--foreground-secondary)]">
-            Sent
-          </span>
+        <NotificationLifecycleDate
+          label="Sent"
+          value={delivery.sentAt}
+        />
 
-          <NotificationLifecycleDate value={delivery.sentAt} />
-        </div>
+        <NotificationLifecycleDate
+          label="Delivered"
+          value={delivery.deliveredAt}
+        />
 
-        <div className="space-y-1">
-          <span className="text-xs font-medium text-[var(--foreground-secondary)]">
-            Delivered
-          </span>
+        <NotificationLifecycleDate
+          label="Failed"
+          value={delivery.failedAt}
+        />
 
-          <NotificationLifecycleDate value={delivery.deliveredAt} />
-        </div>
-
-        <div className="space-y-1">
-          <span className="text-xs font-medium text-[var(--foreground-secondary)]">
-            Failed
-          </span>
-
-          <NotificationLifecycleDate value={delivery.failedAt} />
-        </div>
-
-        <div className="space-y-1">
-          <span className="text-xs font-medium text-[var(--foreground-secondary)]">
-            Cancelled
-          </span>
-
-          <NotificationLifecycleDate value={delivery.cancelledAt} />
-        </div>
+        <NotificationLifecycleDate
+          label="Cancelled"
+          value={delivery.cancelledAt}
+        />
       </div>
 
       {/* Failure Information */}

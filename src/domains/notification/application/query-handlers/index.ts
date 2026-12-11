@@ -32,3 +32,4 @@ export { GetNotificationDeliveriesByNotificationHandler } from './get-notificati
 
 export { GetNotificationPreferenceHandler } from './get-notification-preference.handler';
 export { GetNotificationPreferenceByMemberHandler } from './get-notification-preference-by-member.handler';
+export { GetNotificationPreferencesHandler } from './get-notification-preferences.handler';

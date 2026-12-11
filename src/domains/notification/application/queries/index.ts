@@ -31,3 +31,4 @@ export { GetNotificationDeliveriesByNotificationQuery } from './get-notification
 
 export { GetNotificationPreferenceQuery } from './get-notification-preference.query';
 export { GetNotificationPreferenceByMemberQuery } from './get-notification-preference-by-member.query';
+export { GetNotificationPreferencesQuery } from './get-notification-preferences.query';
