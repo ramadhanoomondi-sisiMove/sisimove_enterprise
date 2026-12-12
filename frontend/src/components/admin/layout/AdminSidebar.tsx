@@ -55,7 +55,8 @@ import {
   Users,
   Wallet,
   KeyRound,
-  Bell
+  Bell,
+  LifeBuoy,
 } from 'lucide-react';
 
 import {
@@ -162,6 +163,16 @@ const NAVIGATION_GROUPS = [
       label: 'Notifications Control Center',
       href: ADMIN_ROUTES.NOTIFICATIONS_HOME,
       icon: Bell,
+    },
+    {
+      label: 'Support Control Center',
+      href: ADMIN_ROUTES.SUPPORT_HOME,
+      icon: LifeBuoy,
+    },
+    {
+      label: 'Support Cases',
+      href: ADMIN_ROUTES.SUPPORT_CASES,
+      icon: ClipboardList,
     },
   ],
 },

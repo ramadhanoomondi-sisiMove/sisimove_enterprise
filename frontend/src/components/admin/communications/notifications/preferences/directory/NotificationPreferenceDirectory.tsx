@@ -6,6 +6,7 @@
 // -----------------------------------------------------------------------------
 //
 // Responsibilities:
+//
 // - Load notification preferences through the directory query hook.
 // - Manage local search and preference-status filtering.
 // - Display loading, error, empty, and populated states.
@@ -15,7 +16,6 @@
 // -----------------------------------------------------------------------------
 
 import {
-  useMemo,
   useState,
 } from 'react';
 
@@ -107,43 +107,41 @@ export function NotificationPreferenceDirectory({
   // Local Search and Filtering
   // ---------------------------------------------------------------------------
 
-  const filteredPreferences = useMemo(() => {
-    const normalizedSearch = search.trim().toLowerCase();
+  const normalizedSearch = search.trim().toLowerCase();
 
-    return preferences.filter(
-      (preference: AdminNotificationPreference) => {
-        // ---------------------------------------------------------------------
-        // Status
-        // ---------------------------------------------------------------------
+  const filteredPreferences = preferences.filter(
+    (preference: AdminNotificationPreference) => {
+      // -----------------------------------------------------------------------
+      // Status
+      // -----------------------------------------------------------------------
 
-        if (
-          !matchesNotificationPreferenceStatus(
-            preference,
-            statusFilter,
-          )
-        ) {
-          return false;
-        }
+      if (
+        !matchesNotificationPreferenceStatus(
+          preference,
+          statusFilter,
+        )
+      ) {
+        return false;
+      }
 
-        // ---------------------------------------------------------------------
-        // Search
-        // ---------------------------------------------------------------------
+      // -----------------------------------------------------------------------
+      // Search
+      // -----------------------------------------------------------------------
 
-        if (!normalizedSearch) {
-          return true;
-        }
+      if (!normalizedSearch) {
+        return true;
+      }
 
-        const searchableValues = [
-          preference.publicId,
-          preference.memberPublicId,
-        ];
+      const searchableValues = [
+        preference.publicId,
+        preference.memberPublicId,
+      ];
 
-        return searchableValues.some((value) =>
-          value.toLowerCase().includes(normalizedSearch),
-        );
-      },
-    );
-  }, [preferences, search, statusFilter]);
+      return searchableValues.some((value) =>
+        value.toLowerCase().includes(normalizedSearch),
+      );
+    },
+  );
 
   // ---------------------------------------------------------------------------
   // Directory State
@@ -274,12 +272,25 @@ export function NotificationPreferenceDirectory({
         {/* ----------------------------------------------------------------- */}
 
         {isLoading ? (
-          <NotificationPreferenceTableSkeleton />
+
+          /* ---------------------------------------------------------------- */
+          /* Loading State                                                    */
+          /* ---------------------------------------------------------------- */
+
+          <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+            <table className="w-full border-collapse text-left">
+              <NotificationPreferenceTableSkeleton
+                rows={5}
+                columns={6}
+              />
+            </table>
+          </div>
+
         ) : filteredPreferences.length === 0 ? (
 
-          /* --------------------------------------------------------------- */
-          /* Empty State                                                     */
-          /* --------------------------------------------------------------- */
+          /* ---------------------------------------------------------------- */
+          /* Empty State                                                      */
+          /* ---------------------------------------------------------------- */
 
           <div
             className="rounded-[var(--radius-lg)] border border-dashed border-[var(--border)] px-5 py-8 text-center"
@@ -312,9 +323,9 @@ export function NotificationPreferenceDirectory({
 
         ) : (
 
-          /* --------------------------------------------------------------- */
-          /* Preference Records                                              */
-          /* --------------------------------------------------------------- */
+          /* ---------------------------------------------------------------- */
+          /* Preference Records                                               */
+          /* ---------------------------------------------------------------- */
 
           <div className="space-y-4">
             <NotificationPreferenceTable

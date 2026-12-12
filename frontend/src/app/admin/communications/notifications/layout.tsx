@@ -1,10 +1,31 @@
 
 'use client';
 
-import type { ReactNode } from 'react';
-import { usePathname } from 'next/navigation';
+// -----------------------------------------------------------------------------
+// sisiMove — Admin Notifications Control Center Layout
+// -----------------------------------------------------------------------------
+//
+// Responsibilities:
+//
+// - Provide the shared notification control center layout.
+// - Display the notification control center header.
+// - Provide navigation between notification resource sections.
+// - Resolve the active navigation tab from the current route.
+// - Preserve the layout across notification resource pages.
+//
+// -----------------------------------------------------------------------------
 
-import { ADMIN_ROUTES } from '@/foundation/routing/admin-routes';
+import type {
+  ReactNode,
+} from 'react';
+
+import {
+  usePathname,
+} from 'next/navigation';
+
+import {
+  ADMIN_ROUTES,
+} from '@/foundation/routing/admin-routes';
 
 import {
   NotificationControlCenterHeader,
@@ -12,9 +33,9 @@ import {
   NotificationTabNavigation,
 } from '@/components/admin/communications/notifications/layout';
 
-// -----------------------------------------------------------------------------
+// =============================================================================
 // Navigation Configuration
-// -----------------------------------------------------------------------------
+// =============================================================================
 
 const NOTIFICATION_TABS = [
   {
@@ -28,37 +49,41 @@ const NOTIFICATION_TABS = [
     href: ADMIN_ROUTES.NOTIFICATIONS,
   },
   {
+    id: ADMIN_ROUTES.NOTIFICATION_DELIVERIES,
+    label: 'Deliveries',
+    href: ADMIN_ROUTES.NOTIFICATION_DELIVERIES,
+  },
+  {
     id: ADMIN_ROUTES.NOTIFICATION_PREFERENCES,
     label: 'Preferences',
     href: ADMIN_ROUTES.NOTIFICATION_PREFERENCES,
   },
 ] as const;
 
-// -----------------------------------------------------------------------------
+// =============================================================================
 // Types
-// -----------------------------------------------------------------------------
+// =============================================================================
 
 interface AdminNotificationsLayoutProps {
   readonly children: ReactNode;
 }
 
-// -----------------------------------------------------------------------------
+// =============================================================================
 // Route Matching
-// -----------------------------------------------------------------------------
+// =============================================================================
+
+function normalizePath(path: string): string {
+  return path.length > 1
+    ? path.replace(/\/+$/, '')
+    : path;
+}
 
 function matchesRoute(
   pathname: string,
   route: string,
 ): boolean {
-  const normalizedPathname =
-    pathname.length > 1
-      ? pathname.replace(/\/+$/, '')
-      : pathname;
-
-  const normalizedRoute =
-    route.length > 1
-      ? route.replace(/\/+$/, '')
-      : route;
+  const normalizedPathname = normalizePath(pathname);
+  const normalizedRoute = normalizePath(route);
 
   return (
     normalizedPathname === normalizedRoute ||
@@ -66,16 +91,42 @@ function matchesRoute(
   );
 }
 
-// -----------------------------------------------------------------------------
+// =============================================================================
 // Active Navigation
-// -----------------------------------------------------------------------------
+// =============================================================================
 
 function resolveActiveNotificationTab(
   pathname: string,
 ): string {
-  if (matchesRoute(pathname, ADMIN_ROUTES.NOTIFICATIONS)) {
+  // ---------------------------------------------------------------------------
+  // Notifications
+  // ---------------------------------------------------------------------------
+
+  if (
+    matchesRoute(
+      pathname,
+      ADMIN_ROUTES.NOTIFICATIONS,
+    )
+  ) {
     return ADMIN_ROUTES.NOTIFICATIONS;
   }
+
+  // ---------------------------------------------------------------------------
+  // Deliveries
+  // ---------------------------------------------------------------------------
+
+  if (
+    matchesRoute(
+      pathname,
+      ADMIN_ROUTES.NOTIFICATION_DELIVERIES,
+    )
+  ) {
+    return ADMIN_ROUTES.NOTIFICATION_DELIVERIES;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Preferences
+  // ---------------------------------------------------------------------------
 
   if (
     matchesRoute(
@@ -86,12 +137,16 @@ function resolveActiveNotificationTab(
     return ADMIN_ROUTES.NOTIFICATION_PREFERENCES;
   }
 
+  // ---------------------------------------------------------------------------
+  // Overview
+  // ---------------------------------------------------------------------------
+
   return ADMIN_ROUTES.NOTIFICATIONS_HOME;
 }
 
-// -----------------------------------------------------------------------------
+// =============================================================================
 // Layout
-// -----------------------------------------------------------------------------
+// =============================================================================
 
 export default function AdminNotificationsLayout({
   children,
@@ -104,11 +159,20 @@ export default function AdminNotificationsLayout({
   return (
     <NotificationPageContainer>
       <div className="space-y-8">
+
+        {/* ----------------------------------------------------------------- */}
+        {/* Control Center Header                                             */}
+        {/* ----------------------------------------------------------------- */}
+
         <NotificationControlCenterHeader
           eyebrow="Communications"
           title="Notifications Control Center"
           description="Centralized notification monitoring, delivery management and preference administration."
         />
+
+        {/* ----------------------------------------------------------------- */}
+        {/* Section Navigation                                               */}
+        {/* ----------------------------------------------------------------- */}
 
         <div
           className={[
@@ -123,7 +187,12 @@ export default function AdminNotificationsLayout({
           />
         </div>
 
+        {/* ----------------------------------------------------------------- */}
+        {/* Active Route Content                                             */}
+        {/* ----------------------------------------------------------------- */}
+
         {children}
+
       </div>
     </NotificationPageContainer>
   );

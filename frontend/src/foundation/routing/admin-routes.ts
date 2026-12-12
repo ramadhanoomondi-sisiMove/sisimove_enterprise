@@ -18,6 +18,7 @@
  * - Authentication and session oversight
  * - Access control
  * - Audit and operational monitoring
+ * - Support case management
  *
  * Journey Demand is intentionally excluded from this administration route
  * contract.
@@ -147,6 +148,7 @@ export const ADMIN_ROUTES = {
   MESSAGING_MESSAGE: (messagePublicId: string) =>
     `/admin/communications/messaging/messages/${encodeURIComponent(messagePublicId)}`,
 
+
   // ---------------------------------------------------------------------------
   // Notifications Control Center
   // ---------------------------------------------------------------------------
@@ -168,11 +170,8 @@ export const ADMIN_ROUTES = {
 
   NOTIFICATION_DELIVERIES: '/admin/communications/notifications/deliveries',
 
-  NOTIFICATION_DELIVERY: (
-    notificationPublicId: string,
-    deliveryPublicId: string,
-  ) =>
-    `/admin/communications/notifications/notifications/${encodeURIComponent(notificationPublicId)}/deliveries/${encodeURIComponent(deliveryPublicId)}`,
+  NOTIFICATION_DELIVERY: (deliveryPublicId: string) =>
+    `/admin/communications/notifications/deliveries/${encodeURIComponent(deliveryPublicId)}`,
 
   // Notification Preferences
 
@@ -181,6 +180,22 @@ export const ADMIN_ROUTES = {
   NOTIFICATION_PREFERENCE: (preferencePublicId: string) =>
     `/admin/communications/notifications/preferences/${encodeURIComponent(preferencePublicId)}`,
 
+  // ---------------------------------------------------------------------------
+  // Support Control Center
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Support control center landing page.
+   * Displays support overview and navigation to case management.
+   */
+  SUPPORT_HOME: '/admin/communications/support',
+
+  // Support Cases
+
+  SUPPORT_CASES: '/admin/communications/support/cases',
+
+  SUPPORT_CASE: (supportCasePublicId: string) =>
+    `/admin/communications/support/cases/${encodeURIComponent(supportCasePublicId)}`,
   // ---------------------------------------------------------------------------
   // Finance Control Center
   // ---------------------------------------------------------------------------

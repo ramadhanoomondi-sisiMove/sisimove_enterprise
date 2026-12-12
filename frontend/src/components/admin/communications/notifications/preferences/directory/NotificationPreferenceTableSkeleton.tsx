@@ -6,10 +6,12 @@
 // -----------------------------------------------------------------------------
 //
 // Responsibilities:
+//
 // - Render notification preference directory loading rows.
-// - Preserve the table layout while preference records are loading.
+// - Preserve valid table markup while preference records are loading.
 // - Reuse the shared design-system Skeleton component.
 // - Allow the parent table to control the column count.
+// - Provide an accessible loading announcement.
 //
 // -----------------------------------------------------------------------------
 
@@ -34,8 +36,13 @@ export function NotificationPreferenceTableSkeleton({
   rows = 5,
   columns = 6,
 }: NotificationPreferenceTableSkeletonProps) {
-  const rowCount = Math.max(0, Math.floor(rows));
-  const columnCount = Math.max(1, Math.floor(columns));
+  const rowCount = Number.isFinite(rows)
+    ? Math.max(0, Math.floor(rows))
+    : 5;
+
+  const columnCount = Number.isFinite(columns)
+    ? Math.max(1, Math.floor(columns))
+    : 6;
 
   return (
     <tbody
