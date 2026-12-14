@@ -1,0 +1,56 @@
+
+/**
+ * sisiMove — Admin Platform Ownership API Endpoints
+ *
+ * Centralized route definitions for protected platform ownership resources.
+ */
+
+const ADMIN_PLATFORM_OWNERSHIP_BASE =
+  '/admin/platform-ownership';
+
+const ADMIN_PLATFORM_OWNERSHIP_OWNER =
+  `${ADMIN_PLATFORM_OWNERSHIP_BASE}/owner`;
+
+const ADMIN_PLATFORM_OWNERSHIP_STATUS =
+  `${ADMIN_PLATFORM_OWNERSHIP_BASE}/status`;
+
+const ADMIN_PLATFORM_OWNERSHIP_CHANGE_REQUESTS =
+  `${ADMIN_PLATFORM_OWNERSHIP_BASE}/change-requests`;
+
+const ADMIN_PLATFORM_OWNERSHIP_AUDIT_EVENTS =
+  `${ADMIN_PLATFORM_OWNERSHIP_BASE}/audit-events`;
+
+export const ADMIN_PLATFORM_OWNERSHIP_ENDPOINTS = {
+  ROOT: ADMIN_PLATFORM_OWNERSHIP_BASE,
+
+  INITIALIZE: `${ADMIN_PLATFORM_OWNERSHIP_BASE}/initialize`,
+
+  OWNER: ADMIN_PLATFORM_OWNERSHIP_OWNER,
+
+  STATUS: ADMIN_PLATFORM_OWNERSHIP_STATUS,
+
+  CHANGE_REQUESTS: ADMIN_PLATFORM_OWNERSHIP_CHANGE_REQUESTS,
+
+  CHANGE_REQUEST: (publicId: string) =>
+    `${ADMIN_PLATFORM_OWNERSHIP_CHANGE_REQUESTS}/${encodeURIComponent(publicId)}`,
+
+  REQUEST_CHANGE: ADMIN_PLATFORM_OWNERSHIP_CHANGE_REQUESTS,
+
+  APPROVE_CHANGE_REQUEST: (publicId: string) =>
+    `${ADMIN_PLATFORM_OWNERSHIP_CHANGE_REQUESTS}/${encodeURIComponent(publicId)}/approve`,
+
+  REJECT_CHANGE_REQUEST: (publicId: string) =>
+    `${ADMIN_PLATFORM_OWNERSHIP_CHANGE_REQUESTS}/${encodeURIComponent(publicId)}/reject`,
+
+  CANCEL_CHANGE_REQUEST: (publicId: string) =>
+    `${ADMIN_PLATFORM_OWNERSHIP_CHANGE_REQUESTS}/${encodeURIComponent(publicId)}/cancel`,
+
+  COMPLETE_TRANSFER: (publicId: string) =>
+    `${ADMIN_PLATFORM_OWNERSHIP_CHANGE_REQUESTS}/${encodeURIComponent(publicId)}/complete-transfer`,
+
+  AUDIT_EVENTS: ADMIN_PLATFORM_OWNERSHIP_AUDIT_EVENTS,
+
+  INITIATE_RECOVERY: `${ADMIN_PLATFORM_OWNERSHIP_BASE}/recovery/initiate`,
+
+  COMPLETE_RECOVERY: `${ADMIN_PLATFORM_OWNERSHIP_BASE}/recovery/complete`,
+} as const;

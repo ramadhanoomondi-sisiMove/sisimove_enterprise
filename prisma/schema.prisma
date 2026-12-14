@@ -4710,6 +4710,256 @@ model EventProcessingClaim {
   @@map("event_processing_claims")
 }
 
+// =============================================================================
+// PLATFORM OWNER
+// =============================================================================
+//
+// Represents the single permanent designated owner of SisiMove.
+//
+// Rules:
+//
+// - Only one primary owner record may exist.
+// - Ownership is independent of ordinary RBAC roles.
+// - Administrators and developers cannot assign themselves ownership.
+// - Ordinary account closure or role revocation must not transfer ownership.
+// - Ownership changes must follow a separately controlled recovery process.
+//
+// =============================================================================
+
+model PlatformOwner {
+  id       String @id @default(uuid())
+  publicId String @unique @default(uuid())
+
+  // ---------------------------------------------------------------------------
+  // Singleton ownership designation
+  // ---------------------------------------------------------------------------
+
+  /// Fixed identifier ensuring only one primary owner record can exist.
+  singletonKey String @unique @default("SISIMOVE_PRIMARY_OWNER")
+
+  // ---------------------------------------------------------------------------
+  // Designated owner
+  // ---------------------------------------------------------------------------
+
+  /// References Identity.publicId.
+  /// Intentionally NOT a cascading Prisma relation.
+  ownerIdentityPublicId String @unique
+
+  // ---------------------------------------------------------------------------
+  // Appointment
+  // ---------------------------------------------------------------------------
+
+  appointedAt DateTime @default(now())
+
+  /// References Identity.publicId of the appointing actor.
+  /// NULL is permitted during controlled initial provisioning.
+  appointedByIdentityPublicId String?
+
+  // ---------------------------------------------------------------------------
+  // Ownership record version
+  // ---------------------------------------------------------------------------
+
+  version Int @default(1)
+
+  // ---------------------------------------------------------------------------
+  // Timestamps
+  // ---------------------------------------------------------------------------
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // ---------------------------------------------------------------------------
+  // Indexes
+  // ---------------------------------------------------------------------------
+
+  @@index([ownerIdentityPublicId])
+  @@index([appointedAt])
+  @@map("platform_owners")
+}
+
+// =============================================================================
+// PLATFORM OWNERSHIP CHANGE REQUEST
+// =============================================================================
+//
+// Records exceptional requests to change the designated platform owner.
+//
+// This model does not authorize a transfer by itself.
+// Approval and execution must happen through a protected ownership process.
+//
+// =============================================================================
+
+model PlatformOwnershipChangeRequest {
+  id       String @id @default(uuid())
+  publicId String @unique @default(uuid())
+
+  // ---------------------------------------------------------------------------
+  // Current owner
+  // ---------------------------------------------------------------------------
+
+  /// Identity.publicId of the owner at request time.
+  currentOwnerIdentityPublicId String
+
+  // ---------------------------------------------------------------------------
+  // Proposed owner
+  // ---------------------------------------------------------------------------
+
+  /// Identity.publicId of the proposed replacement owner.
+  proposedOwnerIdentityPublicId String
+
+  // ---------------------------------------------------------------------------
+  // Request information
+  // ---------------------------------------------------------------------------
+
+  /// Identity.publicId of the person initiating the request.
+  requestedByIdentityPublicId String
+
+  reason String
+
+  status PlatformOwnershipChangeRequestStatus @default(PENDING)
+
+  // ---------------------------------------------------------------------------
+  // Review
+  // ---------------------------------------------------------------------------
+
+  reviewedByIdentityPublicId String?
+
+  reviewedAt DateTime?
+
+  rejectionReason String?
+
+  // ---------------------------------------------------------------------------
+  // Execution
+  // ---------------------------------------------------------------------------
+
+  expiresAt DateTime?
+
+  completedAt DateTime?
+
+  // ---------------------------------------------------------------------------
+  // Additional information
+  // ---------------------------------------------------------------------------
+
+  metadata Json?
+
+  // ---------------------------------------------------------------------------
+  // Timestamps
+  // ---------------------------------------------------------------------------
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // ---------------------------------------------------------------------------
+  // Indexes
+  // ---------------------------------------------------------------------------
+
+  @@index([currentOwnerIdentityPublicId])
+  @@index([proposedOwnerIdentityPublicId])
+  @@index([requestedByIdentityPublicId])
+  @@index([reviewedByIdentityPublicId])
+  @@index([status])
+  @@index([expiresAt])
+  @@index([createdAt])
+  @@map("platform_ownership_change_requests")
+}
+
+// =============================================================================
+// PLATFORM OWNERSHIP AUDIT EVENT
+// =============================================================================
+//
+// Records important events affecting SisiMove platform ownership.
+//
+// Events should be append-only at application level.
+// Ordinary administrators must not be able to modify or delete these records.
+//
+// =============================================================================
+
+model PlatformOwnershipAuditEvent {
+  id       String @id @default(uuid())
+  publicId String @unique @default(uuid())
+
+  // ---------------------------------------------------------------------------
+  // Event
+  // ---------------------------------------------------------------------------
+
+  type PlatformOwnershipAuditEventType
+
+  // ---------------------------------------------------------------------------
+  // Actor
+  // ---------------------------------------------------------------------------
+
+  /// Identity.publicId of the actor.
+  /// NULL is permitted for system-generated events.
+  actorIdentityPublicId String?
+
+  // ---------------------------------------------------------------------------
+  // Ownership snapshots
+  // ---------------------------------------------------------------------------
+
+  previousOwnerIdentityPublicId String?
+
+  newOwnerIdentityPublicId String?
+
+  // ---------------------------------------------------------------------------
+  // Associated request
+  // ---------------------------------------------------------------------------
+
+  /// References PlatformOwnershipChangeRequest.publicId.
+  /// Intentionally NOT a Prisma relation.
+  changeRequestPublicId String?
+
+  // ---------------------------------------------------------------------------
+  // Event details
+  // ---------------------------------------------------------------------------
+
+  reason String?
+
+  metadata Json?
+
+  // ---------------------------------------------------------------------------
+  // Event timestamp
+  // ---------------------------------------------------------------------------
+
+  createdAt DateTime @default(now())
+
+  // ---------------------------------------------------------------------------
+  // Indexes
+  // ---------------------------------------------------------------------------
+
+  @@index([type])
+  @@index([actorIdentityPublicId])
+  @@index([previousOwnerIdentityPublicId])
+  @@index([newOwnerIdentityPublicId])
+  @@index([changeRequestPublicId])
+  @@index([createdAt])
+  @@map("platform_ownership_audit_events")
+}
+
+// =============================================================================
+// PLATFORM OWNERSHIP ENUMS
+// =============================================================================
+
+enum PlatformOwnershipChangeRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+  EXPIRED
+  COMPLETED
+}
+
+enum PlatformOwnershipAuditEventType {
+  OWNER_INITIALIZED
+  OWNER_IDENTITY_UPDATED
+  OWNERSHIP_CHANGE_REQUESTED
+  OWNERSHIP_CHANGE_APPROVED
+  OWNERSHIP_CHANGE_REJECTED
+  OWNERSHIP_CHANGE_CANCELLED
+  OWNERSHIP_TRANSFER_COMPLETED
+  OWNERSHIP_RECOVERY_INITIATED
+  OWNERSHIP_RECOVERY_COMPLETED
+  OWNERSHIP_PROTECTION_VIOLATION
+}
+
 enum AccountingPeriodFrequency {
   MONTHLY
 }

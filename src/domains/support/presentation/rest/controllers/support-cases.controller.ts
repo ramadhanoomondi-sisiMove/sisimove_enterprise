@@ -458,7 +458,7 @@ export class SupportCasesController {
       'Returns Support Case aggregates available through the Support application query boundary.',
   })
   @Get()
-  @RequirePermissions('support-case:read')
+  @RequirePermissions('support:read')
   public async getSupportCases(): Promise<SupportCaseResponse[]> {
     const supportCases = await this.getSupportCasesHandler.execute(
       new GetSupportCasesQuery(),
@@ -484,7 +484,7 @@ export class SupportCasesController {
     description: 'Public identity of the requester.',
   })
   @Get('by-requester/:requesterPublicId')
-  @RequirePermissions('support-case:read')
+  @RequirePermissions('support:read')
   public async getByRequester(
     @Param('requesterPublicId') requesterPublicId: string,
     @CurrentIdentity() identity: CurrentAuthenticatedIdentity,
@@ -524,7 +524,7 @@ export class SupportCasesController {
     description: 'Public identity of the assignee.',
   })
   @Get('by-assignee/:assignedToPublicId')
-  @RequirePermissions('support-case:read')
+  @RequirePermissions('support:read')
   public async getByAssignee(
     @Param('assignedToPublicId') assignedToPublicId: string,
   ): Promise<SupportCaseResponse[]> {
@@ -561,7 +561,7 @@ export class SupportCasesController {
     description: 'Public identity of the referenced domain resource.',
   })
   @Get('by-reference/:referenceType/:referencePublicId')
-  @RequirePermissions('support-case:read')
+  @RequirePermissions('support:read')
   public async getByReference(
     @Param('referenceType') referenceType: string,
     @Param('referencePublicId') referencePublicId: string,
@@ -623,7 +623,7 @@ export class SupportCasesController {
     description: 'Support Case category.',
   })
   @Get('by-category/:category')
-  @RequirePermissions('support-case:read')
+  @RequirePermissions('support:read')
   public async getByCategory(
     @Param('category') category: string,
   ): Promise<SupportCaseResponse[]> {
@@ -653,7 +653,7 @@ export class SupportCasesController {
     description: 'Support Case priority.',
   })
   @Get('by-priority/:priority')
-  @RequirePermissions('support-case:read')
+  @RequirePermissions('support:read')
   public async getByPriority(
     @Param('priority') priority: string,
   ): Promise<SupportCaseResponse[]> {
@@ -684,7 +684,7 @@ export class SupportCasesController {
     description: 'Public identity of the Support Case.',
   })
   @Get(':supportCasePublicId')
-  @RequirePermissions('support-case:read')
+  @RequirePermissions('support:read')
   public async get(
     @Param('supportCasePublicId') supportCasePublicId: string,
   ): Promise<SupportCaseResponse> {
@@ -711,7 +711,7 @@ export class SupportCasesController {
     description: 'Public identity of the Support Case.',
   })
   @Get(':supportCasePublicId/participants')
-  @RequirePermissions('support-case-participant:read')
+  @RequirePermissions('support:manage')
   public async getParticipants(
     @Param('supportCasePublicId') supportCasePublicId: string,
   ): Promise<
@@ -740,7 +740,7 @@ export class SupportCasesController {
     description: 'Public identity of the Support Case.',
   })
   @Get(':supportCasePublicId/messages')
-  @RequirePermissions('support-case-message:read')
+  @RequirePermissions('support:read')
   public async getMessages(
     @Param('supportCasePublicId') supportCasePublicId: string,
   ): Promise<ReturnType<typeof SupportCaseResponseMapper.fromMessageEntity>[]> {
@@ -766,7 +766,7 @@ export class SupportCasesController {
     description: 'Public identity of the Support Case.',
   })
   @Get(':supportCasePublicId/notes')
-  @RequirePermissions('support-case-note:read')
+  @RequirePermissions('support:read')
   public async getNotes(
     @Param('supportCasePublicId') supportCasePublicId: string,
   ): Promise<ReturnType<typeof SupportCaseResponseMapper.fromNoteEntity>[]> {
@@ -793,7 +793,7 @@ export class SupportCasesController {
     description: 'Public identity of the Support Case.',
   })
   @Get(':supportCasePublicId/evidence')
-  @RequirePermissions('support-case-evidence:read')
+  @RequirePermissions('support:read')
   public async getEvidence(
     @Param('supportCasePublicId') supportCasePublicId: string,
   ): Promise<
@@ -822,7 +822,7 @@ export class SupportCasesController {
     description: 'Public identity of the Support Case.',
   })
   @Get(':supportCasePublicId/resolution')
-  @RequirePermissions('support-case-resolution:read')
+  @RequirePermissions('support:read')
   public async getResolution(
     @Param('supportCasePublicId') supportCasePublicId: string,
   ): Promise<ReturnType<
@@ -852,7 +852,7 @@ export class SupportCasesController {
     description: 'Creates a new Support Case aggregate.',
   })
   @Post()
-  @RequirePermissions('support-case:create')
+  @RequirePermissions('support:create')
   public async create(
     @Body() dto: CreateSupportCaseRequestDto,
     @CurrentIdentity() identity: CurrentAuthenticatedIdentity,
@@ -896,7 +896,7 @@ export class SupportCasesController {
     description: 'Public ID of the Journey requiring support.',
   })
   @Post('journeys/:journeyPublicId')
-  @RequirePermissions('support-case:create')
+  @RequirePermissions('support:create')
   public async createForJourney(
     @Param('journeyPublicId') journeyPublicId: string,
     @Body() dto: CreateJourneySupportCaseRequestDto,
@@ -936,7 +936,7 @@ export class SupportCasesController {
     description: 'Public identity of the Support Case.',
   })
   @Post(':supportCasePublicId/assign')
-  @RequirePermissions('support-case:assign')
+  @RequirePermissions('support:manage')
   public async assign(
     @Param('supportCasePublicId') supportCasePublicId: string,
     @Body() dto: AssignSupportCaseRequestDto,
@@ -968,7 +968,7 @@ export class SupportCasesController {
     description: 'Public identity of the Support Case.',
   })
   @Post(':supportCasePublicId/unassign')
-  @RequirePermissions('support-case:assign')
+  @RequirePermissions('support:manage')
   public async unassign(
     @Param('supportCasePublicId') supportCasePublicId: string,
   ): Promise<SupportCaseResponse> {
@@ -998,7 +998,7 @@ export class SupportCasesController {
     description: 'Public identity of the Support Case.',
   })
   @Post(':supportCasePublicId/priority')
-  @RequirePermissions('support-case:update')
+  @RequirePermissions('support:manage')
   public async changePriority(
     @Param('supportCasePublicId') supportCasePublicId: string,
     @Body() dto: ChangeSupportCasePriorityRequestDto,

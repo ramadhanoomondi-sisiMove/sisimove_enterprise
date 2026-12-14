@@ -27,6 +27,7 @@ import { AccountingModule } from './domains/accounting/accounting.module';
 import { MessagingModule } from './domains/messaging/messaging.module';
 import { NotificationModule } from './domains/notification/notification.module';
 import { SupportModule } from './domains/support/support.module';
+import { PlatformOwnershipModule } from './domains/platform-ownership/platform-ownership.module';
 
 // External Integrations
 import { MpesaModule } from './mpesa/mpesa.module';
@@ -65,8 +66,8 @@ import { C2BDiagnosticModule } from './mpesa/c2b-diagnostic/c2b-diagnostic.modul
     MessagingModule,
     NotificationModule,
     SupportModule,
+    PlatformOwnershipModule,
 
-    // External Integrations
     // External Integrations
     MpesaModule,
     C2BDiagnosticModule,

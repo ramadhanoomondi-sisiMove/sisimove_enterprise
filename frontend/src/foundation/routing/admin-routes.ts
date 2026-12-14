@@ -473,6 +473,35 @@ export const ADMIN_ROUTES = {
   IDENTITY_ROLE: (identityRolePublicId: string) =>
     `/admin/access-control/assignments/${encodeURIComponent(identityRolePublicId)}`,
 
+
+  // ---------------------------------------------------------------------------
+  // Platform Ownership
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Platform ownership overview.
+   */
+  PLATFORM_OWNERSHIP: '/admin/platform-ownership',
+
+  /**
+   * Platform ownership change request directory.
+   */
+  PLATFORM_OWNERSHIP_CHANGE_REQUESTS:
+    '/admin/platform-ownership/change-requests',
+
+  /**
+   * Individual platform ownership change request.
+   */
+  PLATFORM_OWNERSHIP_CHANGE_REQUEST: (publicId: string) =>
+    `/admin/platform-ownership/change-requests/${encodeURIComponent(publicId)}`,
+
+  /**
+   * Platform ownership audit event directory.
+   */
+  PLATFORM_OWNERSHIP_AUDIT_EVENTS:
+    '/admin/platform-ownership/audit-events',
+
+    
   // ---------------------------------------------------------------------------
   // Audit and Operational Monitoring
   // ---------------------------------------------------------------------------

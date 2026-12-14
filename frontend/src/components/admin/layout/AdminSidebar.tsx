@@ -204,6 +204,21 @@ const NAVIGATION_GROUPS = [
         href: ADMIN_ROUTES.AUDIT_LOG,
         icon: Activity,
       },
+      {
+        label: 'Platform Ownership',
+        href: ADMIN_ROUTES.PLATFORM_OWNERSHIP,
+        icon: ShieldCheck,
+      },
+      {
+        label: 'Ownership Change Requests',
+        href: ADMIN_ROUTES.PLATFORM_OWNERSHIP_CHANGE_REQUESTS,
+        icon: ClipboardList,
+      },
+      {
+        label: 'Ownership Audit Events',
+        href: ADMIN_ROUTES.PLATFORM_OWNERSHIP_AUDIT_EVENTS,
+        icon: Activity,
+      },
     ],
   },
 ] as const;
