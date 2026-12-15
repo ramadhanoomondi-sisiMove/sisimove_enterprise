@@ -39,7 +39,20 @@ export class PlatformOwnershipConfiguration {
       );
     }
 
-    if (!/^ID-[A-Z0-9]+$/.test(configuredIdentity)) {
+    // Accept the ID- prefix followed by one or more uppercase alphanumeric
+    // segments separated by hyphens.
+    //
+    // Valid examples:
+    // - ID-SUPERADMIN-001
+    // - ID-MEMBER-001
+    // - ID-DBC21E82F341483C8F92190FB4890D38
+    //
+    // Invalid examples:
+    // - SUPERADMIN-001
+    // - ID-
+    // - ID-superadmin-001
+    // - ID-SUPERADMIN--
+    if (!/^ID-[A-Z0-9]+(?:-[A-Z0-9]+)*$/.test(configuredIdentity)) {
       throw new Error(
         'INITIAL_PLATFORM_OWNER_IDENTITY_PUBLIC_ID must be a valid ' +
           'Identity Public ID using the ID- prefix.',

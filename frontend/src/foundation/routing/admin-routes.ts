@@ -506,7 +506,40 @@ export const ADMIN_ROUTES = {
   // Audit and Operational Monitoring
   // ---------------------------------------------------------------------------
 
+
+  // ---------------------------------------------------------------------------
+  // Audit and Operational Monitoring
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Audit Log overview.
+   *
+   * Displays audit statistics, recent events and security information.
+   */
   AUDIT_LOG: '/admin/audit-log',
+
+  /**
+   * Audit event directory.
+   *
+   * Displays searchable and filterable audit events.
+   */
+  AUDIT_LOG_EVENTS: '/admin/audit-log/events',
+
+  /**
+   * Individual audit event details.
+   */
+  AUDIT_LOG_EVENT: (auditEventPublicId: string) =>
+    `/admin/audit-log/events/${encodeURIComponent(auditEventPublicId)}`,
+
+  /**
+   * Audit Log statistics.
+   */
+  AUDIT_LOG_STATISTICS: '/admin/audit-log/statistics',
+
+  /**
+   * Audit Log export.
+   */
+  AUDIT_LOG_EXPORT: '/admin/audit-log/export',
 } as const;
 
 // -----------------------------------------------------------------------------

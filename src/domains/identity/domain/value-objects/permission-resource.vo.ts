@@ -34,6 +34,7 @@ interface PermissionResourceProps {
  *   BOOKING
  *   FINANCIAL_ACCOUNT
  *   VERIFICATION
+ *   PLATFORM-OWNERSHIP
  */
 export class PermissionResource extends ValueObject<PermissionResourceProps> {
   // ---------------------------------------------------------------------------
@@ -94,12 +95,13 @@ export class PermissionResource extends ValueObject<PermissionResourceProps> {
    * Allowed:
    * - uppercase letters;
    * - numbers;
-   * - underscores.
+   * - underscores;
+   * - hyphens.
    *
    * The resource must begin and end with an alphanumeric character.
    */
   public static isValid(value: string): boolean {
-    return /^[A-Z0-9](?:[A-Z0-9_]*[A-Z0-9])?$/.test(value);
+    return /^[A-Z0-9](?:[A-Z0-9_-]*[A-Z0-9])?$/.test(value);
   }
 
   // ---------------------------------------------------------------------------

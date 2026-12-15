@@ -1,15 +1,40 @@
+// -----------------------------------------------------------------------------
+// SisiMove — Application Root Module
+// -----------------------------------------------------------------------------
+//
+// Root NestJS module for the SisiMove platform.
+//
+// Responsibilities:
+//
+// - Load global application configuration.
+// - Initialize shared infrastructure modules.
+// - Register all bounded-context modules.
+// - Register external integration modules.
+//
+// -----------------------------------------------------------------------------
+
+// -----------------------------------------------------------------------------
+// NestJS
+// -----------------------------------------------------------------------------
+
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 
+// -----------------------------------------------------------------------------
 // Infrastructure
+// -----------------------------------------------------------------------------
+
 import { PrismaModule } from './infrastructure/database/prisma/prisma.module';
 import { EventsModule } from './infrastructure/events/events.module';
 import { LoggingModule } from './infrastructure/logging/winston/logging.module';
 import { SecurityModule } from './infrastructure/security/security.module';
 import { HttpModule } from './infrastructure/http/http.module';
 
+// -----------------------------------------------------------------------------
 // Bounded Contexts
+// -----------------------------------------------------------------------------
+
 import { IdentityModule } from './domains/identity/identity.module';
 import { AuthModule } from './domains/auth/auth.module';
 import { AssetsModule } from './domains/assets/assets.module';
@@ -28,52 +53,87 @@ import { MessagingModule } from './domains/messaging/messaging.module';
 import { NotificationModule } from './domains/notification/notification.module';
 import { SupportModule } from './domains/support/support.module';
 import { PlatformOwnershipModule } from './domains/platform-ownership/platform-ownership.module';
+import { AuditLogModule } from './domains/audit-log/audit-log.module';
 
+// -----------------------------------------------------------------------------
 // External Integrations
+// -----------------------------------------------------------------------------
+
 import { MpesaModule } from './mpesa/mpesa.module';
 import { C2BDiagnosticModule } from './mpesa/c2b-diagnostic/c2b-diagnostic.module';
 
+// =============================================================================
+// Application Module
+// =============================================================================
+
 @Module({
   imports: [
-    // Global application configuration
+    // =========================================================================
+    // Global Application Configuration
+    // =========================================================================
+
     ConfigModule.forRoot({
       isGlobal: true,
     }),
 
+    // =========================================================================
     // Infrastructure
+    // =========================================================================
+
     ScheduleModule.forRoot(),
+
     PrismaModule,
     EventsModule,
     LoggingModule,
     SecurityModule,
     HttpModule,
 
+    // =========================================================================
     // Bounded Contexts
+    // =========================================================================
+
     IdentityModule,
     AuthModule,
     AssetsModule,
     SocialModule,
     TrustModule,
+
     JourneyModule,
     JourneyDemandModule,
     JourneyBookingModule,
     JourneyBoardingModule,
     JourneyCompletionModule,
+
     CommercialModule,
+
     FinancialModule,
     FinancialPaymentProvidersModule,
     AccountingModule,
+
     MessagingModule,
     NotificationModule,
     SupportModule,
+
     PlatformOwnershipModule,
 
+    // -------------------------------------------------------------------------
+    // Audit Log
+    // -------------------------------------------------------------------------
+
+    AuditLogModule,
+
+    // =========================================================================
     // External Integrations
+    // =========================================================================
+
     MpesaModule,
     C2BDiagnosticModule,
   ],
 })
 export class AppModule {}
 
+// =============================================================================
 // Default Export
+// =============================================================================
+
 export default AppModule;

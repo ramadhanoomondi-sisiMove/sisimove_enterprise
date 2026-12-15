@@ -517,34 +517,47 @@ for (const [roleCode, permissionCodes] of Object.entries(
 
 console.log('[4/12] Seeding identities...');
 
+// The configured initial Platform Owner is the canonical Super Admin
+// Identity Public ID for this environment. Keep the seed and runtime
+// PlatformOwnershipConfiguration aligned through this single value.
+const INITIAL_PLATFORM_OWNER_IDENTITY_PUBLIC_ID =
+  process.env.INITIAL_PLATFORM_OWNER_IDENTITY_PUBLIC_ID?.trim();
+
+if (!INITIAL_PLATFORM_OWNER_IDENTITY_PUBLIC_ID) {
+  throw new Error(
+    'Missing required environment variable: ' +
+      'INITIAL_PLATFORM_OWNER_IDENTITY_PUBLIC_ID.',
+  );
+}
+
 const identityDefinitions = {
   member: {
-    publicId: 'SM-MEMBER-001',
+    publicId: 'ID-MEMBER-001',
     email: 'member@sisimove.test',
     phoneNumber: '+254700000001',
   },
   member2: {
-    publicId: 'SM-MEMBER-002',
+    publicId: 'ID-MEMBER-002',
     email: 'member2@sisimove.test',
     phoneNumber: '+254700000005',
   },
   driver: {
-    publicId: 'SM-DRIVER-001',
+    publicId: 'ID-DRIVER-001',
     email: 'driver@sisimove.test',
     phoneNumber: '+254700000002',
   },
   driver2: {
-    publicId: 'SM-DRIVER-002',
+    publicId: 'ID-DRIVER-002',
     email: 'driver2@sisimove.test',
     phoneNumber: '+254700000006',
   },
   admin: {
-    publicId: 'SM-ADMIN-001',
+    publicId: 'ID-ADMIN-001',
     email: 'admin@sisimove.test',
     phoneNumber: '+254700000003',
   },
   superAdmin: {
-    publicId: 'SM-SUPERADMIN-001',
+    publicId: INITIAL_PLATFORM_OWNER_IDENTITY_PUBLIC_ID,
     email: 'superadmin@sisimove.test',
     phoneNumber: '+254700000004',
   },
@@ -607,16 +620,31 @@ for (const [key, definition] of Object.entries(identityDefinitions)) {
 const PLATFORM_OWNER_IDENTITY_PUBLIC_ID =
   identityDefinitions.superAdmin.publicId;
 
+// The Super Admin identity is sourced directly from the configured owner ID,
+// so this check also guards against accidental changes to seed wiring.
+if (
+  identityDefinitions.superAdmin.publicId !==
+  PLATFORM_OWNER_IDENTITY_PUBLIC_ID
+) {
+  throw new Error(
+    'Platform Owner seed identity mismatch. ' +
+      'The Super Admin seed identity must equal ' +
+      'INITIAL_PLATFORM_OWNER_IDENTITY_PUBLIC_ID.',
+  );
+}
+
 if (
   identities.superAdmin.publicId !==
   PLATFORM_OWNER_IDENTITY_PUBLIC_ID
 ) {
   throw new Error(
-    'Platform Owner identity mismatch. ' +
+    'Platform Owner database identity mismatch. ' +
       `Expected "${PLATFORM_OWNER_IDENTITY_PUBLIC_ID}" but found ` +
       `"${identities.superAdmin.publicId}". ` +
-      'Reconcile the existing Identity.publicId and its dependent references ' +
-      'before running the Platform Owner provisioner.',
+      'Do not rewrite this Identity.publicId in-place: other domains may ' +
+      'store it as an application-level reference. Reconcile existing ' +
+      'identity references through a controlled migration, or use a fresh ' +
+      'development database.',
   );
 }
 

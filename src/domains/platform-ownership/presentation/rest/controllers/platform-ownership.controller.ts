@@ -367,7 +367,7 @@ export class PlatformOwnershipController {
 
   @Get()
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('admin:read')
+  @RequirePermissions('platform-ownership:read')
   @ApiOperation({
     summary: 'Get Platform Ownership',
     description:
@@ -403,7 +403,7 @@ export class PlatformOwnershipController {
 
   @Get('status')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('admin:read')
+  @RequirePermissions('platform-ownership:read')
   @ApiOperation({
     summary: 'Get Platform Ownership status',
     description:
@@ -437,7 +437,7 @@ export class PlatformOwnershipController {
 
   @Get('change-requests')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('admin:read')
+  @RequirePermissions('platform-ownership:read')
   @ApiOperation({
     summary: 'List ownership-change requests',
     description:
@@ -473,7 +473,7 @@ export class PlatformOwnershipController {
 
   @Get('change-requests/:changeRequestPublicId')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('admin:read')
+  @RequirePermissions('platform-ownership:read')
   @ApiOperation({
     summary: 'Get ownership-change request',
     description:
@@ -518,7 +518,7 @@ export class PlatformOwnershipController {
 
   @Get('audit-events')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('admin:read')
+  @RequirePermissions('platform-ownership:read')
   @ApiOperation({
     summary: 'List Platform Ownership audit events',
     description:
@@ -560,7 +560,7 @@ export class PlatformOwnershipController {
 
   @Post('change-requests')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('admin:read')
+  @RequirePermissions('platform-ownership:manage')
   @ApiOperation({
     summary: 'Request Platform Ownership change',
     description:
@@ -637,7 +637,7 @@ export class PlatformOwnershipController {
 
   @Patch('change-requests/:changeRequestPublicId/approve')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('admin:read')
+  @RequirePermissions('platform-ownership:manage')
   @ApiOperation({
     summary: 'Approve ownership-change request',
     description:
@@ -685,7 +685,7 @@ export class PlatformOwnershipController {
 
   @Patch('change-requests/:changeRequestPublicId/reject')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('admin:read')
+  @RequirePermissions('platform-ownership:manage')
   @ApiOperation({
     summary: 'Reject ownership-change request',
     description:
@@ -736,7 +736,7 @@ export class PlatformOwnershipController {
 
   @Patch('change-requests/:changeRequestPublicId/cancel')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('admin:read')
+  @RequirePermissions('platform-ownership:manage')
   @ApiOperation({
     summary: 'Cancel ownership-change request',
     description:

@@ -33,10 +33,12 @@ import {
   Banknote,
   BriefcaseBusiness,
   Building2,
+  ChartNoAxesColumn,
   ChevronDown,
   ChevronRight,
   ClipboardList,
   CreditCard,
+  FileDown,
   FileSearch,
   Fingerprint,
   Landmark,
@@ -199,10 +201,25 @@ const NAVIGATION_GROUPS = [
         href: ADMIN_ROUTES.IDENTITIES,
         icon: Fingerprint,
       },
-      {
+        {
         label: 'Audit Log',
         href: ADMIN_ROUTES.AUDIT_LOG,
         icon: Activity,
+      },
+      {
+        label: 'Audit Events',
+        href: ADMIN_ROUTES.AUDIT_LOG_EVENTS,
+        icon: ClipboardList,
+      },
+      {
+        label: 'Audit Statistics',
+        href: ADMIN_ROUTES.AUDIT_LOG_STATISTICS,
+        icon: ChartNoAxesColumn,
+      },
+      {
+        label: 'Export Audit Events',
+        href: ADMIN_ROUTES.AUDIT_LOG_EXPORT,
+        icon: FileDown,
       },
       {
         label: 'Platform Ownership',
@@ -389,7 +406,8 @@ function isNavigationActive(
   pathname: string,
   href: string,
 ): boolean {
-  if (href === ADMIN_ROUTES.HOME) {
+  // Audit Log overview must only be active on its landing page.
+  if (href === ADMIN_ROUTES.AUDIT_LOG) {
     return pathname === href;
   }
 
