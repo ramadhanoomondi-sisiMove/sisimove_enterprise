@@ -1,3 +1,4 @@
+
 // -----------------------------------------------------------------------------
 // sisiMove — Register User API
 // -----------------------------------------------------------------------------
@@ -22,6 +23,9 @@
 // - manipulate authentication state;
 // - derive the traveller handle;
 // - construct backend commands;
+// - determine legal document versions;
+// - generate legal acceptance timestamps;
+// - persist Legal Consent records;
 // - know about Identity, Verification, Trust, or TravellerProfile internals.
 //
 // The backend is authoritative for registration behavior and for the
@@ -38,7 +42,25 @@
 //   phoneNumber: string;
 //   password: string;
 //   termsAccepted: boolean;
+//   privacyPolicyAccepted: boolean;
 // }
+//
+// Legal Consent requirements:
+//
+// - termsAccepted must be explicitly true;
+// - privacyPolicyAccepted must be explicitly true;
+// - both acceptance decisions are mandatory;
+// - each decision represents acceptance of a separate legal document.
+//
+// The backend Legal Consent capability owns:
+// - current Terms and Conditions version;
+// - current Privacy Policy version;
+// - acceptance timestamp;
+// - acceptance persistence.
+//
+// The frontend sends acceptance decisions only. It must NOT send document
+// versions, acceptance timestamps, IP addresses, or user-agent metadata as
+// Legal Consent registration fields.
 //
 // Response contract:
 //
@@ -90,14 +112,18 @@ import type {
 /**
  * Registers a new sisiMove user account.
  *
+ * Both Terms and Conditions and Privacy Policy acceptance decisions must
+ * explicitly be true.
+ *
  * The function is intentionally a thin feature-level adapter over the shared
- * ApiClient. It does not contain registration business logic.
+ * ApiClient. It does not contain registration business logic or Legal Consent
+ * persistence responsibilities.
  *
  * @param request - Exact registration HTTP request body.
  * @returns The backend registration result.
  *
  * @throws ApiError when the backend rejects the request or the request cannot
- * connect to the SisiMove service.
+ * connect to the sisiMove service.
  */
 export async function registerUser(
   request: RegisterUserRequest,
@@ -107,4 +133,3 @@ export async function registerUser(
     request,
   );
 }
-

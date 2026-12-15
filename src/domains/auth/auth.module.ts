@@ -214,6 +214,7 @@
 // Infrastructure DI bridges
 //             │
 //             ├── Prisma repositories
+//             ├── LegalConsentAcceptanceHandler
 //             └── SecurityModule
 //
 // Application handlers must not import concrete infrastructure security
@@ -448,6 +449,12 @@ import { SocialModule } from '../social/social.module';
 import { TrustModule } from '../trust/trust.module';
 
 // -----------------------------------------------------------------------------
+// Cross-Context — Legal Consent
+// -----------------------------------------------------------------------------
+
+import { LegalConsentModule } from '../legal-consent/legal-consent.module';
+
+// -----------------------------------------------------------------------------
 // Presentation — Controllers
 // -----------------------------------------------------------------------------
 
@@ -621,6 +628,7 @@ import {
     FinancialModule,
     SocialModule,
     TrustModule,
+    LegalConsentModule,
   ],
 
   // ===========================================================================

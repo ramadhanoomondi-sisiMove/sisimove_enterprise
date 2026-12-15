@@ -36,6 +36,8 @@ model Identity {
   // Verification reviews performed by this identity.
   verificationReviews Verification[] @relation("VerificationReviewer")
 
+  legalConsentAcceptances LegalConsentAcceptance[]
+
   // Verification requests reviewed by this identity.
   verificationRequestsReviewed VerificationRequest[] @relation("VerificationRequestReviewer")
 
@@ -4932,6 +4934,28 @@ model PlatformOwnershipAuditEvent {
   @@index([changeRequestPublicId])
   @@index([createdAt])
   @@map("platform_ownership_audit_events")
+}
+
+model LegalConsentAcceptance {
+  id       String @id @default(uuid())
+  publicId String @unique @default(uuid())
+
+  identityId String
+  identity   Identity @relation(fields: [identityId], references: [id], onDelete: Restrict)
+
+  termsVersion         String
+  privacyPolicyVersion String
+
+  acceptedAt DateTime @default(now())
+
+  ipAddress String?
+  userAgent String?
+
+  createdAt DateTime @default(now())
+
+  @@index([identityId])
+  @@index([acceptedAt])
+  @@map("legal_consent_acceptances")
 }
 
 // =============================================================================

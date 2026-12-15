@@ -1,3 +1,4 @@
+
 // -----------------------------------------------------------------------------
 // sisiMove — Register User Validation Schema
 // -----------------------------------------------------------------------------
@@ -7,12 +8,12 @@
 // Important distinction:
 //
 // 1. RegisterUserFormValues
-//    Mutable UI state. `termsAccepted` is boolean because the checkbox can
-//    legitimately be false while the user is filling out the form.
+//    Mutable UI state. Both legal acceptance fields are boolean because their
+//    checkboxes can legitimately be false while the user fills out the form.
 //
 // 2. RegisterUserValidatedValues
-//    Output of the schema. `termsAccepted` is guaranteed to be `true` because
-//    registration is only valid after the user accepts the terms.
+//    Output of the schema. Both legal acceptance fields are guaranteed to be
+//    true because registration requires explicit acceptance of BOTH documents.
 //
 // Phone number:
 //
@@ -22,6 +23,14 @@
 // - Example:
 //       +254 700 000 000
 //
+// Legal Consent:
+//
+// - Terms and Conditions acceptance is mandatory.
+// - Privacy Policy acceptance is mandatory.
+// - Each document has its own independent checkbox.
+// - The frontend validates acceptance decisions only.
+// - Document versions and acceptance timestamps belong to the backend.
+//
 // The API request is deliberately NOT defined by this schema.
 // The registration API model remains the authoritative HTTP contract.
 //
@@ -29,13 +38,25 @@
 
 import { z } from 'zod';
 
+// =============================================================================
+// Registration Validation Schema
+// =============================================================================
+
 export const registerUserSchema = z
   .object({
+    // -------------------------------------------------------------------------
+    // Traveller Name
+    // -------------------------------------------------------------------------
+
     travellerName: z
       .string()
       .trim()
       .min(2, 'Enter your name.')
       .max(100, 'Your name is too long.'),
+
+    // -------------------------------------------------------------------------
+    // Country Code
+    // -------------------------------------------------------------------------
 
     countryCode: z
       .string()
@@ -43,10 +64,18 @@ export const registerUserSchema = z
       .length(2, 'Select a valid country.')
       .transform((value) => value.toUpperCase()),
 
+    // -------------------------------------------------------------------------
+    // Email
+    // -------------------------------------------------------------------------
+
     email: z
       .string()
       .trim()
       .email('Enter a valid email address.'),
+
+    // -------------------------------------------------------------------------
+    // Phone Number
+    // -------------------------------------------------------------------------
 
     phoneNumber: z
       .string()
@@ -58,20 +87,44 @@ export const registerUserSchema = z
         'Use international format, starting with +. Example: +254 700 000 000',
       ),
 
+    // -------------------------------------------------------------------------
+    // Password
+    // -------------------------------------------------------------------------
+
     password: z
       .string()
       .min(8, 'Password must be at least 8 characters.')
       .max(128, 'Password is too long.'),
 
+    // -------------------------------------------------------------------------
+    // Confirm Password
+    // -------------------------------------------------------------------------
+
     confirmPassword: z
       .string()
       .min(1, 'Confirm your password.'),
 
+    // -------------------------------------------------------------------------
+    // Terms and Conditions Acceptance
+    // -------------------------------------------------------------------------
+
     termsAccepted: z.literal(true, {
-      error: 'You must accept the Terms and Privacy Policy.',
+      error: 'You must accept the Terms and Conditions.',
+    }),
+
+    // -------------------------------------------------------------------------
+    // Privacy Policy Acceptance
+    // -------------------------------------------------------------------------
+
+    privacyPolicyAccepted: z.literal(true, {
+      error: 'You must accept the Privacy Policy.',
     }),
   })
   .superRefine((values, context) => {
+    // -------------------------------------------------------------------------
+    // Password Confirmation
+    // -------------------------------------------------------------------------
+
     if (values.password !== values.confirmPassword) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
@@ -81,18 +134,22 @@ export const registerUserSchema = z
     }
   });
 
-// -----------------------------------------------------------------------------
-// Mutable registration form state
-// -----------------------------------------------------------------------------
+// =============================================================================
+// Mutable Registration Form State
+// =============================================================================
 //
 // Do NOT use z.infer<typeof registerUserSchema> for the form state.
 //
-// Because termsAccepted uses z.literal(true), the inferred output type has:
-//     termsAccepted: true
+// Because both legal acceptance fields use z.literal(true), the inferred
+// output type has:
 //
-// That is correct for validated data but incorrect for an interactive
-// checkbox whose initial state is false.
-// -----------------------------------------------------------------------------
+//     termsAccepted: true
+//     privacyPolicyAccepted: true
+//
+// That is correct for validated data but incorrect for interactive checkboxes
+// whose initial states are false.
+//
+// =============================================================================
 
 export interface RegisterUserFormValues {
   readonly travellerName: string;
@@ -102,16 +159,18 @@ export interface RegisterUserFormValues {
   readonly password: string;
   readonly confirmPassword: string;
   readonly termsAccepted: boolean;
+  readonly privacyPolicyAccepted: boolean;
 }
 
-// -----------------------------------------------------------------------------
-// Validated schema output
-// -----------------------------------------------------------------------------
+// =============================================================================
+// Validated Schema Output
+// =============================================================================
 //
 // This is the type produced after successful schema validation.
-// -----------------------------------------------------------------------------
+//
+// Both legal acceptance properties are guaranteed to be true.
+// =============================================================================
 
 export type RegisterUserValidatedValues = z.infer<
   typeof registerUserSchema
 >;
-

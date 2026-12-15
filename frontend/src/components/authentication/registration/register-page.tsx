@@ -1,3 +1,4 @@
+
 // -----------------------------------------------------------------------------
 // sisiMove — Registration Page
 // -----------------------------------------------------------------------------
@@ -18,6 +19,8 @@
 // - Call the registration API.
 // - Manage authentication state.
 // - Create or persist a session.
+// - Record legal consent.
+// - Determine legal document versions.
 // - Redirect after registration.
 // - Decide verification or marketplace authorization.
 //
@@ -35,6 +38,8 @@
 //                 ├── RegisterFormFields
 //                 ├── RegisterPasswordFields
 //                 ├── RegisterTerms
+//                 │      ├── Terms and Conditions acceptance
+//                 │      └── Privacy Policy acceptance
 //                 ├── RegisterSubmit
 //                 ├── RegisterError
 //                 └── RegisterSuccess
@@ -43,11 +48,15 @@
 //
 //     Account creation
 //          ↓
+//     Legal Consent acceptance recording
+//          ↓
 //     ACCOUNT CREATED
 //          ↓
 //     Sign in
 //          ↓
 //     Login / authentication flow
+//
+// Both legal documents must be explicitly accepted before registration.
 //
 // Registration does not authenticate the user.
 //
@@ -55,15 +64,29 @@
 
 'use client';
 
+// -----------------------------------------------------------------------------
+// Next.js
+// -----------------------------------------------------------------------------
+
 import Link from 'next/link';
 
-import { AUTHENTICATION_ROUTES } from '@/features/authentication/constants';
+// -----------------------------------------------------------------------------
+// Authentication — Constants
+// -----------------------------------------------------------------------------
+
+import {
+  AUTHENTICATION_ROUTES,
+} from '@/features/authentication/constants';
+
+// -----------------------------------------------------------------------------
+// Registration — Components
+// -----------------------------------------------------------------------------
 
 import { RegisterForm } from './register-form';
 
-// -----------------------------------------------------------------------------
+// =============================================================================
 // Props
-// -----------------------------------------------------------------------------
+// =============================================================================
 
 export interface RegisterPageProps {
   /**
@@ -75,9 +98,9 @@ export interface RegisterPageProps {
   readonly className?: string;
 }
 
-// -----------------------------------------------------------------------------
+// =============================================================================
 // Component
-// -----------------------------------------------------------------------------
+// =============================================================================
 
 export function RegisterPage({
   className,
@@ -126,7 +149,7 @@ export function RegisterPage({
             </div>
 
             {/* ---------------------------------------------------------------
-                Marketplace value
+                Marketplace Value
                 --------------------------------------------------------------- */}
 
             <div className="mt-8 grid gap-3 text-sm text-slate-600">
@@ -159,7 +182,7 @@ export function RegisterPage({
             </div>
 
             {/* ---------------------------------------------------------------
-                Existing account
+                Existing Account
                 --------------------------------------------------------------- */}
 
             <div className="mt-10 border-t border-slate-200 pt-6">
@@ -177,11 +200,23 @@ export function RegisterPage({
         </section>
 
         {/* -------------------------------------------------------------------
-            Registration form
+            Registration Form
             -------------------------------------------------------------------
 
             RegisterForm owns the registration interaction and its complete
-            lifecycle. This page only determines where that experience sits.
+            lifecycle, including:
+
+            - registration form state;
+            - input validation;
+            - independent legal acceptance decisions;
+            - registration submission;
+            - submission errors;
+            - successful registration state.
+
+            The backend Legal Consent capability owns acceptance persistence
+            and legal document versioning.
+
+            This page only determines where the registration experience sits.
         ------------------------------------------------------------------- */}
 
         <section
@@ -197,5 +232,8 @@ export function RegisterPage({
   );
 }
 
-export default RegisterPage;
+// =============================================================================
+// Default Export
+// =============================================================================
 
+export default RegisterPage;

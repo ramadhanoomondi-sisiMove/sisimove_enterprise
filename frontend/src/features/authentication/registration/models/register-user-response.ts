@@ -1,3 +1,4 @@
+
 // -----------------------------------------------------------------------------
 // sisiMove — Register User Response
 // -----------------------------------------------------------------------------
@@ -15,14 +16,20 @@
 //     next: "LOGIN"
 //   }
 //
+// Registration creates the required onboarding records, including the
+// Legal Consent acceptance record.
+//
 // Registration does NOT authenticate the user.
 //
 // Therefore this response intentionally contains:
-// - no access token
-// - no refresh token
-// - no sessionPublicId
-// - no devicePublicId
-// - no authenticationPublicId
+// - no access token;
+// - no refresh token;
+// - no sessionPublicId;
+// - no devicePublicId;
+// - no authenticationPublicId;
+// - no legal document versions;
+// - no legal acceptance timestamp;
+// - no internal Legal Consent persistence identifiers.
 //
 // The client uses `next` to continue the registration journey to login.
 //
@@ -57,4 +64,3 @@ export interface RegisterUserResponse {
    */
   readonly next: 'LOGIN';
 }
-

@@ -1,459 +1,63 @@
 // -----------------------------------------------------------------------------
-// sisiMove — Authentication — Register User Handler
+// SisiMove — Authentication — Register User Handler
 // -----------------------------------------------------------------------------
 //
 // Application-level orchestration for complete user registration.
 //
-// Registration creates the account foundation required for a user to enter
-// the sisiMove ecosystem.
-//
 // Registration provisions:
 //
-//     Identity
-//       └── ACTIVE
-//
-//     Verification
-//       └── PENDING / NONE
-//
-//     TravellerProfile
-//       └── ACTIVE / PUBLIC
-//
-//     TravellerProfilePreferences
-//       └── default preferences
-//
-//     TrustProfile
-//       └── ACTIVE / NONE
-//
-//     Authentication
-//       └── ACTIVE
-//
-//     FinancialAccount
-//       ├── USER / ACTIVE / KES
-//       └── FinancialAccountBalance
-//           ├── available = 0
-//           ├── pending   = 0
-//           ├── held      = 0
-//           └── version   = 1
-//
-// The Financial Account is foundational account infrastructure. It is created
-// through the Financial domain's application contract and is NOT constructed
-// directly by this handler.
-//
-// Registration deliberately does NOT create:
-//
-//     - IdentityRole;
-//     - Session;
-//     - Device;
-//     - Recovery;
-//     - OtpChallenge;
-//     - VerificationRequest;
-//     - Asset;
-//     - Journey;
-//     - Booking;
-//     - FinancialTransaction;
-//     - FinancialTransactionEntry;
-//     - FinancialPayment;
-//     - FinancialPaymentMethod;
-//     - FinancialPaymentAttempt;
-//     - FinancialAccountHold;
-//     - FinancialAccountWithdrawal;
-//     - FinancialSettlement;
-//     - FinancialSettlementItem;
-//     - FinancialSettlementAllocation;
-//     - FinancialDisbursement;
-//     - FinancialDisbursementAttempt;
-//     - FinancialDisbursementDestination;
-//     - AccountingAccount;
-//     - AccountingPeriod;
-//     - AccountingJournal;
-//     - AccountingJournalEntry;
-//     - AccountingJournalLine.
-//
-// Registration establishes an account and its supporting marketplace,
-// trust, authentication, and foundational financial infrastructure.
-//
-// The user is NOT signed in by registration.
-//
-// Final application flow:
-//
-//     Register
-//       ↓
-//     Account Created
-//       ↓
-//     Sign In
-//       ↓
-//     Authenticate
-//       ↓
-//     Device / Session / Tokens
-//
-// -----------------------------------------------------------------------------
-//
-// IMPORTANT ARCHITECTURAL BOUNDARIES
-//
-// This handler is an application orchestrator.
-//
-// It coordinates existing application handlers across bounded contexts:
-//
-//     Identity
-//     Verification
-//     Social / TravellerProfile
-//     Trust
-//     Authentication
-//     Financial
-//
-// It does NOT:
-//
-//     - access Prisma;
-//     - construct persistence records;
-//     - mutate aggregate entities directly;
-//     - construct domain events directly;
-//     - implement domain lifecycle rules;
-//     - assign Identity roles;
-//     - authenticate the newly registered user;
-//     - create a Session;
-//     - construct a FinancialAccountAggregate directly.
-//
-// Each aggregate remains responsible for its own domain behavior.
-//
-// -----------------------------------------------------------------------------
-//
-// TRANSACTION BOUNDARY
-//
-// The complete registration workflow executes inside one UnitOfWork boundary.
-//
-//     RegisterUserHandler
-//             │
-//             ▼
-//     UnitOfWork.execute()
-//             │
-//             ├── Identity
-//             ├── Financial Account
-//             ├── Verification
-//             ├── TravellerProfile
-//             ├── Preferences
-//             ├── TrustProfile
-//             ├── Authentication
-//             └── Authentication activation
-//             │
-//             ▼
-//          COMMIT
-//
-// If any operation throws, the UnitOfWork implementation rolls back the
-// database transaction.
-//
-// Repository transaction participation is provided by the infrastructure
-// PrismaTransactionContext. Repositories must therefore resolve their Prisma
-// client through that context rather than directly using the root
-// PrismaService.
-//
-// The handler itself remains persistence-technology agnostic.
-//
-// -----------------------------------------------------------------------------
-//
-// IDENTITY
-//
-// Registration delegates Identity creation to CreateIdentityHandler.
-//
-// CreateIdentityHandler already owns:
-//
-//     Create Identity
-//          ↓
-//       PENDING
-//          ↓
-//     ActivateIdentityHandler
-//          ↓
-//        ACTIVE
-//
-// Therefore this handler MUST NOT separately invoke ActivateIdentityHandler
-// for Identity.
-//
-// The resulting Identity public ID becomes the opaque owner reference used
-// when creating the user's Financial Account.
-//
-// -----------------------------------------------------------------------------
-//
-// FINANCIAL ACCOUNT
-//
-// Registration creates exactly one foundational Financial Account for the
-// newly created Identity.
-//
-// The Financial Account is created through:
-//
-//     CreateFinancialAccountCommand
-//             ↓
-//     CreateFinancialAccountHandler
-//             ↓
-//     FinancialAccountAggregate.create()
-//             ↓
-//     FinancialAccount
-//     FinancialAccountBalance
-//
-// Registration supplies only the domain inputs required by the Financial
-// Account creation contract:
-//
-//     ownerPublicId = identity.publicId
-//     type          = USER
-//     currency      = KES
-//
-// The Financial domain owns:
-//
-//     - FinancialAccount public ID;
-//     - FinancialAccountBalance;
-//     - initial ACTIVE status;
-//     - zero opening balance;
-//     - balance version;
-//
-// Therefore registration does NOT construct any of those values directly.
-//
-// The Identity public ID is passed as an opaque
-// FinancialAccountOwnerPublicId. The Financial domain does not establish a
-// persistence relation to Identity.
-//
-// Creating the account does NOT create financial activity.
-//
-// No transaction, payment, hold, withdrawal, settlement, disbursement, or
-// accounting journal is created during registration.
-//
-// -----------------------------------------------------------------------------
-//
-// VERIFICATION
-//
-// Registration creates exactly one Verification aggregate for the newly
-// created Identity.
-//
-// Initial state:
-//
-//     status = PENDING
-//     level  = NONE
-//     requests = []
-//
-// Creating Verification does NOT create a VerificationRequest.
-//
-// Verification evidence and membership verification are separate workflows
-// performed after registration.
-//
-// -----------------------------------------------------------------------------
-//
-// TRAVELLER PROFILE
-//
-// Registration creates the TravellerProfile using the Identity public ID as
-// the opaque cross-domain member reference.
-//
-// Persisted handle convention:
-//
-//     ramadhan_omondi
-//
-// Presentation convention:
-//
-//     @ramadhan_omondi
-//
-// The '@' character is NOT persisted.
-//
-// Registration derives the initial handle from travellerName by:
-//
-//     - trimming;
-//     - converting to lowercase;
-//     - replacing whitespace runs with '_';
-//
-// TravellerHandle remains responsible for final domain validation.
-//
-// -----------------------------------------------------------------------------
-//
-// TRAVELLER PROFILE PREFERENCES
-//
-// Preferences are created after TravellerProfile creation because the
-// preferences handler requires the TravellerProfile aggregate ID.
-//
-// Default registration preferences:
-//
-//     showJourneyHistory    = true
-//     showJourneyStatistics = true
-//     allowJourneyInvites   = true
-//
-// -----------------------------------------------------------------------------
-//
-// TRUST PROFILE
-//
-// Registration creates exactly one TrustProfile for the newly registered
-// Identity.
-//
-// Initial state:
-//
-//     status            = ACTIVE
-//     verificationLevel = NONE
-//
-// Trust statistics are initialized by CreateTrustProfileHandler.
+//   Identity                  ACTIVE
+//   LegalConsentAcceptance    ACCEPTED
+//   FinancialAccount          USER / ACTIVE / KES
+//   Verification              PENDING / NONE
+//   TravellerProfile          ACTIVE / PUBLIC
+//   TravellerProfilePreferences
+//   TrustProfile              ACTIVE / NONE
+//   Authentication            ACTIVE
 //
 // Registration does NOT:
 //
-//     - grant Trust verification;
-//     - create Trust badges;
-//     - award Trust badges;
-//     - create ratings;
-//     - create reviews.
+//   - assign MEMBER or DRIVER roles;
+//   - establish verified membership;
+//   - create a Session or Device;
+//   - authenticate the user;
+//   - create financial activity;
+//   - create accounting records.
 //
-// Trust verification remains governed by the Verification/Trust workflows.
+// LEGAL CONSENT
 //
-// -----------------------------------------------------------------------------
+// Both Terms and Conditions and Privacy Policy must be accepted.
 //
-// AUTHENTICATION
+// Their active versions are obtained from the backend-owned
+// CURRENT_LEGAL_CONSENT_DOCUMENT_VERSIONS policy.
 //
-// Registration provisions a password-backed Authentication.
+// The internal Identity ID is used for the Legal Consent persistence
+// relationship. Cross-domain references continue using Identity public ID.
 //
-// Plaintext password handling:
+// Legal consent persistence participates in the same UnitOfWork transaction
+// as the complete registration workflow.
 //
-//     RegisterUserCommand.password
-//             │
-//             ▼
-//     PasswordHasher.hash()
-//             │
-//             ▼
-//     AuthenticationPasswordHash
-//             │
-//             ▼
-//     CreateAuthenticationHandler
+// TRANSACTION
 //
-// The plaintext password MUST NOT enter CreateAuthenticationCommand.
+// RegisterUserHandler
+//       |
+//       v
+// UnitOfWork.execute()
+//       |
+//       ├── Create Identity
+//       ├── Create Legal Consent Acceptance
+//       ├── Create Financial Account
+//       ├── Create Verification
+//       ├── Create TravellerProfile
+//       ├── Create Preferences
+//       ├── Create TrustProfile
+//       ├── Create Authentication
+//       └── Activate Authentication
+//       |
+//       v
+//     COMMIT
 //
-// The PasswordHasher abstraction belongs to the Foundation Security boundary.
-// Its concrete BCrypt implementation remains infrastructure-owned.
-//
-// Authentication creation:
-//
-//     CreateAuthenticationHandler
-//             │
-//             ▼
-//         PENDING
-//
-// Authentication activation:
-//
-//     ActivateAuthenticationHandler
-//             │
-//             ▼
-//          ACTIVE
-//
-// Registration therefore provisions an ACTIVE Authentication without invoking
-// AuthenticateHandler.
-//
-// AuthenticateHandler belongs to the login workflow and verifies possession
-// of credentials. It is not a registration dependency.
-//
-// -----------------------------------------------------------------------------
-//
-// PASSWORD SECURITY
-//
-// The plaintext password exists only as transient registration input.
-//
-// It MUST NOT:
-//
-//     - be persisted;
-//     - be logged;
-//     - be placed into domain events;
-//     - be included in exceptions;
-//     - be stored on AuthenticationEntity;
-//     - be returned in RegisterUserResult.
-//
-// The only value crossing into Authentication creation is the cryptographic
-// AuthenticationPasswordHash value object.
-//
-// -----------------------------------------------------------------------------
-//
-// IDENTITY REFERENCE
-//
-// Authentication uses:
-//
-//     AuthenticationIdentityPublicId
-//
-// rather than the Identity aggregate's internal persistence ID.
-//
-// The registration orchestrator therefore converts:
-//
-//     identity.publicId.value
-//
-// into:
-//
-//     new AuthenticationIdentityPublicId(...)
-//
-// The Financial domain independently receives the same Identity public ID
-// through:
-//
-//     FinancialAccountOwnerPublicId.create(identity.publicId.value)
-//
-// -----------------------------------------------------------------------------
-//
-// CORRELATION / CAUSATION
-//
-// Each cross-domain command receives a correlation identifier generated by
-// this application workflow.
-//
-// Correlation identifies the individual registration operation.
-//
-// Causation is intentionally not synthesized here because RegisterUserCommand
-// does not expose a causation identifier.
-//
-// Each generated child command therefore receives:
-//
-//     correlationId = randomUUID()
-//
-// and no causationId.
-//
-// -----------------------------------------------------------------------------
-//
-// APPLICATION FLOW
-//
-//     RegisterUserCommand
-//             │
-//             ▼
-//       UnitOfWork.execute()
-//             │
-//             ├──────────────────────────────┐
-//             │                              │
-//             ▼                              ▼
-//     CreateIdentityHandler             PasswordHasher
-//             │                              │
-//             ▼                              ▼
-//         Identity ACTIVE             password hash
-//             │
-//             ├──► FinancialAccount
-//             │         │
-//             │         └──► Balance = 0
-//             │
-//             ├──► Verification
-//             │
-//             ├──► TravellerProfile
-//             │         │
-//             │         └──► Preferences
-//             │
-//             ├──► TrustProfile
-//             │
-//             └──────────────────────────────┤
-//                                            ▼
-//                                  CreateAuthenticationHandler
-//                                            │
-//                                            ▼
-//                                         PENDING
-//                                            │
-//                                            ▼
-//                                  ActivateAuthenticationHandler
-//                                            │
-//                                            ▼
-//                                         ACTIVE
-//                                            │
-//                                            ▼
-//                                      Account Created
-//                                            │
-//                                      transaction commit
-//                                            │
-//                                            ▼
-//                                         Sign In
-//
-// If any step fails:
-//
-//                         ┌───────────────┐
-//                         │    ROLLBACK   │
-//                         └───────────────┘
-//
-// No partial registration is committed.
+// If any operation fails, the complete transaction is rolled back.
 //
 // -----------------------------------------------------------------------------
 
@@ -669,25 +273,75 @@ import {
   FinancialAccountType,
 } from '../../../financial/domain/value-objects';
 
+// -----------------------------------------------------------------------------
+// Legal Consent — Application Tokens
+// -----------------------------------------------------------------------------
+
+import { LEGAL_CONSENT_TOKENS } from '../../../legal-consent/application/legal-consent.tokens';
+
+// -----------------------------------------------------------------------------
+// Legal Consent — Application Command
+// -----------------------------------------------------------------------------
+
+import { CreateLegalConsentAcceptanceCommand } from '../../../legal-consent/application/commands/create-legal-consent-acceptance.command';
+
+// -----------------------------------------------------------------------------
+// Legal Consent — Application Handler
+// -----------------------------------------------------------------------------
+
+import { CreateLegalConsentAcceptanceHandler } from '../../../legal-consent/application/command-handlers/create-legal-consent-acceptance.handler';
+
+// -----------------------------------------------------------------------------
+// Legal Consent — Backend Document Version Policy
+// -----------------------------------------------------------------------------
+
+import { CURRENT_LEGAL_CONSENT_DOCUMENT_VERSIONS } from '../../../legal-consent/application/policies/current-legal-consent-document-versions.policy';
+
+// -----------------------------------------------------------------------------
+// Legal Consent — Domain Entity
+// -----------------------------------------------------------------------------
+
+import { LegalConsentAcceptanceEntity } from '../../../legal-consent/domain/entities/legal-consent-acceptance.entity';
+
+// -----------------------------------------------------------------------------
+// Legal Consent — Domain Value Objects
+// -----------------------------------------------------------------------------
+
+import { LegalConsentIdentityId } from '../../../legal-consent/domain/value-objects/legal-consent-identity-id.vo';
+
 // =============================================================================
-// Result
+// Registration Result
 // =============================================================================
 
 /**
  * Authoritative result returned after successful user registration.
  *
- * Registration establishes account, marketplace identity, trust, verification,
- * authentication, and foundational financial account state.
+ * Registration establishes:
  *
- * Session and token state are intentionally absent because registration does
- * not authenticate the user.
+ * - Identity;
+ * - Legal Consent Acceptance;
+ * - Verification;
+ * - TravellerProfile;
+ * - TrustProfile;
+ * - Authentication;
+ * - Financial Account.
+ *
+ * Session and token state are intentionally absent because registration
+ * does not authenticate the user.
  */
 export interface RegisterUserResult {
   readonly identity: IdentityAggregate;
+
+  readonly legalConsentAcceptance: LegalConsentAcceptanceEntity;
+
   readonly verification: VerificationAggregate;
+
   readonly travellerProfile: TravellerProfileAggregate;
+
   readonly trustProfile: TrustProfileAggregate;
+
   readonly authentication: AuthenticationAggregate;
+
   readonly financialAccount: FinancialAccountAggregate;
 }
 
@@ -698,10 +352,11 @@ export interface RegisterUserResult {
 /**
  * Orchestrates complete user registration.
  *
- * The handler coordinates bounded-context application handlers while keeping
- * aggregate/domain responsibilities inside their respective domains.
+ * The handler coordinates application handlers across bounded contexts.
  *
- * The entire workflow executes inside one UnitOfWork transaction boundary.
+ * It does not access Prisma or construct persistence records directly.
+ *
+ * The entire registration workflow executes inside one UnitOfWork boundary.
  */
 @Injectable()
 export class RegisterUserHandler implements CommandHandler<
@@ -726,6 +381,15 @@ export class RegisterUserHandler implements CommandHandler<
 
     @Inject(IDENTITY_TOKENS.COMMAND_HANDLERS.CREATE_IDENTITY)
     private readonly createIdentityHandler: CreateIdentityHandler,
+
+    // -------------------------------------------------------------------------
+    // Legal Consent
+    // -------------------------------------------------------------------------
+
+    @Inject(
+      LEGAL_CONSENT_TOKENS.COMMAND_HANDLERS.CREATE_LEGAL_CONSENT_ACCEPTANCE,
+    )
+    private readonly createLegalConsentAcceptanceHandler: CreateLegalConsentAcceptanceHandler,
 
     // -------------------------------------------------------------------------
     // Verification
@@ -787,20 +451,17 @@ export class RegisterUserHandler implements CommandHandler<
   /**
    * Executes complete user registration atomically.
    *
-   * All database-backed registration operations execute inside one UnitOfWork
-   * transaction.
+   * Every database-backed registration operation participates in the
+   * calling UnitOfWork transaction.
    *
-   * If any operation throws, the UnitOfWork implementation is responsible for
-   * rolling back the transaction.
-   *
-   * The handler itself does not know whether the UnitOfWork is implemented by
-   * Prisma, another relational database, or another transactional mechanism.
+   * If any operation fails, the UnitOfWork implementation rolls back
+   * the transaction.
    */
   public async execute(
     command: RegisterUserCommand,
   ): Promise<RegisterUserResult> {
     // -------------------------------------------------------------------------
-    // 1. Validate registration command
+    // 1. Validate Registration Command
     // -------------------------------------------------------------------------
 
     if (command === undefined || command === null) {
@@ -810,30 +471,34 @@ export class RegisterUserHandler implements CommandHandler<
     }
 
     // -------------------------------------------------------------------------
-    // Terms acceptance
+    // 1.1 Validate Legal Consent Decisions
     // -------------------------------------------------------------------------
 
-    if (command.termsAccepted !== true) {
+    if (
+      command.termsAccepted !== true ||
+      command.privacyPolicyAccepted !== true
+    ) {
       throw new IdentityInvariantException(
-        'Terms must be accepted before registration.',
+        'Terms and Privacy Policy must both be accepted before registration.',
       );
     }
 
     // -------------------------------------------------------------------------
-    // 2. Construct Identity value objects
+    // 2. Construct Identity Value Objects
     // -------------------------------------------------------------------------
 
     const email = IdentityEmail.create(command.email);
+
     const phoneNumber = IdentityPhoneNumber.create(command.phoneNumber);
 
     // -------------------------------------------------------------------------
-    // 3. Execute complete registration inside one UnitOfWork
+    // 3. Execute Complete Registration Inside One UnitOfWork
     // -------------------------------------------------------------------------
 
     return this.unitOfWork.execute(async () => {
-      // -----------------------------------------------------------------------
+      // =======================================================================
       // 3.1 Create Identity
-      // -----------------------------------------------------------------------
+      // =======================================================================
 
       const identityCorrelationId = randomUUID();
 
@@ -847,24 +512,59 @@ export class RegisterUserHandler implements CommandHandler<
         createIdentityCommand,
       );
 
-      // -----------------------------------------------------------------------
-      // 3.2 Create Financial Account
-      // -----------------------------------------------------------------------
+      // =======================================================================
+      // 3.2 Create Legal Consent Acceptance
+      // =======================================================================
       //
-      // The Identity now exists and therefore provides the opaque owner public
-      // ID required by the Financial domain.
+      // Identity creation has completed.
+      //
+      // LegalConsentAcceptance.identityId references the internal
+      // Identity.id database identifier.
+      //
+      // This is deliberately different from identity.publicId, which
+      // is used for opaque cross-domain references.
+      //
+      // Document versions are obtained exclusively from backend policy.
+      //
+      // The registration caller cannot override these versions.
+      //
+      // The acceptance timestamp is generated by the Legal Consent
+      // application handler.
+      //
+      // =======================================================================
+
+      const legalConsentIdentityId = LegalConsentIdentityId.create(
+        identity.id.value,
+      );
+
+      const createLegalConsentAcceptanceCommand =
+        new CreateLegalConsentAcceptanceCommand(
+          legalConsentIdentityId,
+          CURRENT_LEGAL_CONSENT_DOCUMENT_VERSIONS.termsVersion,
+          CURRENT_LEGAL_CONSENT_DOCUMENT_VERSIONS.privacyPolicyVersion,
+        );
+
+      const legalConsentAcceptance =
+        await this.createLegalConsentAcceptanceHandler.execute(
+          createLegalConsentAcceptanceCommand,
+        );
+
+      // =======================================================================
+      // 3.3 Create Financial Account
+      // =======================================================================
+      //
+      // The Identity public ID is passed as an opaque owner reference.
       //
       // Registration creates one USER financial account denominated in KES.
       //
       // The Financial Account aggregate owns:
       //
-      //     - account public ID;
-      //     - ACTIVE lifecycle state;
-      //     - initial zero balance;
-      //     - balance version.
+      //   - account public ID;
+      //   - ACTIVE lifecycle state;
+      //   - initial zero balance;
+      //   - balance version.
       //
-      // Registration deliberately does not construct those values.
-      // -----------------------------------------------------------------------
+      // =======================================================================
 
       const financialAccountCorrelationId = randomUUID();
 
@@ -886,16 +586,20 @@ export class RegisterUserHandler implements CommandHandler<
         createFinancialAccountCommand,
       );
 
-      // -----------------------------------------------------------------------
-      // 3.3 Create Verification
-      // -----------------------------------------------------------------------
+      // =======================================================================
+      // 3.4 Create Verification
+      // =======================================================================
       //
-      // Verification starts as:
+      // Initial state:
       //
-      //     PENDING / NONE
+      //   status = PENDING
+      //   level  = NONE
       //
-      // No verification request is created here.
-      // -----------------------------------------------------------------------
+      // No VerificationRequest is created here.
+      //
+      // Registration does not assign MEMBER or DRIVER roles.
+      //
+      // =======================================================================
 
       const verificationCorrelationId = randomUUID();
 
@@ -908,18 +612,18 @@ export class RegisterUserHandler implements CommandHandler<
         createVerificationCommand,
       );
 
-      // -----------------------------------------------------------------------
-      // 3.4 Derive initial TravellerProfile handle
-      // -----------------------------------------------------------------------
+      // =======================================================================
+      // 3.5 Derive Initial TravellerProfile Handle
+      // =======================================================================
 
       const handle = command.travellerName
         .trim()
         .toLowerCase()
         .replace(/\s+/g, '_');
 
-      // -----------------------------------------------------------------------
-      // 3.5 Create TravellerProfile
-      // -----------------------------------------------------------------------
+      // =======================================================================
+      // 3.6 Create TravellerProfile
+      // =======================================================================
 
       const travellerProfileCorrelationId = randomUUID();
 
@@ -938,9 +642,17 @@ export class RegisterUserHandler implements CommandHandler<
         createTravellerProfileCommand,
       );
 
-      // -----------------------------------------------------------------------
-      // 3.6 Create TravellerProfile preferences
-      // -----------------------------------------------------------------------
+      // =======================================================================
+      // 3.7 Create TravellerProfile Preferences
+      // =======================================================================
+      //
+      // Default registration preferences:
+      //
+      //   showJourneyHistory    = true
+      //   showJourneyStatistics = true
+      //   allowJourneyInvites   = true
+      //
+      // =======================================================================
 
       const preferencesCorrelationId = randomUUID();
 
@@ -957,16 +669,18 @@ export class RegisterUserHandler implements CommandHandler<
         createPreferencesCommand,
       );
 
-      // -----------------------------------------------------------------------
-      // 3.7 Create TrustProfile
-      // -----------------------------------------------------------------------
+      // =======================================================================
+      // 3.8 Create TrustProfile
+      // =======================================================================
       //
-      // TrustProfile starts as:
+      // Initial state:
       //
-      //     ACTIVE / NONE
+      //   status            = ACTIVE
+      //   verificationLevel = NONE
       //
-      // Its statistics are initialized by CreateTrustProfileHandler.
-      // -----------------------------------------------------------------------
+      // Trust statistics are initialized by CreateTrustProfileHandler.
+      //
+      // =======================================================================
 
       const trustProfileCorrelationId = randomUUID();
 
@@ -981,31 +695,37 @@ export class RegisterUserHandler implements CommandHandler<
         createTrustProfileCommand,
       );
 
-      // -----------------------------------------------------------------------
-      // 3.8 Hash registration password
-      // -----------------------------------------------------------------------
+      // =======================================================================
+      // 3.9 Hash Registration Password
+      // =======================================================================
+      //
+      // Plaintext password exists only as transient input.
+      //
+      // It must never be persisted, logged, published, or returned.
+      //
+      // =======================================================================
 
       const passwordHashValue = await this.passwordHasher.hash(
         command.password,
       );
 
-      // -----------------------------------------------------------------------
-      // 3.9 Convert password hash into Authentication value object
-      // -----------------------------------------------------------------------
+      // =======================================================================
+      // 3.10 Convert Password Hash Into Authentication Value Object
+      // =======================================================================
 
       const passwordHash = AuthenticationPasswordHash.create(passwordHashValue);
 
-      // -----------------------------------------------------------------------
-      // 3.10 Construct Authentication Identity reference
-      // -----------------------------------------------------------------------
+      // =======================================================================
+      // 3.11 Construct Authentication Identity Reference
+      // =======================================================================
 
       const authenticationIdentityPublicId = new AuthenticationIdentityPublicId(
         identity.publicId.value,
       );
 
-      // -----------------------------------------------------------------------
-      // 3.11 Create Authentication
-      // -----------------------------------------------------------------------
+      // =======================================================================
+      // 3.12 Create Authentication
+      // =======================================================================
 
       const authenticationCorrelationId = randomUUID();
 
@@ -1020,9 +740,9 @@ export class RegisterUserHandler implements CommandHandler<
           createAuthenticationCommand,
         );
 
-      // -----------------------------------------------------------------------
-      // 3.12 Activate Authentication
-      // -----------------------------------------------------------------------
+      // =======================================================================
+      // 3.13 Activate Authentication
+      // =======================================================================
 
       const activateAuthenticationCommand = new ActivateAuthenticationCommand(
         pendingAuthentication.publicId,
@@ -1033,18 +753,20 @@ export class RegisterUserHandler implements CommandHandler<
         activateAuthenticationCommand,
       );
 
-      // -----------------------------------------------------------------------
-      // 3.13 Return complete registration result
-      // -----------------------------------------------------------------------
+      // =======================================================================
+      // 3.14 Return Complete Registration Result
+      // =======================================================================
       //
-      // Returning from the UnitOfWork callback allows the UnitOfWork
-      // implementation to commit the transaction.
+      // Returning from this callback allows the UnitOfWork implementation
+      // to commit the transaction.
       //
       // No Session or authentication token is returned.
-      // -----------------------------------------------------------------------
+      //
+      // =======================================================================
 
       return {
         identity,
+        legalConsentAcceptance,
         verification,
         travellerProfile,
         trustProfile,

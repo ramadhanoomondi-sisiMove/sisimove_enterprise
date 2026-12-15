@@ -12,6 +12,7 @@
 //     phoneNumber
 //     password
 //     termsAccepted
+//     privacyPolicyAccepted
 //
 // Example:
 //
@@ -21,150 +22,9 @@
 //       "email": "ramah@example.com",
 //       "phoneNumber": "+254706439548",
 //       "password": "correct-horse-battery-staple",
-//       "termsAccepted": true
+//       "termsAccepted": true,
+//       "privacyPolicyAccepted": true
 //     }
-//
-// -----------------------------------------------------------------------------
-//
-// Client input:
-//
-// - travellerName;
-// - countryCode;
-// - email;
-// - phoneNumber;
-// - password;
-// - termsAccepted.
-//
-// The client does NOT provide:
-//
-// - identityPublicId;
-// - authenticationPublicId;
-// - verificationPublicId;
-// - travellerProfilePublicId;
-// - trustProfilePublicId;
-// - roleId;
-// - verificationLevel;
-// - passwordHash;
-// - sessionPublicId;
-// - devicePublicId;
-// - accessToken;
-// - refreshToken;
-// - correlationId;
-// - causationId.
-//
-// Those values belong to application/domain/infrastructure workflows and are
-// not registration input.
-//
-// -----------------------------------------------------------------------------
-//
-// REGISTRATION SEMANTICS
-//
-// Registration establishes:
-//
-//     Identity
-//         └── ACTIVE
-//
-//     Authentication
-//         └── ACTIVE
-//
-//     Verification
-//         └── PENDING / NONE
-//
-//     TravellerProfile
-//         └── ACTIVE / PUBLIC
-//
-//     TravellerProfilePreferences
-//         └── defaults
-//
-//     TrustProfile
-//         └── ACTIVE / NONE
-//
-// Registration does NOT:
-//
-// - assign an IdentityRole;
-// - establish MEMBER verification;
-// - establish DRIVER verification;
-// - create a VerificationRequest;
-// - authenticate the user;
-// - create a Session;
-// - create a Device;
-// - issue tokens.
-//
-// After successful registration, the user proceeds to Sign In.
-//
-// -----------------------------------------------------------------------------
-//
-// ARCHITECTURE
-//
-// This DTO belongs exclusively to the REST/presentation layer.
-//
-// It contains transport-level primitive values only.
-//
-// It does NOT depend on:
-//
-// - domain value objects;
-// - aggregates;
-// - application commands;
-// - domain events;
-// - Prisma models.
-//
-// The controller/application boundary translates this DTO into:
-//
-//     RegisterUserCommand
-//
-// The RegisterUserHandler then performs the cross-domain registration
-// orchestration.
-//
-// -----------------------------------------------------------------------------
-//
-// PASSWORD SECURITY
-//
-// password is transient credential input.
-//
-// It MUST NOT:
-//
-// - be logged;
-// - be persisted;
-// - be included in domain events;
-// - be included in exception messages;
-// - be returned in the registration response.
-//
-// The password is intentionally NOT transformed.
-//
-// In particular, surrounding whitespace is preserved because whitespace may
-// legitimately be part of a password.
-//
-// -----------------------------------------------------------------------------
-//
-// TERMS
-//
-// termsAccepted represents explicit acceptance of the applicable Terms and
-// Privacy Policy.
-//
-// The value must be an actual boolean.
-//
-// Registration must reject:
-//
-//     false
-//
-// and must not silently interpret arbitrary values as acceptance.
-//
-// -----------------------------------------------------------------------------
-//
-// VALIDATION
-//
-// This DTO validates transport-level requirements.
-//
-// Domain-specific validation remains owned by the appropriate value objects
-// and application/security boundaries.
-//
-// Examples:
-//
-// - email format/domain semantics → IdentityEmail;
-// - phone semantics → IdentityPhoneNumber;
-// - password hashing/security policy → PasswordHasher;
-// - traveller handle validity → TravellerHandle;
-// - country-code domain semantics → CountryCode.
 //
 // -----------------------------------------------------------------------------
 
@@ -180,6 +40,7 @@ import { ApiProperty } from '@nestjs/swagger';
 
 import {
   IsBoolean,
+  IsDefined,
   IsEmail,
   IsNotEmpty,
   IsString,
@@ -191,42 +52,17 @@ import {
 // Constants
 // =============================================================================
 
-// -----------------------------------------------------------------------------
-// Traveller Name
-// -----------------------------------------------------------------------------
-
 const MIN_TRAVELLER_NAME_LENGTH = 1;
 const MAX_TRAVELLER_NAME_LENGTH = 120;
-
-// -----------------------------------------------------------------------------
-// Country Code
-// -----------------------------------------------------------------------------
 
 const MIN_COUNTRY_CODE_LENGTH = 2;
 const MAX_COUNTRY_CODE_LENGTH = 2;
 
-// -----------------------------------------------------------------------------
-// Email
-// -----------------------------------------------------------------------------
-
 const MIN_EMAIL_LENGTH = 3;
 const MAX_EMAIL_LENGTH = 254;
 
-// -----------------------------------------------------------------------------
-// Phone Number
-// -----------------------------------------------------------------------------
-//
-// Transport validation intentionally remains broad.
-//
-// IdentityPhoneNumber owns the domain-specific phone-number semantics.
-//
-
 const MIN_PHONE_NUMBER_LENGTH = 1;
 const MAX_PHONE_NUMBER_LENGTH = 32;
-
-// -----------------------------------------------------------------------------
-// Password
-// -----------------------------------------------------------------------------
 
 const MIN_PASSWORD_LENGTH = 1;
 const MAX_PASSWORD_LENGTH = 128;
@@ -246,31 +82,21 @@ const MAX_PASSWORD_LENGTH = 128;
  * - role information;
  * - verification information;
  * - password hash;
+ * - legal document versions;
+ * - legal acceptance timestamp;
+ * - IP address or user-agent for legal acceptance;
  * - session information;
  * - authentication tokens;
  * - application correlation metadata.
+ *
+ * Legal Consent owns the applicable document versions, acceptance timestamp
+ * and persistence of the user's acceptance.
  */
 export class RegisterUserRequestDto {
   // ===========================================================================
   // Traveller Name
   // ===========================================================================
 
-  /**
-   * Name used to establish the user's initial TravellerProfile identity.
-   *
-   * The registration application layer derives the initial persisted
-   * TravellerHandle from this value.
-   *
-   * Example:
-   *
-   *     Ramadhan Omondi
-   *
-   * becomes:
-   *
-   *     ramadhan_omondi
-   *
-   * The TravellerHandle value object performs final domain validation.
-   */
   @ApiProperty({
     example: 'Ramadhan Omondi',
     description: 'Your name.',
@@ -295,17 +121,6 @@ export class RegisterUserRequestDto {
   // Country Code
   // ===========================================================================
 
-  /**
-   * ISO-style two-character country code associated with the traveller
-   * profile.
-   *
-   * Example:
-   *
-   *     KE
-   *
-   * The value is passed to the TravellerProfile application boundary, where
-   * the CountryCode value object performs domain validation.
-   */
   @ApiProperty({
     example: 'KE',
     description: 'Your two-letter country code.',
@@ -330,11 +145,6 @@ export class RegisterUserRequestDto {
   // Email
   // ===========================================================================
 
-  /**
-   * Email address used to establish the Identity.
-   *
-   * IdentityEmail remains responsible for domain-level email semantics.
-   */
   @ApiProperty({
     example: 'ramah@example.com',
     description: 'Your email address.',
@@ -365,12 +175,6 @@ export class RegisterUserRequestDto {
   // Phone Number
   // ===========================================================================
 
-  /**
-   * Phone number used to establish the Identity.
-   *
-   * Transport validation intentionally does not attempt to reproduce the
-   * IdentityPhoneNumber domain rules.
-   */
   @ApiProperty({
     example: '+254706439548',
     description: 'Your phone number.',
@@ -395,16 +199,6 @@ export class RegisterUserRequestDto {
   // Password
   // ===========================================================================
 
-  /**
-   * Password used to provision Authentication credentials.
-   *
-   * This value is transient credential input.
-   *
-   * It must never be persisted, logged, published, returned, or placed into
-   * domain events.
-   *
-   * The value is intentionally not trimmed or otherwise transformed.
-   */
   @ApiProperty({
     example: 'correct-horse-battery-staple',
     description: 'Your password.',
@@ -427,26 +221,58 @@ export class RegisterUserRequestDto {
   password!: string;
 
   // ===========================================================================
-  // Terms Acceptance
+  // Terms and Conditions Acceptance
   // ===========================================================================
 
   /**
-   * Indicates that the user explicitly accepted the applicable Terms and
-   * Privacy Policy.
+   * Indicates that the user explicitly accepted the applicable
+   * sisiMove Terms and Conditions.
    *
-   * Registration requires this value to be true.
+   * This value must be exactly true for registration to proceed.
    *
-   * The RegisterUserHandler performs the application-level prerequisite
-   * check.
+   * Legal Consent owns the document version and acceptance record.
    */
   @ApiProperty({
     example: true,
-    description: 'Whether you accept the sisiMove Terms and Privacy Policy.',
+    description:
+      'Explicit acceptance of the sisiMove Terms and Conditions. Required for registration.',
+    required: true,
+    type: Boolean,
+  })
+  @IsDefined({
+    message: 'termsAccepted must be provided.',
   })
   @IsBoolean({
     message: 'termsAccepted must be a boolean.',
   })
   termsAccepted!: boolean;
+
+  // ===========================================================================
+  // Privacy Policy Acceptance
+  // ===========================================================================
+
+  /**
+   * Indicates that the user explicitly accepted the applicable
+   * sisiMove Privacy Policy.
+   *
+   * This value must be exactly true for registration to proceed.
+   *
+   * Legal Consent owns the document version and acceptance record.
+   */
+  @ApiProperty({
+    example: true,
+    description:
+      'Explicit acceptance of the sisiMove Privacy Policy. Required for registration.',
+    required: true,
+    type: Boolean,
+  })
+  @IsDefined({
+    message: 'privacyPolicyAccepted must be provided.',
+  })
+  @IsBoolean({
+    message: 'privacyPolicyAccepted must be a boolean.',
+  })
+  privacyPolicyAccepted!: boolean;
 }
 
 // =============================================================================

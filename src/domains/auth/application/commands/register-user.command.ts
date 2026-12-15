@@ -9,13 +9,7 @@
 // This command represents the business request to establish a new user
 // account and its foundational marketplace and financial account state.
 //
-// Registration creates the user's initial account and marketplace identity.
-// It also establishes the user's foundational Financial Account.
-//
-// Registration does NOT establish MEMBER or DRIVER verification.
-//
-// -----------------------------------------------------------------------------
-// Registration establishes the initial account state:
+// Registration provisions:
 //
 //   Identity
 //   ├── ACTIVE
@@ -34,47 +28,89 @@
 //   └── FinancialAccount
 //       └── FinancialAccountBalance
 //
-// The Financial Account is created as part of foundational user account
-// establishment.
+// The Financial Account is created through the Financial domain's
+// application contract. Registration does not construct the Financial
+// Account aggregate directly.
 //
-// Financial Account creation is performed through the Financial domain's
-// application contract. Registration does not construct the Financial Account
-// aggregate directly.
-//
-// The Financial Account is initialized by the Financial domain with:
+// Financial Account initialization is owned by the Financial domain:
 //
 //   - account type: USER
 //   - lifecycle status: ACTIVE
-//   - owner: the newly created Identity public ID
+//   - owner: newly created Identity public ID
 //   - currency: KES
 //   - available balance: 0
 //   - pending balance: 0
 //   - held balance: 0
 //   - balance version: 1
 //
-// These values are domain/application policy and are therefore intentionally
-// NOT supplied by the registration caller.
+// These values are application/domain policy and are not supplied by
+// the registration caller.
 //
 // -----------------------------------------------------------------------------
-// Membership is established separately through verification:
+// MEMBERSHIP AND VERIFICATION
+// -----------------------------------------------------------------------------
+//
+// Registration does NOT establish MEMBER or DRIVER status.
+//
+// Initial verification state:
 //
 //   VerificationLevel.NONE
 //        │
 //        └── member verification
 //               │
 //               ▼
-//           MEMBER
+//             MEMBER
 //               │
 //               └── driver verification
 //                      │
 //                      ▼
-//                   DRIVER
+//                    DRIVER
 //
-// Therefore, registration MUST NOT assign an Identity MEMBER role or otherwise
-// treat the newly registered user as a verified member.
+// TravellerProfile creation does not imply verified membership.
+//
+// Registration MUST NOT assign an Identity MEMBER or DRIVER role.
+//
+// Membership and driver status are established separately through
+// their respective verification workflows.
 //
 // -----------------------------------------------------------------------------
-// Registration does NOT create:
+// LEGAL CONSENT
+// -----------------------------------------------------------------------------
+//
+// Registration requires explicit acceptance of BOTH:
+//
+//   - Terms and Conditions
+//   - Privacy Policy
+//
+// Acceptance decisions are represented independently:
+//
+//   termsAccepted
+//   privacyPolicyAccepted
+//
+// Both values MUST be true.
+//
+// The registration caller cannot supply:
+//
+//   - Terms document version
+//   - Privacy Policy document version
+//   - Acceptance timestamp
+//
+// Those values are controlled by the Legal Consent capability.
+//
+// The RegisterUserHandler must create the legal consent acceptance
+// through CreateLegalConsentAcceptanceHandler after Identity creation.
+//
+// Legal consent persistence MUST participate in the same UnitOfWork
+// transaction as the complete registration workflow.
+//
+// If consent persistence or any other registration operation fails,
+// the entire registration transaction MUST roll back.
+//
+// Legal consent is identity-level, not role-level.
+//
+// -----------------------------------------------------------------------------
+// REGISTRATION DOES NOT CREATE
+// -----------------------------------------------------------------------------
 //
 //   - IdentityRole / MEMBER role assignment
 //   - Session
@@ -111,45 +147,44 @@
 //   - AccountingJournalLine
 //
 // The Financial Account represents foundational account infrastructure.
-// Financial transactions and accounting records are created only when actual
-// financial activity occurs.
+// Financial transactions and accounting records are created only when
+// actual financial activity occurs.
 //
 // Authentication/session establishment belongs to SignInCommand.
 //
 // -----------------------------------------------------------------------------
-// Architectural notes:
+// ARCHITECTURAL NOTES
+// -----------------------------------------------------------------------------
 //
-//   - confirmPassword is intentionally excluded. It is a presentation/DTO
-//     validation concern and is not part of the registration business intent.
+//   - confirmPassword is intentionally excluded. It belongs to
+//     presentation/DTO validation.
 //
-//   - password is transient sensitive input. The handler must pass it only to
-//     the authentication/security boundary for hashing and must never persist,
-//     publish, log, or include it in events.
+//   - password is transient sensitive input. The handler passes it only
+//     to the PasswordHasher security boundary. It must never be persisted,
+//     published, logged, or included in events.
 //
-//   - termsAccepted is included because accepting the Terms and Privacy Policy
-//     is an application-level prerequisite for registration.
+//   - termsAccepted and privacyPolicyAccepted are independent,
+//     mandatory registration prerequisites.
 //
-//   - VerificationLevel.MEMBER is established by the verification workflow,
-//     not by registration.
+//   - Legal document versions and acceptance timestamps are backend-owned.
+//
+//   - LegalConsentAcceptance is associated with the internal Identity ID
+//     at persistence level. The registration handler must pass the correct
+//     identity reference required by the Legal Consent application contract.
+//
+//   - VerificationLevel.MEMBER is established by verification,
+//     not registration.
 //
 //   - The Financial Account type and currency are not caller-supplied.
-//     Registration establishes a USER financial account denominated in KES
-//     through the Financial domain's CreateFinancialAccountCommand.
 //
-//   - The newly created Identity public ID is passed to the Financial domain
-//     as an opaque FinancialAccountOwnerPublicId. The Financial domain does
-//     not establish a persistence relation to Identity.
-//
-//   - Financial Account lifecycle state and opening balance are owned by the
-//     Financial Account aggregate and are therefore not supplied by this
-//     command.
+//   - The newly created Identity public ID is passed to the Financial
+//     domain as an opaque FinancialAccountOwnerPublicId.
 //
 //   - Role assignments, verification outcomes, public IDs, password hashes,
-//     sessions, financial account persistence, and other infrastructure
-//     concerns are deliberately not supplied by the caller.
+//     sessions, and persistence details are not supplied by this command.
 //
 // -----------------------------------------------------------------------------
-// Command
+// COMMAND
 // -----------------------------------------------------------------------------
 
 import { Command } from '../../../../foundation/kernel/application/command';
@@ -185,9 +220,18 @@ export class RegisterUserCommand extends Command {
     public readonly password: string,
 
     /**
-     * Indicates acceptance of the Terms and Privacy Policy.
+     * Explicit acceptance of the Terms and Conditions.
+     *
+     * Must be exactly true before registration can proceed.
      */
     public readonly termsAccepted: boolean,
+
+    /**
+     * Explicit acceptance of the Privacy Policy.
+     *
+     * Must be exactly true before registration can proceed.
+     */
+    public readonly privacyPolicyAccepted: boolean,
   ) {
     super();
   }

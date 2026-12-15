@@ -70,6 +70,7 @@
 //     phoneNumber
 //     password
 //     termsAccepted
+//     privacyPolicyAccepted
 //
 // The controller does NOT:
 //
@@ -661,6 +662,10 @@ export class AuthenticationsController {
   // User Registration
   // ===========================================================================
 
+  // ===========================================================================
+  // User Registration
+  // ===========================================================================
+
   // ---------------------------------------------------------------------------
   // Register User
   // ---------------------------------------------------------------------------
@@ -669,12 +674,21 @@ export class AuthenticationsController {
   //
   // Registration creates the account and its required onboarding records.
   //
+  // The client must explicitly accept BOTH:
+  //
+  // - sisiMove Terms and Conditions;
+  // - sisiMove Privacy Policy.
+  //
+  // Legal Consent records the acceptance using the current document versions
+  // and a backend-generated acceptance timestamp.
+  //
   // The controller only converts the validated HTTP DTO into the application
   // command and dispatches it.
   //
   // RegisterUserHandler owns:
   //
   // - Identity creation and activation;
+  // - Legal Consent acceptance recording;
   // - Verification creation;
   // - TravellerProfile creation;
   // - TravellerProfilePreferences creation;
@@ -682,6 +696,9 @@ export class AuthenticationsController {
   // - password hashing;
   // - Authentication creation;
   // - Authentication activation.
+  //
+  // All registration operations are coordinated within the registration
+  // UnitOfWork transaction.
   //
   // Registration does NOT:
   //
@@ -707,6 +724,7 @@ export class AuthenticationsController {
       dto.phoneNumber,
       dto.password,
       dto.termsAccepted,
+      dto.privacyPolicyAccepted,
     );
 
     const result = await this.registerUserHandler.execute(command);
