@@ -5,6 +5,17 @@
  * Unified API entry point for Admin Platform Ownership.
  *
  * React Query hooks and feature services should use this facade.
+ *
+ * Responsibilities:
+ * - Expose the ownership aggregate API.
+ * - Expose owner and status retrieval.
+ * - Expose ownership change request operations.
+ * - Expose immutable ownership audit history.
+ *
+ * Security boundaries:
+ * - Does not implement authentication.
+ * - Does not independently authorize ownership operations.
+ * - Delegates authorization and ownership protection to the backend.
  */
 
 import type { RequestOptions } from '@/foundation/http';
@@ -21,9 +32,6 @@ import type {
   AdminPlatformOwnershipChangeRequestPayload,
   AdminPlatformOwnershipRejectRequest,
   AdminPlatformOwnershipCancelRequest,
-  AdminPlatformOwnershipCompleteTransferRequest,
-  AdminPlatformOwnershipInitiateRecoveryRequest,
-  AdminPlatformOwnershipCompleteRecoveryRequest,
 } from '../types';
 
 import { adminPlatformOwnershipApi } from './admin-platform-ownership.api';
@@ -48,22 +56,22 @@ export class AdminPlatformOwnershipApiFacade {
   // Ownership aggregate
   // ---------------------------------------------------------------------------
 
+  /**
+   * Retrieve the platform ownership aggregate.
+   */
   public getOwnership(
     options: RequestOptions = {},
   ): Promise<AdminPlatformOwnershipModel> {
     return this.ownership.getOwnership(options);
   }
 
-  public initializeOwnership(
-    options: RequestOptions = {},
-  ): Promise<AdminPlatformOwnerModel> {
-    return this.ownership.initializeOwnership(options);
-  }
-
   // ---------------------------------------------------------------------------
   // Owner
   // ---------------------------------------------------------------------------
 
+  /**
+   * Retrieve the current platform owner.
+   */
   public getOwner(
     options: RequestOptions = {},
   ): Promise<AdminPlatformOwnerModel> {
@@ -74,6 +82,9 @@ export class AdminPlatformOwnershipApiFacade {
   // Ownership status
   // ---------------------------------------------------------------------------
 
+  /**
+   * Retrieve platform ownership status.
+   */
   public getStatus(
     options: RequestOptions = {},
   ): Promise<AdminPlatformOwnershipStatusModel> {
@@ -84,12 +95,18 @@ export class AdminPlatformOwnershipApiFacade {
   // Change requests
   // ---------------------------------------------------------------------------
 
+  /**
+   * Retrieve all ownership change requests.
+   */
   public getChangeRequests(
     options: RequestOptions = {},
   ): Promise<AdminPlatformOwnershipChangeRequestModel[]> {
     return this.changeRequests.getChangeRequests(options);
   }
 
+  /**
+   * Retrieve one ownership change request.
+   */
   public getChangeRequest(
     publicId: string,
     options: RequestOptions = {},
@@ -97,20 +114,35 @@ export class AdminPlatformOwnershipApiFacade {
     return this.changeRequests.getChangeRequest(publicId, options);
   }
 
+  /**
+   * Submit an ownership change request.
+   */
   public requestOwnershipChange(
     payload: AdminPlatformOwnershipChangeRequestPayload,
     options: RequestOptions = {},
   ): Promise<AdminPlatformOwnershipChangeRequestModel> {
-    return this.changeRequests.requestOwnershipChange(payload, options);
+    return this.changeRequests.requestOwnershipChange(
+      payload,
+      options,
+    );
   }
 
+  /**
+   * Approve an ownership change request.
+   */
   public approveChangeRequest(
     publicId: string,
     options: RequestOptions = {},
   ): Promise<AdminPlatformOwnershipChangeRequestModel> {
-    return this.changeRequests.approveChangeRequest(publicId, options);
+    return this.changeRequests.approveChangeRequest(
+      publicId,
+      options,
+    );
   }
 
+  /**
+   * Reject an ownership change request.
+   */
   public rejectChangeRequest(
     publicId: string,
     payload: AdminPlatformOwnershipRejectRequest,
@@ -123,6 +155,9 @@ export class AdminPlatformOwnershipApiFacade {
     );
   }
 
+  /**
+   * Cancel an ownership change request.
+   */
   public cancelChangeRequest(
     publicId: string,
     payload: AdminPlatformOwnershipCancelRequest,
@@ -135,44 +170,17 @@ export class AdminPlatformOwnershipApiFacade {
     );
   }
 
-  public completeOwnershipTransfer(
-    publicId: string,
-    payload: AdminPlatformOwnershipCompleteTransferRequest,
-    options: RequestOptions = {},
-  ): Promise<AdminPlatformOwnershipChangeRequestModel> {
-    return this.changeRequests.completeOwnershipTransfer(
-      publicId,
-      payload,
-      options,
-    );
-  }
-
   // ---------------------------------------------------------------------------
   // Audit events
   // ---------------------------------------------------------------------------
 
+  /**
+   * Retrieve immutable ownership audit history.
+   */
   public getAuditEvents(
     options: RequestOptions = {},
   ): Promise<AdminPlatformOwnershipAuditEventModel[]> {
     return this.auditEvents.getAuditEvents(options);
-  }
-
-  // ---------------------------------------------------------------------------
-  // Recovery
-  // ---------------------------------------------------------------------------
-
-  public initiateRecovery(
-    payload: AdminPlatformOwnershipInitiateRecoveryRequest,
-    options: RequestOptions = {},
-  ): Promise<void> {
-    return this.ownership.initiateRecovery(payload, options);
-  }
-
-  public completeRecovery(
-    payload: AdminPlatformOwnershipCompleteRecoveryRequest,
-    options: RequestOptions = {},
-  ): Promise<AdminPlatformOwnershipModel> {
-    return this.ownership.completeRecovery(payload, options);
   }
 }
 

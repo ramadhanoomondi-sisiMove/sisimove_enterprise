@@ -3,6 +3,15 @@
  * sisiMove — Admin Platform Ownership Audit Events API
  *
  * Retrieves immutable ownership audit history.
+ *
+ * Responsibilities:
+ * - Retrieve ownership audit events.
+ * - Map API responses into frontend audit event models.
+ *
+ * Security boundaries:
+ * - Does not create, update, or delete audit events.
+ * - Does not implement authentication or HTTP transport.
+ * - Delegates requests to the authenticated API client.
  */
 
 import { authenticatedApiClient } from '@/features/authentication/http/authenticated-api-client';
@@ -26,7 +35,7 @@ export class AdminPlatformOwnershipAuditEventsApi {
       await authenticatedApiClient.get<
         AdminPlatformOwnershipAuditEventModel[]
       >(
-        ADMIN_PLATFORM_OWNERSHIP_ENDPOINTS.AUDIT_EVENTS,
+        ADMIN_PLATFORM_OWNERSHIP_ENDPOINTS.AUDIT_EVENTS.ALL,
         options,
       );
 

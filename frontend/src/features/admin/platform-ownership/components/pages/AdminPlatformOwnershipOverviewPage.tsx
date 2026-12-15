@@ -190,34 +190,31 @@ export function AdminPlatformOwnershipOverviewPage({
   // Recent records
   // ---------------------------------------------------------------------------
 
+  const recentChangeRequests = useMemo(() => {
+    const requests = ownership?.changeRequests;
 
+    if (!requests?.length) {
+      return EMPTY_CHANGE_REQUESTS;
+    }
 
-const recentChangeRequests = useMemo(() => {
-  const requests = ownership?.changeRequests;
+    return sortByNewest(requests).slice(
+      0,
+      RECENT_RECORD_LIMIT,
+    );
+  }, [ownership?.changeRequests]);
 
-  if (!requests?.length) {
-    return EMPTY_CHANGE_REQUESTS;
-  }
+  const recentAuditEvents = useMemo(() => {
+    const events = ownership?.auditEvents;
 
-  return sortByNewest(requests).slice(
-    0,
-    RECENT_RECORD_LIMIT,
-  );
-}, [ownership?.changeRequests]);
+    if (!events?.length) {
+      return EMPTY_AUDIT_EVENTS;
+    }
 
-const recentAuditEvents = useMemo(() => {
-  const events = ownership?.auditEvents;
-
-  if (!events?.length) {
-    return EMPTY_AUDIT_EVENTS;
-  }
-
-  return sortByNewest(events).slice(
-    0,
-    RECENT_RECORD_LIMIT,
-  );
-}, [ownership?.auditEvents]);
-
+    return sortByNewest(events).slice(
+      0,
+      RECENT_RECORD_LIMIT,
+    );
+  }, [ownership?.auditEvents]);
 
   // ---------------------------------------------------------------------------
   // Refresh
@@ -262,7 +259,7 @@ const recentAuditEvents = useMemo(() => {
     return (
       <AdminPlatformOwnershipErrorState
         title="Unable to load platform ownership"
-        description="We could not retrieve the platform ownership information. Please try again."
+        error={ownershipQuery.error}
         retryAction={{
           label: 'Try again',
           onClick: handleRefresh,
@@ -280,7 +277,7 @@ const recentAuditEvents = useMemo(() => {
     return (
       <AdminPlatformOwnershipErrorState
         title="Platform ownership unavailable"
-        description="The ownership information is currently unavailable. Refresh the page or try again later."
+        error={ownershipQuery.error ?? ownershipStatusQuery.error}
         retryAction={{
           label: 'Refresh',
           onClick: handleRefresh,

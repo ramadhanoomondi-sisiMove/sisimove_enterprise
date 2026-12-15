@@ -6,11 +6,13 @@
  *
  * Responsibilities:
  * - Retrieve the ownership aggregate.
- * - Initialize platform ownership.
- * - Coordinate owner, status, request and audit adapters.
- * - Initiate and complete protected ownership recovery.
+ * - Coordinate owner, status, change-request and audit adapters.
  *
- * This adapter does not implement authentication or HTTP transport.
+ * Security boundaries:
+ * - Does not initialize or replace the Platform Owner.
+ * - Does not initiate or complete ownership recovery.
+ * - Does not implement authentication or HTTP transport.
+ * - Delegates HTTP requests to the authenticated API client.
  */
 
 import { authenticatedApiClient } from '@/features/authentication/http/authenticated-api-client';
@@ -19,108 +21,87 @@ import type { RequestOptions } from '@/foundation/http';
 
 import type {
   AdminPlatformOwnershipModel,
-  AdminPlatformOwnerModel,
 } from '../models';
-
-import type {
-  AdminPlatformOwnershipInitiateRecoveryRequest,
-  AdminPlatformOwnershipCompleteRecoveryRequest,
-} from '../types';
 
 import {
   mapAdminPlatformOwnership,
-  mapAdminPlatformOwner,
 } from '../mappers';
 
-import { ADMIN_PLATFORM_OWNERSHIP_ENDPOINTS } from './admin-platform-ownership.endpoints';
+import {
+  ADMIN_PLATFORM_OWNERSHIP_ENDPOINTS,
+} from './admin-platform-ownership.endpoints';
 
-import { adminPlatformOwnerApi } from './admin-platform-owner.api';
+import {
+  adminPlatformOwnerApi,
+} from './admin-platform-owner.api';
 
-import { adminPlatformOwnershipStatusApi } from './admin-platform-ownership-status.api';
+import {
+  adminPlatformOwnershipStatusApi,
+} from './admin-platform-ownership-status.api';
 
-import { adminPlatformOwnershipChangeRequestsApi } from './admin-platform-ownership-change-requests.api';
+import {
+  adminPlatformOwnershipChangeRequestsApi,
+} from './admin-platform-ownership-change-requests.api';
 
-import { adminPlatformOwnershipAuditEventsApi } from './admin-platform-ownership-audit-events.api';
+import {
+  adminPlatformOwnershipAuditEventsApi,
+} from './admin-platform-ownership-audit-events.api';
+
+// =============================================================================
+// API
+// =============================================================================
 
 export class AdminPlatformOwnershipApi {
   /**
-   * Resource adapters composed by the main ownership API.
+   * Platform Owner verification adapter.
    */
   public readonly owner = adminPlatformOwnerApi;
 
+  /**
+   * Platform Ownership status adapter.
+   */
   public readonly status = adminPlatformOwnershipStatusApi;
 
+  /**
+   * Ownership change-request adapter.
+   */
   public readonly changeRequests =
     adminPlatformOwnershipChangeRequestsApi;
 
+  /**
+   * Ownership audit-event adapter.
+   */
   public readonly auditEvents =
     adminPlatformOwnershipAuditEventsApi;
 
+  // ===========================================================================
+  // Ownership Aggregate
+  // ===========================================================================
+
   /**
-   * Retrieve the complete ownership aggregate.
+   * Retrieve the complete platform ownership aggregate.
+   *
+   * GET /platform-ownership
+   *
+   * Requires the backend's Platform Owner verification
+   * and platform-ownership read permission.
    */
   public async getOwnership(
     options: RequestOptions = {},
   ): Promise<AdminPlatformOwnershipModel> {
     const response =
       await authenticatedApiClient.get<AdminPlatformOwnershipModel>(
-        ADMIN_PLATFORM_OWNERSHIP_ENDPOINTS.ROOT,
-        options,
-      );
-
-    return mapAdminPlatformOwnership(response);
-  }
-
-  /**
-   * Initialize platform ownership.
-   *
-   * The initial owner is resolved by protected backend configuration.
-   * No owner identity is accepted from the frontend.
-   */
-  public async initializeOwnership(
-    options: RequestOptions = {},
-  ): Promise<AdminPlatformOwnerModel> {
-    const response =
-      await authenticatedApiClient.post<AdminPlatformOwnerModel>(
-        ADMIN_PLATFORM_OWNERSHIP_ENDPOINTS.INITIALIZE,
-        {},
-        options,
-      );
-
-    return mapAdminPlatformOwner(response);
-  }
-
-  /**
-   * Initiate protected ownership recovery.
-   */
-  public async initiateRecovery(
-    payload: AdminPlatformOwnershipInitiateRecoveryRequest,
-    options: RequestOptions = {},
-  ): Promise<void> {
-    await authenticatedApiClient.post<void>(
-      ADMIN_PLATFORM_OWNERSHIP_ENDPOINTS.INITIATE_RECOVERY,
-      payload,
-      options,
-    );
-  }
-
-  /**
-   * Complete protected ownership recovery.
-   */
-  public async completeRecovery(
-    payload: AdminPlatformOwnershipCompleteRecoveryRequest,
-    options: RequestOptions = {},
-  ): Promise<AdminPlatformOwnershipModel> {
-    const response =
-      await authenticatedApiClient.post<AdminPlatformOwnershipModel>(
-        ADMIN_PLATFORM_OWNERSHIP_ENDPOINTS.COMPLETE_RECOVERY,
-        payload,
+        ADMIN_PLATFORM_OWNERSHIP_ENDPOINTS.OWNERSHIP.ROOT,
         options,
       );
 
     return mapAdminPlatformOwnership(response);
   }
 }
+
+// =============================================================================
+// Singleton
+// =============================================================================
 
 export const adminPlatformOwnershipApi =
   new AdminPlatformOwnershipApi();

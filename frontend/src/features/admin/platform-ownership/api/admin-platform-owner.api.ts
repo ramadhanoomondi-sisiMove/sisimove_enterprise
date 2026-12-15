@@ -3,6 +3,15 @@
  * sisiMove — Admin Platform Owner API
  *
  * Handles protected platform owner retrieval.
+ *
+ * Responsibilities:
+ * - Retrieve the current platform owner.
+ * - Map the API response into the frontend owner model.
+ *
+ * Security boundaries:
+ * - Does not establish or modify platform ownership.
+ * - Does not implement authentication or HTTP transport.
+ * - Delegates requests to the authenticated API client.
  */
 
 import { authenticatedApiClient } from '@/features/authentication/http/authenticated-api-client';
@@ -24,7 +33,7 @@ export class AdminPlatformOwnerApi {
   ): Promise<AdminPlatformOwnerModel> {
     const response =
       await authenticatedApiClient.get<AdminPlatformOwnerModel>(
-        ADMIN_PLATFORM_OWNERSHIP_ENDPOINTS.OWNER,
+        ADMIN_PLATFORM_OWNERSHIP_ENDPOINTS.OWNER.ME,
         options,
       );
 

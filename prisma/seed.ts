@@ -267,6 +267,12 @@ const permissionDefinitions = [
   // Administration
   ['admin', 'read'],
   ['admin', 'manage'],
+
+  // Platform Ownership
+  // These permissions are assigned through SUPER_ADMIN's complete permission
+  // set. They do not independently grant Platform Owner authority.
+  ['platform-ownership', 'read'],
+  ['platform-ownership', 'manage'],
 ] as const;
 
 
@@ -584,6 +590,40 @@ for (const [key, definition] of Object.entries(identityDefinitions)) {
     publicId: identity.publicId,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Platform Owner identity consistency
+// ---------------------------------------------------------------------------
+
+// PlatformOwnerProvisioner uses the Identity.publicId configured through
+// PlatformOwnershipConfiguration. Keep that value aligned with the seeded
+// Super Admin identity.
+//
+// Do not silently rewrite an existing Identity.publicId here. Other domains
+// may store that public ID as an application-level reference. If the existing
+// database value differs, stop and perform a controlled identity-reference
+// migration before proceeding.
+
+const PLATFORM_OWNER_IDENTITY_PUBLIC_ID =
+  identityDefinitions.superAdmin.publicId;
+
+if (
+  identities.superAdmin.publicId !==
+  PLATFORM_OWNER_IDENTITY_PUBLIC_ID
+) {
+  throw new Error(
+    'Platform Owner identity mismatch. ' +
+      `Expected "${PLATFORM_OWNER_IDENTITY_PUBLIC_ID}" but found ` +
+      `"${identities.superAdmin.publicId}". ` +
+      'Reconcile the existing Identity.publicId and its dependent references ' +
+      'before running the Platform Owner provisioner.',
+  );
+}
+
+console.log(
+  '[Platform Ownership] Designated owner identity: ' +
+    PLATFORM_OWNER_IDENTITY_PUBLIC_ID,
+);
 
 // ===========================================================================
 // 5. IDENTITY ROLES
@@ -4675,6 +4715,11 @@ console.log('  SUPER ADMIN  superadmin@sisimove.test');
   console.log('  ✓ Identities');
   console.log('  ✓ Identity roles');
   console.log('  ✓ Authentication');
+  console.log('  ✓ Platform Ownership permissions');
+  console.log(
+    '  ✓ Platform Owner identity verified: ' +
+      PLATFORM_OWNER_IDENTITY_PUBLIC_ID,
+  );
   console.log('  ✓ Assets');
   console.log('  ✓ Verification');
   console.log('  ✓ Traveller profiles');

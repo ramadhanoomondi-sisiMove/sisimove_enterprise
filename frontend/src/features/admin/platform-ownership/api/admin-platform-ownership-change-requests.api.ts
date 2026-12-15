@@ -3,24 +3,40 @@
  * sisiMove — Admin Platform Ownership Change Requests API
  *
  * Handles ownership change request operations.
+ *
+ * Responsibilities:
+ * - Retrieve all ownership change requests.
+ * - Retrieve an individual ownership change request.
+ * - Submit a new ownership change request.
+ * - Approve, reject, or cancel an existing request.
+ *
+ * Security boundaries:
+ * - Does not determine the authenticated actor.
+ * - Does not independently authorize ownership operations.
+ * - Relies on backend authentication, RBAC and Platform Owner checks.
  */
 
 import { authenticatedApiClient } from '@/features/authentication/http/authenticated-api-client';
 
 import type { RequestOptions } from '@/foundation/http';
 
-import type { AdminPlatformOwnershipChangeRequestModel } from '../models';
+import type {
+  AdminPlatformOwnershipChangeRequestModel,
+} from '../models';
 
 import type {
   AdminPlatformOwnershipChangeRequestPayload,
   AdminPlatformOwnershipRejectRequest,
   AdminPlatformOwnershipCancelRequest,
-  AdminPlatformOwnershipCompleteTransferRequest,
 } from '../types';
 
-import { mapAdminPlatformOwnershipChangeRequest } from '../mappers';
+import {
+  mapAdminPlatformOwnershipChangeRequest,
+} from '../mappers';
 
-import { ADMIN_PLATFORM_OWNERSHIP_ENDPOINTS } from './admin-platform-ownership.endpoints';
+import {
+  ADMIN_PLATFORM_OWNERSHIP_ENDPOINTS,
+} from './admin-platform-ownership.endpoints';
 
 export class AdminPlatformOwnershipChangeRequestsApi {
   /**
@@ -33,7 +49,7 @@ export class AdminPlatformOwnershipChangeRequestsApi {
       await authenticatedApiClient.get<
         AdminPlatformOwnershipChangeRequestModel[]
       >(
-        ADMIN_PLATFORM_OWNERSHIP_ENDPOINTS.CHANGE_REQUESTS,
+        ADMIN_PLATFORM_OWNERSHIP_ENDPOINTS.CHANGE_REQUESTS.ALL,
         options,
       );
 
@@ -48,8 +64,12 @@ export class AdminPlatformOwnershipChangeRequestsApi {
     options: RequestOptions = {},
   ): Promise<AdminPlatformOwnershipChangeRequestModel> {
     const response =
-      await authenticatedApiClient.get<AdminPlatformOwnershipChangeRequestModel>(
-        ADMIN_PLATFORM_OWNERSHIP_ENDPOINTS.CHANGE_REQUEST(publicId),
+      await authenticatedApiClient.get<
+        AdminPlatformOwnershipChangeRequestModel
+      >(
+        ADMIN_PLATFORM_OWNERSHIP_ENDPOINTS.CHANGE_REQUESTS.BY_PUBLIC_ID(
+          publicId,
+        ),
         options,
       );
 
@@ -64,8 +84,10 @@ export class AdminPlatformOwnershipChangeRequestsApi {
     options: RequestOptions = {},
   ): Promise<AdminPlatformOwnershipChangeRequestModel> {
     const response =
-      await authenticatedApiClient.post<AdminPlatformOwnershipChangeRequestModel>(
-        ADMIN_PLATFORM_OWNERSHIP_ENDPOINTS.REQUEST_CHANGE,
+      await authenticatedApiClient.post<
+        AdminPlatformOwnershipChangeRequestModel
+      >(
+        ADMIN_PLATFORM_OWNERSHIP_ENDPOINTS.CHANGE_REQUESTS.CREATE,
         payload,
         options,
       );
@@ -84,8 +106,12 @@ export class AdminPlatformOwnershipChangeRequestsApi {
     options: RequestOptions = {},
   ): Promise<AdminPlatformOwnershipChangeRequestModel> {
     const response =
-      await authenticatedApiClient.post<AdminPlatformOwnershipChangeRequestModel>(
-        ADMIN_PLATFORM_OWNERSHIP_ENDPOINTS.APPROVE_CHANGE_REQUEST(publicId),
+      await authenticatedApiClient.patch<
+        AdminPlatformOwnershipChangeRequestModel
+      >(
+        ADMIN_PLATFORM_OWNERSHIP_ENDPOINTS.CHANGE_REQUEST_ACTIONS.APPROVE(
+          publicId,
+        ),
         {},
         options,
       );
@@ -102,8 +128,12 @@ export class AdminPlatformOwnershipChangeRequestsApi {
     options: RequestOptions = {},
   ): Promise<AdminPlatformOwnershipChangeRequestModel> {
     const response =
-      await authenticatedApiClient.post<AdminPlatformOwnershipChangeRequestModel>(
-        ADMIN_PLATFORM_OWNERSHIP_ENDPOINTS.REJECT_CHANGE_REQUEST(publicId),
+      await authenticatedApiClient.patch<
+        AdminPlatformOwnershipChangeRequestModel
+      >(
+        ADMIN_PLATFORM_OWNERSHIP_ENDPOINTS.CHANGE_REQUEST_ACTIONS.REJECT(
+          publicId,
+        ),
         payload,
         options,
       );
@@ -120,29 +150,12 @@ export class AdminPlatformOwnershipChangeRequestsApi {
     options: RequestOptions = {},
   ): Promise<AdminPlatformOwnershipChangeRequestModel> {
     const response =
-      await authenticatedApiClient.post<AdminPlatformOwnershipChangeRequestModel>(
-        ADMIN_PLATFORM_OWNERSHIP_ENDPOINTS.CANCEL_CHANGE_REQUEST(publicId),
-        payload,
-        options,
-      );
-
-    return mapAdminPlatformOwnershipChangeRequest(response);
-  }
-
-  /**
-   * Complete an approved ownership transfer.
-   *
-   * This is a protected exceptional operation. Backend authorization
-   * and ownership-protection checks remain mandatory.
-   */
-  public async completeOwnershipTransfer(
-    publicId: string,
-    payload: AdminPlatformOwnershipCompleteTransferRequest,
-    options: RequestOptions = {},
-  ): Promise<AdminPlatformOwnershipChangeRequestModel> {
-    const response =
-      await authenticatedApiClient.post<AdminPlatformOwnershipChangeRequestModel>(
-        ADMIN_PLATFORM_OWNERSHIP_ENDPOINTS.COMPLETE_TRANSFER(publicId),
+      await authenticatedApiClient.patch<
+        AdminPlatformOwnershipChangeRequestModel
+      >(
+        ADMIN_PLATFORM_OWNERSHIP_ENDPOINTS.CHANGE_REQUEST_ACTIONS.CANCEL(
+          publicId,
+        ),
         payload,
         options,
       );
