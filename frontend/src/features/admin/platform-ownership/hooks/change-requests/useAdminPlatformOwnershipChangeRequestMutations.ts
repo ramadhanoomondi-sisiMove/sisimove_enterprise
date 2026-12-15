@@ -6,14 +6,15 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 
-import { adminPlatformOwnershipApiFacade } from '../../api';
-import { adminPlatformOwnershipQueryKeys } from '../../api';
+import {
+  adminPlatformOwnershipApiFacade,
+  adminPlatformOwnershipQueryKeys,
+} from '../../api';
 
 import type {
   AdminPlatformOwnershipChangeRequestPayload,
   AdminPlatformOwnershipRejectRequest,
   AdminPlatformOwnershipCancelRequest,
-  AdminPlatformOwnershipCompleteTransferRequest,
 } from '../../types';
 
 // =============================================================================
@@ -38,11 +39,6 @@ export interface AdminPlatformOwnershipCancelMutationVariables
   payload: AdminPlatformOwnershipCancelRequest;
 }
 
-export interface AdminPlatformOwnershipCompleteTransferMutationVariables
-  extends AdminPlatformOwnershipChangeRequestIdVariables {
-  payload: AdminPlatformOwnershipCompleteTransferRequest;
-}
-
 // =============================================================================
 // Hook
 // =============================================================================
@@ -52,6 +48,9 @@ export interface AdminPlatformOwnershipCompleteTransferMutationVariables
  *
  * Successful mutations invalidate the complete ownership query hierarchy
  * so owner, status, request and audit data can be refreshed consistently.
+ *
+ * Ownership transfer completion is intentionally excluded because the
+ * backend does not currently expose a transfer-completion operation.
  */
 export function useAdminPlatformOwnershipChangeRequestMutations() {
   const queryClient = useQueryClient();
@@ -124,29 +123,11 @@ export function useAdminPlatformOwnershipChangeRequestMutations() {
     onSuccess: invalidateOwnershipQueries,
   });
 
-  // ---------------------------------------------------------------------------
-  // Complete protected transfer
-  // ---------------------------------------------------------------------------
-
-  const completeOwnershipTransferMutation = useMutation({
-    mutationFn: ({
-      publicId,
-      payload,
-    }: AdminPlatformOwnershipCompleteTransferMutationVariables) =>
-      adminPlatformOwnershipApiFacade.completeOwnershipTransfer(
-        publicId,
-        payload,
-      ),
-
-    onSuccess: invalidateOwnershipQueries,
-  });
-
   return {
     requestOwnershipChangeMutation,
     approveChangeRequestMutation,
     rejectChangeRequestMutation,
     cancelChangeRequestMutation,
-    completeOwnershipTransferMutation,
 
     isRequestingOwnershipChange:
       requestOwnershipChangeMutation.isPending,
@@ -159,8 +140,5 @@ export function useAdminPlatformOwnershipChangeRequestMutations() {
 
     isCancellingChangeRequest:
       cancelChangeRequestMutation.isPending,
-
-    isCompletingOwnershipTransfer:
-      completeOwnershipTransferMutation.isPending,
   };
 }

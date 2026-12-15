@@ -19,6 +19,7 @@
 // - The API layer owns request serialization.
 // - The backend owns filtering and pagination.
 // - The page does not filter event records locally.
+// - Canonical administrative routes are defined in ADMIN_ROUTES.
 //
 // -----------------------------------------------------------------------------
 
@@ -37,6 +38,14 @@ import {
 import {
   cn,
 } from '@/foundation/utils/cn';
+
+import {
+  ADMIN_ROUTES,
+} from '@/foundation/routing/admin-routes';
+
+import type {
+  AdminAuditEvent,
+} from '../models';
 
 import {
   AdminAuditEventFilters,
@@ -184,10 +193,13 @@ export function AdminAuditEventsPage() {
   // Event Navigation
   // ===========================================================================
 
+  /**
+   * Navigate to the selected audit event using its canonical route.
+   */
   const handleSelectEvent = useCallback(
-    (event: { publicId: string }): void => {
+    (event: AdminAuditEvent): void => {
       router.push(
-        `/admin/audit-log/events/${encodeURIComponent(event.publicId)}`,
+        ADMIN_ROUTES.AUDIT_LOG_EVENT(event.publicId),
       );
     },
     [router],
@@ -337,9 +349,7 @@ export function AdminAuditEventsPage() {
             </h3>
 
             <p className="mt-1 text-sm text-[var(--foreground-secondary)]">
-              {error instanceof Error
-                ? error.message
-                : 'An unexpected error occurred while retrieving audit events.'}
+              The audit event directory could not be loaded. Please try again.
             </p>
 
             <div className="mt-3">
@@ -348,8 +358,9 @@ export function AdminAuditEventsPage() {
                 variant="outline"
                 size="sm"
                 onClick={() => void refetch()}
+                disabled={isFetching}
               >
-                Try again
+                {isFetching ? 'Retrying...' : 'Try again'}
               </Button>
             </div>
           </div>
