@@ -7,14 +7,16 @@
 //
 // Responsibilities:
 // - identify the administrative workspace;
-// - provide navigation to Notifications and Messaging Control Centers;
+// - provide a live notification entry point;
+// - provide navigation to the Messaging Control Center;
 // - expose the sidebar collapse/expand control.
+//
+// Notification behaviour is delegated to AdminNotificationBell.
 // -----------------------------------------------------------------------------
 
 import Link from 'next/link';
 
 import {
-  Bell,
   ChevronLeft,
   ChevronRight,
   MessageSquare,
@@ -23,6 +25,10 @@ import {
 import {
   ADMIN_ROUTES,
 } from '@/foundation/routing/admin-routes';
+
+import {
+  AdminNotificationBell,
+} from './admin-notification-bell';
 
 // -----------------------------------------------------------------------------
 // Props
@@ -34,7 +40,7 @@ export interface AdminHeaderProps {
 }
 
 // -----------------------------------------------------------------------------
-// Shared utility button styling
+// Shared Utility Button Styling
 // -----------------------------------------------------------------------------
 
 const utilityButtonClassName = `
@@ -88,7 +94,7 @@ export default function AdminHeader({
           px-[clamp(0.5rem,2.5vw,1.5rem)]
         "
       >
-        {/* Workspace identity */}
+        {/* Workspace Identity */}
         <div className="min-w-0 flex-1 overflow-hidden">
           <p className="truncate text-sm font-semibold text-[var(--foreground)]">
             Admin Workspace
@@ -99,21 +105,11 @@ export default function AdminHeader({
           </p>
         </div>
 
-        {/* Administrative utilities */}
+        {/* Administrative Utilities */}
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
 
-          {/* Notifications Control Center */}
-          <Link
-            href={ADMIN_ROUTES.NOTIFICATIONS_HOME}
-            aria-label="Open Notifications Control Center"
-            title="Notifications"
-            className={utilityButtonClassName}
-          >
-            <Bell
-              aria-hidden="true"
-              className="h-[18px] w-[18px]"
-            />
-          </Link>
+          {/* Live Notifications */}
+          <AdminNotificationBell />
 
           {/* Messaging Control Center */}
           <Link
@@ -128,16 +124,20 @@ export default function AdminHeader({
             />
           </Link>
 
-          {/* Sidebar toggle */}
+          {/* Sidebar Toggle */}
           <button
             type="button"
             onClick={onToggleSidebar}
             aria-label={
-              collapsed ? 'Expand sidebar' : 'Collapse sidebar'
+              collapsed
+                ? 'Expand sidebar'
+                : 'Collapse sidebar'
             }
             aria-expanded={!collapsed}
             title={
-              collapsed ? 'Expand sidebar' : 'Collapse sidebar'
+              collapsed
+                ? 'Expand sidebar'
+                : 'Collapse sidebar'
             }
             className={`
               ${utilityButtonClassName}

@@ -5,10 +5,14 @@
 // Emitted when a Verification Request is created.
 //
 // Aggregate:
-// - Verification
+// - VerificationAggregate
+//
+// Child Entity:
+// - VerificationRequestEntity
 //
 // Aggregate identity:
 // - DomainEvent.metadata.aggregateId
+// - DomainEvent.metadata.aggregateType
 //
 // This event does NOT:
 // - Approve the Verification Request;
@@ -25,7 +29,9 @@
 // Foundation
 // -----------------------------------------------------------------------------
 
-import type { PublicEntityId } from '../../../../foundation/kernel/domain/public-entity-id';
+import type { EventMetadata } from '../../../../foundation/kernel/domain/domain-event';
+
+import { PublicEntityId } from '../../../../foundation/kernel/domain/public-entity-id';
 
 // -----------------------------------------------------------------------------
 // Identity
@@ -41,6 +47,8 @@ import type {
   IdentityPublicId,
   VerificationPublicId,
   VerificationRequestPublicId,
+} from '../value-objects';
+import {
   VerificationRequestStatus,
   VerificationRequestType,
 } from '../value-objects';
@@ -54,7 +62,8 @@ import type {
  *
  * The Verification aggregate identity is stored in:
  *
- * - DomainEvent.metadata.aggregateId
+ * - DomainEvent.metadata.aggregateId;
+ * - DomainEvent.metadata.aggregateType.
  *
  * The externally meaningful public identities of the Verification,
  * Verification Request, Identity, and Asset are included in the event
@@ -78,15 +87,17 @@ export class VerificationRequestCreatedEvent extends IdentityDomainEvent {
     causationId?: string,
     eventVersion = 1,
     eventSchemaVersion = '1.0.0',
+    restoredMetadata?: EventMetadata,
   ) {
     super(
       aggregateId,
-      'VerificationRequest',
+      'Verification',
       'VerificationRequestCreated',
       correlationId,
       causationId,
       eventVersion,
       eventSchemaVersion,
+      restoredMetadata,
     );
 
     this.publicId = publicId;
@@ -95,49 +106,172 @@ export class VerificationRequestCreatedEvent extends IdentityDomainEvent {
     this.assetPublicId = assetPublicId;
     this.type = type;
     this.status = status;
-    this.submittedAt = submittedAt;
+    this.submittedAt = new Date(submittedAt);
+
+    Object.freeze(this);
   }
 
   // ---------------------------------------------------------------------------
   // Properties
   // ---------------------------------------------------------------------------
 
-  /**
-   * Public identity of the Verification Request.
-   */
   public readonly publicId: VerificationRequestPublicId | PublicEntityId;
 
-  /**
-   * Public identity of the Verification aggregate owning the request.
-   */
   public readonly verificationPublicId: VerificationPublicId | PublicEntityId;
 
-  /**
-   * Public identity of the Identity requesting verification.
-   */
   public readonly identityPublicId: IdentityPublicId | PublicEntityId;
 
-  /**
-   * Public identity of the Asset submitted as verification evidence.
-   *
-   * Asset identity is represented as an opaque cross-aggregate reference.
-   */
   public readonly assetPublicId: PublicEntityId;
 
-  /**
-   * Type of verification requested.
-   */
   public readonly type: VerificationRequestType;
 
-  /**
-   * Initial lifecycle status of the Verification Request.
-   */
   public readonly status: VerificationRequestStatus;
 
-  /**
-   * Timestamp at which the Verification Request was submitted.
-   */
   public readonly submittedAt: Date;
+
+  // ---------------------------------------------------------------------------
+  // Rehydration
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Reconstructs a VerificationRequestCreatedEvent from persisted metadata
+   * and payload without generating a new event identity.
+   */
+  public static rehydrate(
+    metadata: EventMetadata,
+    payload: Record<string, unknown>,
+  ): VerificationRequestCreatedEvent {
+    // -------------------------------------------------------------------------
+    // Metadata validation
+    // -------------------------------------------------------------------------
+
+    if (
+      metadata === null ||
+      typeof metadata !== 'object' ||
+      Array.isArray(metadata)
+    ) {
+      throw new Error(
+        'VerificationRequestCreatedEvent rehydration requires valid metadata',
+      );
+    }
+
+    if (metadata.eventName !== 'VerificationRequestCreated') {
+      throw new Error(
+        'Invalid event name for VerificationRequestCreatedEvent rehydration',
+      );
+    }
+
+    if (metadata.aggregateType !== 'Verification') {
+      throw new Error(
+        'Invalid aggregate type for VerificationRequestCreatedEvent rehydration',
+      );
+    }
+
+    if (
+      typeof metadata.aggregateId !== 'string' ||
+      metadata.aggregateId.trim().length === 0
+    ) {
+      throw new Error(
+        'VerificationRequestCreatedEvent metadata requires a valid aggregate ID',
+      );
+    }
+
+    if (!Number.isInteger(metadata.eventVersion) || metadata.eventVersion < 1) {
+      throw new Error(
+        'VerificationRequestCreatedEvent metadata requires a valid event version',
+      );
+    }
+
+    if (
+      !(metadata.eventTimestamp instanceof Date) ||
+      Number.isNaN(metadata.eventTimestamp.getTime())
+    ) {
+      throw new Error(
+        'VerificationRequestCreatedEvent metadata requires a valid event timestamp',
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Payload validation
+    // -------------------------------------------------------------------------
+
+    if (
+      payload === null ||
+      typeof payload !== 'object' ||
+      Array.isArray(payload)
+    ) {
+      throw new Error(
+        'VerificationRequestCreatedEvent rehydration requires a valid payload',
+      );
+    }
+
+    const requiredString = (field: string, value: unknown): string => {
+      if (typeof value !== 'string' || value.trim().length === 0) {
+        throw new Error(
+          `VerificationRequestCreatedEvent payload requires a valid ${field}`,
+        );
+      }
+
+      return value;
+    };
+
+    const requiredDate = (field: string, value: unknown): Date => {
+      const date =
+        value instanceof Date
+          ? new Date(value)
+          : typeof value === 'string'
+            ? new Date(value)
+            : undefined;
+
+      if (date === undefined || Number.isNaN(date.getTime())) {
+        throw new Error(
+          `VerificationRequestCreatedEvent payload requires a valid ${field}`,
+        );
+      }
+
+      return date;
+    };
+
+    // -------------------------------------------------------------------------
+    // Reconstruct event
+    // -------------------------------------------------------------------------
+
+    return new VerificationRequestCreatedEvent(
+      metadata.aggregateId,
+
+      new PublicEntityId(requiredString('publicId', payload.publicId)),
+
+      new PublicEntityId(
+        requiredString('verificationPublicId', payload.verificationPublicId),
+      ),
+
+      new PublicEntityId(
+        requiredString('identityPublicId', payload.identityPublicId),
+      ),
+
+      new PublicEntityId(
+        requiredString('assetPublicId', payload.assetPublicId),
+      ),
+
+      VerificationRequestType.create(requiredString('type', payload.type)),
+
+      VerificationRequestStatus.create(
+        requiredString('status', payload.status),
+      ),
+
+      requiredDate('submittedAt', payload.submittedAt),
+
+      metadata.correlationId ?? metadata.aggregateId,
+
+      metadata.causationId,
+
+      metadata.eventVersion,
+
+      metadata.eventSchemaVersion,
+
+      metadata,
+    );
+  }
 
   // ---------------------------------------------------------------------------
   // Payload

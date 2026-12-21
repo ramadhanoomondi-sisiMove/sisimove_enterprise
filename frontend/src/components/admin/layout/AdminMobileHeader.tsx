@@ -7,14 +7,16 @@
 //
 // Responsibilities:
 // - identify the administrative workspace;
-// - provide Notifications and Messaging entry points;
+// - provide a live Notifications entry point;
+// - provide navigation to the Messaging Control Center;
 // - expose the mobile navigation menu toggle.
+//
+// Notification behaviour is delegated to AdminNotificationBell.
 // -----------------------------------------------------------------------------
 
 import Link from 'next/link';
 
 import {
-  Bell,
   Menu,
   MessageSquare,
   X,
@@ -23,6 +25,10 @@ import {
 import {
   ADMIN_ROUTES,
 } from '@/foundation/routing/admin-routes';
+
+import {
+  AdminNotificationBell,
+} from './admin-notification-bell';
 
 // -----------------------------------------------------------------------------
 // Props
@@ -79,20 +85,10 @@ export default function AdminMobileHeader({
       {/* Administrative Shortcuts */}
       <div className="flex shrink-0 items-center gap-1">
 
-        {/* Notifications */}
-        <Link
-          href={ADMIN_ROUTES.NOTIFICATIONS_HOME}
-          aria-label="Open Notifications Control Center"
-          title="Notifications"
-          className={utilityButtonClassName}
-        >
-          <Bell
-            aria-hidden="true"
-            className="h-[18px] w-[18px]"
-          />
-        </Link>
+        {/* Live Admin Notifications */}
+        <AdminNotificationBell />
 
-        {/* Messaging */}
+        {/* Messaging Control Center */}
         <Link
           href={ADMIN_ROUTES.MESSAGING_HOME}
           aria-label="Open Messaging Control Center"
@@ -110,11 +106,17 @@ export default function AdminMobileHeader({
           type="button"
           onClick={onToggleMenu}
           aria-label={
-            mobileOpen ? 'Close admin menu' : 'Open admin menu'
+            mobileOpen
+              ? 'Close admin menu'
+              : 'Open admin menu'
           }
           aria-expanded={mobileOpen}
           aria-controls="admin-mobile-navigation"
-          title={mobileOpen ? 'Close menu' : 'Open menu'}
+          title={
+            mobileOpen
+              ? 'Close menu'
+              : 'Open menu'
+          }
           className="
             inline-flex
             h-9

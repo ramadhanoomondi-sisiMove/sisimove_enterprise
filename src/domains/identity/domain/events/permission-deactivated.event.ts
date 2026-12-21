@@ -1,32 +1,10 @@
-// -----------------------------------------------------------------------------
-// Permission Deactivated Domain Event
-// -----------------------------------------------------------------------------
-//
-// Emitted when a Permission is deactivated.
-//
-// Aggregate:
-// - PermissionAggregate
-//
-// Aggregate Root:
-// - PermissionEntity
-//
-// The aggregate identity is stored in:
-// - DomainEvent.metadata.aggregateId
-//
-// This event represents the deactivation of an existing Permission. It does
-// NOT remove the Permission from Roles or delete existing RolePermission
-// assignments.
-//
-// Those responsibilities belong to the appropriate authorization
-// application/domain boundaries.
-//
-// -----------------------------------------------------------------------------
+import type { EventMetadata } from '../../../../foundation/kernel/domain/domain-event';
 
 // -----------------------------------------------------------------------------
 // Foundation
 // -----------------------------------------------------------------------------
 
-import type { PublicEntityId } from '../../../../foundation/kernel/domain/public-entity-id';
+import { PublicEntityId } from '../../../../foundation/kernel/domain/public-entity-id';
 
 // -----------------------------------------------------------------------------
 // Identity
@@ -35,11 +13,23 @@ import type { PublicEntityId } from '../../../../foundation/kernel/domain/public
 import { IdentityDomainEvent } from './identity-domain.event';
 
 // -----------------------------------------------------------------------------
+// Value Objects
+// -----------------------------------------------------------------------------
+
+import {
+  PermissionCode,
+  PermissionResource,
+  PermissionAction,
+} from '../value-objects';
+
+// -----------------------------------------------------------------------------
 // Event
 // -----------------------------------------------------------------------------
 
 /**
  * Emitted when a Permission becomes inactive.
+ *
+ * The Permission aggregate identity is stored in DomainEvent.metadata.
  *
  * The Permission public identity is included in the payload because it is the
  * externally meaningful identity of the deactivated Permission.
@@ -60,6 +50,7 @@ export class PermissionDeactivatedEvent extends IdentityDomainEvent {
     causationId?: string,
     eventVersion = 1,
     eventSchemaVersion = '1.0.0',
+    restoredMetadata?: EventMetadata,
   ) {
     super(
       aggregateId,
@@ -69,13 +60,16 @@ export class PermissionDeactivatedEvent extends IdentityDomainEvent {
       causationId,
       eventVersion,
       eventSchemaVersion,
+      restoredMetadata,
     );
 
     this.publicId = publicId;
     this.code = code;
     this.resource = resource;
     this.action = action;
-    this.deactivatedAt = deactivatedAt;
+    this.deactivatedAt = new Date(deactivatedAt);
+
+    Object.freeze(this);
   }
 
   // ---------------------------------------------------------------------------
@@ -106,6 +100,154 @@ export class PermissionDeactivatedEvent extends IdentityDomainEvent {
    * Timestamp at which the Permission was deactivated.
    */
   public readonly deactivatedAt: Date;
+
+  // ---------------------------------------------------------------------------
+  // Rehydrate
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Reconstructs a persisted PermissionDeactivatedEvent.
+   *
+   * Validates the persisted payload and restores the original event metadata.
+   */
+  public static rehydrate(
+    metadata: EventMetadata,
+    payload: Record<string, unknown>,
+  ): PermissionDeactivatedEvent {
+    // -------------------------------------------------------------------------
+    // Metadata Validation
+    // -------------------------------------------------------------------------
+
+    if (!metadata || typeof metadata !== 'object') {
+      throw new Error(
+        'PermissionDeactivatedEvent rehydration requires metadata.',
+      );
+    }
+
+    if (
+      metadata.eventName !== 'PermissionDeactivated' ||
+      metadata.aggregateType !== 'Permission'
+    ) {
+      throw new Error(
+        'Invalid metadata for PermissionDeactivatedEvent rehydration.',
+      );
+    }
+
+    if (!Number.isInteger(metadata.eventVersion) || metadata.eventVersion < 1) {
+      throw new Error(
+        'PermissionDeactivatedEvent requires a valid event version.',
+      );
+    }
+
+    if (
+      typeof metadata.aggregateId !== 'string' ||
+      metadata.aggregateId.trim().length === 0
+    ) {
+      throw new Error(
+        'PermissionDeactivatedEvent requires a valid aggregate ID.',
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Payload Validation
+    // -------------------------------------------------------------------------
+
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new Error(
+        'PermissionDeactivatedEvent requires a valid object payload.',
+      );
+    }
+
+    if (
+      typeof payload.publicId !== 'string' ||
+      payload.publicId.trim().length === 0
+    ) {
+      throw new Error(
+        'PermissionDeactivatedEvent requires a valid Permission public ID.',
+      );
+    }
+
+    if (typeof payload.code !== 'string' || payload.code.trim().length === 0) {
+      throw new Error(
+        'PermissionDeactivatedEvent requires a valid Permission code.',
+      );
+    }
+
+    if (
+      typeof payload.resource !== 'string' ||
+      payload.resource.trim().length === 0
+    ) {
+      throw new Error(
+        'PermissionDeactivatedEvent requires a valid Permission resource.',
+      );
+    }
+
+    if (
+      typeof payload.action !== 'string' ||
+      payload.action.trim().length === 0
+    ) {
+      throw new Error(
+        'PermissionDeactivatedEvent requires a valid Permission action.',
+      );
+    }
+
+    if (payload.isActive !== false) {
+      throw new Error(
+        'PermissionDeactivatedEvent requires isActive to be false.',
+      );
+    }
+
+    if (
+      typeof payload.deactivatedAt !== 'string' &&
+      !(payload.deactivatedAt instanceof Date)
+    ) {
+      throw new Error(
+        'PermissionDeactivatedEvent requires a valid deactivation timestamp.',
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Value Object Reconstruction
+    // -------------------------------------------------------------------------
+
+    const publicId = new PublicEntityId(payload.publicId);
+
+    const code = PermissionCode.create(payload.code).toString();
+
+    const resource = PermissionResource.create(payload.resource).toString();
+
+    const action = PermissionAction.create(payload.action).toString();
+
+    // -------------------------------------------------------------------------
+    // Timestamp Reconstruction
+    // -------------------------------------------------------------------------
+
+    const deactivatedAt = new Date(payload.deactivatedAt);
+
+    if (Number.isNaN(deactivatedAt.getTime())) {
+      throw new Error(
+        'PermissionDeactivatedEvent contains an invalid deactivation timestamp.',
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Event Reconstruction
+    // -------------------------------------------------------------------------
+
+    return new PermissionDeactivatedEvent(
+      metadata.aggregateId,
+      publicId,
+      code,
+      resource,
+      action,
+      deactivatedAt,
+      metadata.correlationId ?? metadata.aggregateId,
+      metadata.causationId,
+      metadata.eventVersion,
+      metadata.eventSchemaVersion,
+      metadata,
+    );
+  }
 
   // ---------------------------------------------------------------------------
   // Payload

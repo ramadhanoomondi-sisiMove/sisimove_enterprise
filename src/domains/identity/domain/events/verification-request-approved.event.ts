@@ -7,11 +7,12 @@
 // Aggregate:
 // - VerificationAggregate
 //
-// Aggregate Root:
-// - VerificationEntity
+// Child Entity:
+// - VerificationRequestEntity
 //
-// The aggregate identity is stored in:
+// Aggregate identity is stored in:
 // - DomainEvent.metadata.aggregateId
+// - DomainEvent.metadata.aggregateType
 //
 // This event represents the successful approval of a specific verification
 // request. It does NOT itself perform identity activation, verification-level
@@ -26,7 +27,9 @@
 // Foundation
 // -----------------------------------------------------------------------------
 
-import type { PublicEntityId } from '../../../../foundation/kernel/domain/public-entity-id';
+import type { EventMetadata } from '../../../../foundation/kernel/domain/domain-event';
+
+import { PublicEntityId } from '../../../../foundation/kernel/domain/public-entity-id';
 
 // -----------------------------------------------------------------------------
 // Identity
@@ -38,7 +41,7 @@ import { IdentityDomainEvent } from './identity-domain.event';
 // Value Objects
 // -----------------------------------------------------------------------------
 
-import type {
+import {
   VerificationRequestStatus,
   VerificationRequestType,
 } from '../value-objects';
@@ -50,7 +53,7 @@ import type {
 /**
  * Emitted when a Verification Request is approved.
  *
- * The aggregate identity is stored in DomainEvent.metadata.aggregateId.
+ * The aggregate identity is stored in DomainEvent.metadata.
  *
  * The verification request public identity is included in the payload because
  * it is the externally meaningful identity of the approved request.
@@ -73,15 +76,17 @@ export class VerificationRequestApprovedEvent extends IdentityDomainEvent {
     causationId?: string,
     eventVersion = 1,
     eventSchemaVersion = '1.0.0',
+    restoredMetadata?: EventMetadata,
   ) {
     super(
       aggregateId,
-      'VerificationRequest',
+      'Verification',
       'VerificationRequestApproved',
       correlationId,
       causationId,
       eventVersion,
       eventSchemaVersion,
+      restoredMetadata,
     );
 
     this.publicId = publicId;
@@ -90,50 +95,182 @@ export class VerificationRequestApprovedEvent extends IdentityDomainEvent {
     this.type = type;
     this.status = status;
     this.reviewedById = reviewedById;
-    this.reviewedAt = reviewedAt;
+    this.reviewedAt = new Date(reviewedAt);
+
+    Object.freeze(this);
   }
 
   // ---------------------------------------------------------------------------
   // Properties
   // ---------------------------------------------------------------------------
 
-  /**
-   * Public identity of the Verification Request.
-   */
   public readonly publicId: PublicEntityId;
 
-  /**
-   * Public identity of the Verification aggregate associated with the request.
-   */
   public readonly verificationId: PublicEntityId;
 
-  /**
-   * Public identity of the Identity being verified.
-   */
   public readonly identityId: PublicEntityId;
 
-  /**
-   * Type of verification that was approved.
-   */
   public readonly type: VerificationRequestType;
 
-  /**
-   * Resulting status of the Verification Request.
-   */
   public readonly status: VerificationRequestStatus;
 
-  /**
-   * Public identity of the identity that approved the request.
-   *
-   * Undefined when the approval was performed by a system process rather than
-   * another Identity.
-   */
   public readonly reviewedById: PublicEntityId | undefined;
 
-  /**
-   * Timestamp at which the Verification Request was approved.
-   */
   public readonly reviewedAt: Date;
+
+  // ---------------------------------------------------------------------------
+  // Rehydration
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Reconstructs a VerificationRequestApprovedEvent from persisted
+   * metadata and payload.
+   *
+   * The original metadata is restored to preserve the event identity.
+   */
+  public static rehydrate(
+    metadata: EventMetadata,
+    payload: Record<string, unknown>,
+  ): VerificationRequestApprovedEvent {
+    // -------------------------------------------------------------------------
+    // Metadata validation
+    // -------------------------------------------------------------------------
+
+    if (
+      metadata === null ||
+      typeof metadata !== 'object' ||
+      Array.isArray(metadata)
+    ) {
+      throw new Error(
+        'VerificationRequestApprovedEvent rehydration requires valid metadata',
+      );
+    }
+
+    if (metadata.eventName !== 'VerificationRequestApproved') {
+      throw new Error(
+        'Invalid event name for VerificationRequestApprovedEvent rehydration',
+      );
+    }
+
+    if (metadata.aggregateType !== 'Verification') {
+      throw new Error(
+        'Invalid aggregate type for VerificationRequestApprovedEvent rehydration',
+      );
+    }
+
+    if (
+      typeof metadata.aggregateId !== 'string' ||
+      metadata.aggregateId.trim().length === 0
+    ) {
+      throw new Error(
+        'VerificationRequestApprovedEvent metadata requires a valid aggregate ID',
+      );
+    }
+
+    if (!Number.isInteger(metadata.eventVersion) || metadata.eventVersion < 1) {
+      throw new Error(
+        'VerificationRequestApprovedEvent metadata requires a valid event version',
+      );
+    }
+
+    if (
+      !(metadata.eventTimestamp instanceof Date) ||
+      Number.isNaN(metadata.eventTimestamp.getTime())
+    ) {
+      throw new Error(
+        'VerificationRequestApprovedEvent metadata requires a valid event timestamp',
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Payload validation
+    // -------------------------------------------------------------------------
+
+    if (
+      payload === null ||
+      typeof payload !== 'object' ||
+      Array.isArray(payload)
+    ) {
+      throw new Error(
+        'VerificationRequestApprovedEvent rehydration requires a valid payload',
+      );
+    }
+
+    const requiredString = (field: string, value: unknown): string => {
+      if (typeof value !== 'string' || value.trim().length === 0) {
+        throw new Error(
+          `VerificationRequestApprovedEvent payload requires a valid ${field}`,
+        );
+      }
+
+      return value;
+    };
+
+    const requiredDate = (field: string, value: unknown): Date => {
+      const date =
+        value instanceof Date
+          ? new Date(value)
+          : typeof value === 'string'
+            ? new Date(value)
+            : undefined;
+
+      if (date === undefined || Number.isNaN(date.getTime())) {
+        throw new Error(
+          `VerificationRequestApprovedEvent payload requires a valid ${field}`,
+        );
+      }
+
+      return date;
+    };
+
+    // -------------------------------------------------------------------------
+    // Optional reviewer identity
+    // -------------------------------------------------------------------------
+
+    let reviewedById: PublicEntityId | undefined;
+
+    if (payload.reviewedById !== undefined) {
+      reviewedById = new PublicEntityId(
+        requiredString('reviewedById', payload.reviewedById),
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Reconstruct event
+    // -------------------------------------------------------------------------
+
+    return new VerificationRequestApprovedEvent(
+      metadata.aggregateId,
+
+      new PublicEntityId(requiredString('publicId', payload.publicId)),
+
+      new PublicEntityId(
+        requiredString('verificationId', payload.verificationId),
+      ),
+
+      new PublicEntityId(requiredString('identityId', payload.identityId)),
+
+      VerificationRequestType.create(requiredString('type', payload.type)),
+
+      VerificationRequestStatus.create(
+        requiredString('status', payload.status),
+      ),
+
+      reviewedById,
+
+      requiredDate('reviewedAt', payload.reviewedAt),
+
+      metadata.correlationId ?? metadata.aggregateId,
+
+      metadata.causationId,
+
+      metadata.eventVersion,
+
+      metadata.eventSchemaVersion,
+
+      metadata,
+    );
+  }
 
   // ---------------------------------------------------------------------------
   // Payload

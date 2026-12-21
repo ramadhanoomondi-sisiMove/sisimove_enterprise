@@ -1,34 +1,38 @@
+import type { EventMetadata } from '../../../../foundation/kernel/domain/domain-event';
+
 // -----------------------------------------------------------------------------
-// Identity Role Revoked Domain Event
+// Identity
 // -----------------------------------------------------------------------------
 
 import { IdentityDomainEvent } from './identity-domain.event';
 
-import type {
+// -----------------------------------------------------------------------------
+// Value Objects
+// -----------------------------------------------------------------------------
+
+import {
   IdentityPublicId,
   IdentityRolePublicId,
   RolePublicId,
 } from '../value-objects';
 
+// -----------------------------------------------------------------------------
+// Event
+// -----------------------------------------------------------------------------
+
 /**
  * Emitted when a Role assignment is revoked from an Identity.
  *
- * Aggregate:
- * - IdentityRole
+ * The IdentityRole aggregate identity is stored in DomainEvent.metadata.
  *
- * Aggregate identity:
- * - DomainEvent.metadata.aggregateId
- *
- * This event records the revocation of an authorization relationship.
- *
- * It does not:
- *
- * - delete the Identity;
- * - delete the Role;
- * - modify Role permissions;
- * - authenticate or de-authenticate the Identity.
+ * The public identities of the Identity, Role, and IdentityRole relationship
+ * are included in the payload for downstream consumers.
  */
 export class IdentityRoleRevokedEvent extends IdentityDomainEvent {
+  // ---------------------------------------------------------------------------
+  // Constructor
+  // ---------------------------------------------------------------------------
+
   public constructor(
     aggregateId: string,
     publicId: IdentityRolePublicId,
@@ -41,6 +45,7 @@ export class IdentityRoleRevokedEvent extends IdentityDomainEvent {
     causationId?: string,
     eventVersion = 1,
     eventSchemaVersion = '1.0.0',
+    restoredMetadata?: EventMetadata,
   ) {
     super(
       aggregateId,
@@ -50,15 +55,22 @@ export class IdentityRoleRevokedEvent extends IdentityDomainEvent {
       causationId,
       eventVersion,
       eventSchemaVersion,
+      restoredMetadata,
     );
 
     this.publicId = publicId;
     this.identityPublicId = identityPublicId;
     this.rolePublicId = rolePublicId;
     this.revokedByPublicId = revokedByPublicId;
-    this.revokedAt = revokedAt;
+    this.revokedAt = new Date(revokedAt);
     this.reason = reason;
+
+    Object.freeze(this);
   }
+
+  // ---------------------------------------------------------------------------
+  // Properties
+  // ---------------------------------------------------------------------------
 
   public readonly publicId: IdentityRolePublicId;
 
@@ -71,6 +83,166 @@ export class IdentityRoleRevokedEvent extends IdentityDomainEvent {
   public readonly revokedAt: Date;
 
   public readonly reason: string | undefined;
+
+  // ---------------------------------------------------------------------------
+  // Rehydrate
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Reconstructs a persisted IdentityRoleRevokedEvent.
+   *
+   * Validates the persisted payload and restores the original event metadata.
+   */
+  public static rehydrate(
+    metadata: EventMetadata,
+    payload: Record<string, unknown>,
+  ): IdentityRoleRevokedEvent {
+    // -------------------------------------------------------------------------
+    // Metadata Validation
+    // -------------------------------------------------------------------------
+
+    if (!metadata || typeof metadata !== 'object') {
+      throw new Error(
+        'IdentityRoleRevokedEvent rehydration requires metadata.',
+      );
+    }
+
+    if (
+      metadata.eventName !== 'IdentityRoleRevoked' ||
+      metadata.aggregateType !== 'IdentityRole'
+    ) {
+      throw new Error(
+        'Invalid metadata for IdentityRoleRevokedEvent rehydration.',
+      );
+    }
+
+    if (!Number.isInteger(metadata.eventVersion) || metadata.eventVersion < 1) {
+      throw new Error(
+        'IdentityRoleRevokedEvent requires a valid event version.',
+      );
+    }
+
+    if (
+      typeof metadata.aggregateId !== 'string' ||
+      metadata.aggregateId.trim().length === 0
+    ) {
+      throw new Error(
+        'IdentityRoleRevokedEvent requires a valid aggregate ID.',
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Payload Validation
+    // -------------------------------------------------------------------------
+
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new Error(
+        'IdentityRoleRevokedEvent requires a valid object payload.',
+      );
+    }
+
+    if (
+      typeof payload.publicId !== 'string' ||
+      payload.publicId.trim().length === 0
+    ) {
+      throw new Error(
+        'IdentityRoleRevokedEvent requires a valid IdentityRole public ID.',
+      );
+    }
+
+    if (
+      typeof payload.identityPublicId !== 'string' ||
+      payload.identityPublicId.trim().length === 0
+    ) {
+      throw new Error(
+        'IdentityRoleRevokedEvent requires a valid Identity public ID.',
+      );
+    }
+
+    if (
+      typeof payload.rolePublicId !== 'string' ||
+      payload.rolePublicId.trim().length === 0
+    ) {
+      throw new Error(
+        'IdentityRoleRevokedEvent requires a valid Role public ID.',
+      );
+    }
+
+    if (
+      typeof payload.revokedAt !== 'string' ||
+      payload.revokedAt.trim().length === 0
+    ) {
+      throw new Error(
+        'IdentityRoleRevokedEvent requires a valid revocation timestamp.',
+      );
+    }
+
+    if (
+      payload.revokedByPublicId !== undefined &&
+      (typeof payload.revokedByPublicId !== 'string' ||
+        payload.revokedByPublicId.trim().length === 0)
+    ) {
+      throw new Error(
+        'IdentityRoleRevokedEvent contains an invalid revoking Identity public ID.',
+      );
+    }
+
+    if (payload.reason !== undefined && typeof payload.reason !== 'string') {
+      throw new Error(
+        'IdentityRoleRevokedEvent contains an invalid revocation reason.',
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Public Identity Reconstruction
+    // -------------------------------------------------------------------------
+
+    const publicId = new IdentityRolePublicId(payload.publicId);
+
+    const identityPublicId = new IdentityPublicId(payload.identityPublicId);
+
+    const rolePublicId = new RolePublicId(payload.rolePublicId);
+
+    const revokedByPublicId =
+      payload.revokedByPublicId !== undefined
+        ? new IdentityPublicId(payload.revokedByPublicId)
+        : undefined;
+
+    // -------------------------------------------------------------------------
+    // Timestamp Reconstruction
+    // -------------------------------------------------------------------------
+
+    const revokedAt = new Date(payload.revokedAt);
+
+    if (Number.isNaN(revokedAt.getTime())) {
+      throw new Error(
+        'IdentityRoleRevokedEvent contains an invalid revocation timestamp.',
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Event Reconstruction
+    // -------------------------------------------------------------------------
+
+    return new IdentityRoleRevokedEvent(
+      metadata.aggregateId,
+      publicId,
+      identityPublicId,
+      rolePublicId,
+      revokedAt,
+      revokedByPublicId,
+      payload.reason,
+      metadata.correlationId ?? metadata.aggregateId,
+      metadata.causationId,
+      metadata.eventVersion,
+      metadata.eventSchemaVersion,
+      metadata,
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Payload
+  // ---------------------------------------------------------------------------
 
   protected override getPayload(): Record<string, unknown> {
     return {

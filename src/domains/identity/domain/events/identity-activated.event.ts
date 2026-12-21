@@ -1,43 +1,10 @@
-// -----------------------------------------------------------------------------
-// Identity Activated Domain Event
-// -----------------------------------------------------------------------------
-//
-// Emitted when an Identity is activated.
-//
-// Aggregate:
-// - IdentityAggregate
-//
-// Aggregate Root:
-// - IdentityEntity
-//
-// The aggregate identity is stored in:
-// - DomainEvent.metadata.aggregateId
-//
-// The externally meaningful Identity public identity is included in the event
-// payload.
-//
-// Activation requires only the Identity public identity.
-// Correlation and causation metadata are not part of the activation business
-// operation.
-//
-// This event does NOT:
-//
-// - Authenticate the Identity.
-// - Create a Session.
-// - Assign roles.
-// - Create or approve a Verification.
-// - Send notifications.
-// - Perform external side effects.
-//
-// Those responsibilities belong to their respective aggregates, application
-// handlers, domain event consumers, or integration boundaries.
-// -----------------------------------------------------------------------------
+import type { EventMetadata } from '../../../../foundation/kernel/domain/domain-event';
 
 // -----------------------------------------------------------------------------
 // Foundation
 // -----------------------------------------------------------------------------
 
-import type { PublicEntityId } from '../../../../foundation/kernel/domain/public-entity-id';
+import { PublicEntityId } from '../../../../foundation/kernel/domain/public-entity-id';
 
 // -----------------------------------------------------------------------------
 // Identity
@@ -71,6 +38,7 @@ export class IdentityActivatedEvent extends IdentityDomainEvent {
     activatedAt: Date,
     eventVersion = 1,
     eventSchemaVersion = '1.0.0',
+    restoredMetadata?: EventMetadata,
   ) {
     super(
       aggregateId,
@@ -80,10 +48,13 @@ export class IdentityActivatedEvent extends IdentityDomainEvent {
       undefined,
       eventVersion,
       eventSchemaVersion,
+      restoredMetadata,
     );
 
     this.publicId = publicId;
-    this.activatedAt = activatedAt;
+    this.activatedAt = new Date(activatedAt);
+
+    Object.freeze(this);
   }
 
   // ---------------------------------------------------------------------------
@@ -102,6 +73,97 @@ export class IdentityActivatedEvent extends IdentityDomainEvent {
    * Timestamp at which the Identity entered the ACTIVE lifecycle state.
    */
   public readonly activatedAt: Date;
+
+  // ---------------------------------------------------------------------------
+  // Rehydrate
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Reconstructs a persisted IdentityActivatedEvent.
+   *
+   * Validates the event payload and restores the original event metadata.
+   */
+  public static rehydrate(
+    metadata: EventMetadata,
+    payload: Record<string, unknown>,
+  ): IdentityActivatedEvent {
+    // -------------------------------------------------------------------------
+    // Metadata validation
+    // -------------------------------------------------------------------------
+
+    if (!metadata || typeof metadata !== 'object') {
+      throw new Error('IdentityActivatedEvent rehydration requires metadata.');
+    }
+
+    if (
+      metadata.eventName !== 'IdentityActivated' ||
+      metadata.aggregateType !== 'Identity'
+    ) {
+      throw new Error(
+        'Invalid metadata for IdentityActivatedEvent rehydration.',
+      );
+    }
+
+    if (!Number.isInteger(metadata.eventVersion) || metadata.eventVersion < 1) {
+      throw new Error('IdentityActivatedEvent requires a valid event version.');
+    }
+
+    if (
+      typeof metadata.aggregateId !== 'string' ||
+      metadata.aggregateId.trim().length === 0
+    ) {
+      throw new Error('IdentityActivatedEvent requires a valid aggregate ID.');
+    }
+
+    // -------------------------------------------------------------------------
+    // Payload validation
+    // -------------------------------------------------------------------------
+
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new Error(
+        'IdentityActivatedEvent requires a valid object payload.',
+      );
+    }
+
+    if (
+      typeof payload.publicId !== 'string' ||
+      payload.publicId.trim().length === 0
+    ) {
+      throw new Error(
+        'IdentityActivatedEvent requires a valid public identity.',
+      );
+    }
+
+    if (
+      typeof payload.activatedAt !== 'string' ||
+      payload.activatedAt.trim().length === 0
+    ) {
+      throw new Error(
+        'IdentityActivatedEvent requires a valid activation timestamp.',
+      );
+    }
+
+    const activatedAt = new Date(payload.activatedAt);
+
+    if (Number.isNaN(activatedAt.getTime())) {
+      throw new Error(
+        'IdentityActivatedEvent contains an invalid activation timestamp.',
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Event reconstruction
+    // -------------------------------------------------------------------------
+
+    return new IdentityActivatedEvent(
+      metadata.aggregateId,
+      new PublicEntityId(payload.publicId),
+      activatedAt,
+      metadata.eventVersion,
+      metadata.eventSchemaVersion,
+      metadata,
+    );
+  }
 
   // ---------------------------------------------------------------------------
   // Payload

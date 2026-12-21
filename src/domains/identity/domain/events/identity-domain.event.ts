@@ -28,7 +28,10 @@
 // Foundation
 // -----------------------------------------------------------------------------
 
-import { DomainEvent } from '../../../../foundation/kernel/domain/domain-event';
+import {
+  DomainEvent,
+  type EventMetadata,
+} from '../../../../foundation/kernel/domain/domain-event';
 
 // -----------------------------------------------------------------------------
 // Identity Domain Event
@@ -37,22 +40,11 @@ import { DomainEvent } from '../../../../foundation/kernel/domain/domain-event';
 /**
  * Base domain event for the Identity bounded context.
  *
- * Identity contains multiple independent aggregate roots and domain entities.
- * Every concrete event must therefore explicitly identify the aggregate that
- * emitted the event through the inherited DomainEvent metadata.
+ * Every concrete event must explicitly identify the aggregate that emitted
+ * the event through the inherited DomainEvent metadata.
  *
- * Aggregate identity is stored in:
- *
- * - metadata.aggregateId;
- * - metadata.aggregateType.
- *
- * Correlation and causation identifiers are optional event metadata. They are
- * infrastructure/application concerns and are not required to be part of
- * every domain operation.
- *
- * The externally meaningful public identity of the affected domain object may
- * additionally be included in the concrete event payload when required by
- * event consumers.
+ * Restored metadata is supplied when reconstructing an existing event from
+ * persisted event data. It preserves the original event identity and metadata.
  */
 export abstract class IdentityDomainEvent extends DomainEvent {
   // ---------------------------------------------------------------------------
@@ -67,6 +59,7 @@ export abstract class IdentityDomainEvent extends DomainEvent {
     causationId?: string,
     eventVersion = 1,
     eventSchemaVersion = '1.0.0',
+    restoredMetadata?: EventMetadata,
   ) {
     super(
       aggregateId,
@@ -76,6 +69,8 @@ export abstract class IdentityDomainEvent extends DomainEvent {
       causationId,
       eventVersion,
       eventSchemaVersion,
+      'SisiMove Enterprise',
+      restoredMetadata,
     );
   }
 
@@ -88,9 +83,6 @@ export abstract class IdentityDomainEvent extends DomainEvent {
    *
    * Aggregate identity intentionally remains in DomainEvent.metadata and is
    * therefore not duplicated in every concrete event payload.
-   *
-   * Concrete Identity domain events may extend this payload with the public
-   * identifiers and domain state required by downstream consumers.
    */
   protected getBasePayload(): Record<string, unknown> {
     return {};

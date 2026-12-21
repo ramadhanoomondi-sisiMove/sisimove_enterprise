@@ -1,34 +1,4 @@
-// -----------------------------------------------------------------------------
-// Verification Created Domain Event
-// -----------------------------------------------------------------------------
-//
-// Emitted when a Verification aggregate is created for an Identity.
-//
-// Aggregate:
-// - VerificationAggregate
-//
-// Aggregate Root:
-// - VerificationEntity
-//
-// Aggregate identity:
-// - DomainEvent.metadata.aggregateId
-//
-// The externally meaningful Verification and Identity public identities are
-// included in the event payload.
-//
-// This event does NOT:
-//
-// - Verify the Identity.
-// - Create a VerificationRequest.
-// - Approve or reject verification evidence.
-// - Modify Identity status.
-// - Verify documents or assets.
-// - Perform external side effects.
-//
-// Those responsibilities belong to the Verification aggregate lifecycle,
-// application handlers, verification workflows, or integration boundaries.
-//
-// -----------------------------------------------------------------------------
+import type { EventMetadata } from '../../../../foundation/kernel/domain/domain-event';
 
 // -----------------------------------------------------------------------------
 // Identity
@@ -40,7 +10,7 @@ import { IdentityDomainEvent } from './identity-domain.event';
 // Value Objects
 // -----------------------------------------------------------------------------
 
-import type {
+import {
   IdentityPublicId,
   VerificationLevel,
   VerificationPublicId,
@@ -54,9 +24,7 @@ import type {
 /**
  * Emitted when a Verification aggregate is created for an Identity.
  *
- * The Verification aggregate identity is stored in:
- *
- * - DomainEvent.metadata.aggregateId
+ * The Verification aggregate identity is stored in DomainEvent.metadata.
  *
  * The Verification public identity and owning Identity public identity are
  * included in the event payload because they are the externally meaningful
@@ -80,6 +48,7 @@ export class VerificationCreatedEvent extends IdentityDomainEvent {
     causationId?: string,
     eventVersion = 1,
     eventSchemaVersion = '1.0.0',
+    restoredMetadata?: EventMetadata,
   ) {
     super(
       aggregateId,
@@ -89,12 +58,15 @@ export class VerificationCreatedEvent extends IdentityDomainEvent {
       causationId,
       eventVersion,
       eventSchemaVersion,
+      restoredMetadata,
     );
 
     this.publicId = publicId;
     this.identityPublicId = identityPublicId;
     this.status = status;
     this.level = level;
+
+    Object.freeze(this);
   }
 
   // ---------------------------------------------------------------------------
@@ -120,6 +92,133 @@ export class VerificationCreatedEvent extends IdentityDomainEvent {
    * Initial verification level of the Verification.
    */
   public readonly level: VerificationLevel;
+
+  // ---------------------------------------------------------------------------
+  // Rehydrate
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Reconstructs a persisted VerificationCreatedEvent.
+   *
+   * Validates the persisted payload and restores the original event metadata.
+   */
+  public static rehydrate(
+    metadata: EventMetadata,
+    payload: Record<string, unknown>,
+  ): VerificationCreatedEvent {
+    // -------------------------------------------------------------------------
+    // Metadata Validation
+    // -------------------------------------------------------------------------
+
+    if (!metadata || typeof metadata !== 'object') {
+      throw new Error(
+        'VerificationCreatedEvent rehydration requires metadata.',
+      );
+    }
+
+    if (
+      metadata.eventName !== 'VerificationCreated' ||
+      metadata.aggregateType !== 'Verification'
+    ) {
+      throw new Error(
+        'Invalid metadata for VerificationCreatedEvent rehydration.',
+      );
+    }
+
+    if (!Number.isInteger(metadata.eventVersion) || metadata.eventVersion < 1) {
+      throw new Error(
+        'VerificationCreatedEvent requires a valid event version.',
+      );
+    }
+
+    if (
+      typeof metadata.aggregateId !== 'string' ||
+      metadata.aggregateId.trim().length === 0
+    ) {
+      throw new Error(
+        'VerificationCreatedEvent requires a valid aggregate ID.',
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Payload Validation
+    // -------------------------------------------------------------------------
+
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new Error(
+        'VerificationCreatedEvent requires a valid object payload.',
+      );
+    }
+
+    if (
+      typeof payload.publicId !== 'string' ||
+      payload.publicId.trim().length === 0
+    ) {
+      throw new Error(
+        'VerificationCreatedEvent requires a valid Verification public ID.',
+      );
+    }
+
+    if (
+      typeof payload.identityPublicId !== 'string' ||
+      payload.identityPublicId.trim().length === 0
+    ) {
+      throw new Error(
+        'VerificationCreatedEvent requires a valid Identity public ID.',
+      );
+    }
+
+    if (
+      typeof payload.status !== 'string' ||
+      payload.status.trim().length === 0
+    ) {
+      throw new Error(
+        'VerificationCreatedEvent requires a valid verification status.',
+      );
+    }
+
+    if (
+      typeof payload.level !== 'string' ||
+      payload.level.trim().length === 0
+    ) {
+      throw new Error(
+        'VerificationCreatedEvent requires a valid verification level.',
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Public Identity Reconstruction
+    // -------------------------------------------------------------------------
+
+    const publicId = new VerificationPublicId(payload.publicId);
+
+    const identityPublicId = new IdentityPublicId(payload.identityPublicId);
+
+    // -------------------------------------------------------------------------
+    // Value Object Reconstruction
+    // -------------------------------------------------------------------------
+
+    const status = VerificationStatus.create(payload.status);
+
+    const level = VerificationLevel.create(payload.level);
+
+    // -------------------------------------------------------------------------
+    // Event Reconstruction
+    // -------------------------------------------------------------------------
+
+    return new VerificationCreatedEvent(
+      metadata.aggregateId,
+      publicId,
+      identityPublicId,
+      status,
+      level,
+      metadata.correlationId ?? metadata.aggregateId,
+      metadata.causationId,
+      metadata.eventVersion,
+      metadata.eventSchemaVersion,
+      metadata,
+    );
+  }
 
   // ---------------------------------------------------------------------------
   // Payload

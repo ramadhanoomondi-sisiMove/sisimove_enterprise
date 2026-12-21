@@ -53,7 +53,17 @@ import { AssetsModule } from '../assets/assets.module';
 // -----------------------------------------------------------------------------
 
 import { TravellerProfileApplicationModule } from '../social/traveller-profile-application.module';
+// -----------------------------------------------------------------------------
+// Infrastructure — Events
+// -----------------------------------------------------------------------------
 
+import { EventRehydratorRegistry } from '../../infrastructure/events/event-rehydrator.registry';
+
+// -----------------------------------------------------------------------------
+// Domain — Event Registry
+// -----------------------------------------------------------------------------
+
+import { IdentityEventRegistry } from './domain/events/registry/identity-event.registry';
 // -----------------------------------------------------------------------------
 // Presentation — Controllers
 // -----------------------------------------------------------------------------
@@ -286,6 +296,22 @@ import {
     // =========================================================================
 
     ...IDENTITY_PROVIDERS,
+
+    // =============================================================================
+    // Identity Domain Events — Rehydration Registry
+    // =============================================================================
+
+    {
+      provide: IdentityEventRegistry,
+      useFactory: (registry: EventRehydratorRegistry) => {
+        const identityEventRegistry = new IdentityEventRegistry();
+
+        registry.register(identityEventRegistry);
+
+        return identityEventRegistry;
+      },
+      inject: [EventRehydratorRegistry],
+    },
 
     // =========================================================================
     // Identity — Command Handlers

@@ -1,41 +1,10 @@
-// -----------------------------------------------------------------------------
-// Identity Created Domain Event
-// -----------------------------------------------------------------------------
-//
-// Emitted when an Identity is created.
-//
-// Aggregate:
-// - IdentityAggregate
-//
-// Aggregate Root:
-// - IdentityEntity
-//
-// The aggregate identity is stored in:
-// - DomainEvent.metadata.aggregateId
-//
-// The externally meaningful Identity public identity is included in the event
-// payload.
-//
-// This event does NOT:
-//
-// - Create authentication credentials.
-// - Authenticate the Identity.
-// - Assign roles.
-// - Create a Verification.
-// - Send notifications.
-// - Create assets.
-// - Perform external side effects.
-//
-// Those responsibilities belong to their respective aggregates, application
-// handlers, domain event consumers, or integration boundaries.
-//
-// -----------------------------------------------------------------------------
+import type { EventMetadata } from '../../../../foundation/kernel/domain/domain-event';
 
 // -----------------------------------------------------------------------------
 // Foundation
 // -----------------------------------------------------------------------------
 
-import type { PublicEntityId } from '../../../../foundation/kernel/domain/public-entity-id';
+import { PublicEntityId } from '../../../../foundation/kernel/domain/public-entity-id';
 
 // -----------------------------------------------------------------------------
 // Identity
@@ -47,7 +16,7 @@ import { IdentityDomainEvent } from './identity-domain.event';
 // Value Objects
 // -----------------------------------------------------------------------------
 
-import type { IdentityStatus } from '../value-objects';
+import { IdentityStatus } from '../value-objects';
 
 // -----------------------------------------------------------------------------
 // Event
@@ -75,6 +44,7 @@ export class IdentityCreatedEvent extends IdentityDomainEvent {
     causationId?: string,
     eventVersion = 1,
     eventSchemaVersion = '1.0.0',
+    restoredMetadata?: EventMetadata,
   ) {
     super(
       aggregateId,
@@ -84,10 +54,13 @@ export class IdentityCreatedEvent extends IdentityDomainEvent {
       causationId,
       eventVersion,
       eventSchemaVersion,
+      restoredMetadata,
     );
 
     this.publicId = publicId;
     this.status = status;
+
+    Object.freeze(this);
   }
 
   // ---------------------------------------------------------------------------
@@ -108,6 +81,91 @@ export class IdentityCreatedEvent extends IdentityDomainEvent {
    * A newly created Identity begins in the PENDING state.
    */
   public readonly status: IdentityStatus;
+
+  // ---------------------------------------------------------------------------
+  // Rehydrate
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Reconstructs a persisted IdentityCreatedEvent.
+   *
+   * Validates the persisted payload and restores the original event metadata.
+   */
+  public static rehydrate(
+    metadata: EventMetadata,
+    payload: Record<string, unknown>,
+  ): IdentityCreatedEvent {
+    // -------------------------------------------------------------------------
+    // Metadata Validation
+    // -------------------------------------------------------------------------
+
+    if (!metadata || typeof metadata !== 'object') {
+      throw new Error('IdentityCreatedEvent rehydration requires metadata.');
+    }
+
+    if (
+      metadata.eventName !== 'IdentityCreated' ||
+      metadata.aggregateType !== 'Identity'
+    ) {
+      throw new Error('Invalid metadata for IdentityCreatedEvent rehydration.');
+    }
+
+    if (!Number.isInteger(metadata.eventVersion) || metadata.eventVersion < 1) {
+      throw new Error('IdentityCreatedEvent requires a valid event version.');
+    }
+
+    if (
+      typeof metadata.aggregateId !== 'string' ||
+      metadata.aggregateId.trim().length === 0
+    ) {
+      throw new Error('IdentityCreatedEvent requires a valid aggregate ID.');
+    }
+
+    // -------------------------------------------------------------------------
+    // Payload Validation
+    // -------------------------------------------------------------------------
+
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new Error('IdentityCreatedEvent requires a valid object payload.');
+    }
+
+    if (
+      typeof payload.publicId !== 'string' ||
+      payload.publicId.trim().length === 0
+    ) {
+      throw new Error('IdentityCreatedEvent requires a valid public identity.');
+    }
+
+    if (
+      typeof payload.status !== 'string' ||
+      payload.status.trim().length === 0
+    ) {
+      throw new Error('IdentityCreatedEvent requires a valid Identity status.');
+    }
+
+    // -------------------------------------------------------------------------
+    // Value Object Reconstruction
+    // -------------------------------------------------------------------------
+
+    const publicId = new PublicEntityId(payload.publicId);
+
+    const status = IdentityStatus.create(payload.status);
+
+    // -------------------------------------------------------------------------
+    // Event Reconstruction
+    // -------------------------------------------------------------------------
+
+    return new IdentityCreatedEvent(
+      metadata.aggregateId,
+      publicId,
+      status,
+      metadata.correlationId ?? metadata.aggregateId,
+      metadata.causationId,
+      metadata.eventVersion,
+      metadata.eventSchemaVersion,
+      metadata,
+    );
+  }
 
   // ---------------------------------------------------------------------------
   // Payload

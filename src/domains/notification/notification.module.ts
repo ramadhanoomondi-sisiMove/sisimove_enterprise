@@ -128,7 +128,7 @@ import { Module } from '@nestjs/common';
 // -----------------------------------------------------------------------------
 
 import { PrismaModule } from '../../infrastructure/database/prisma/prisma.module';
-
+import { IdentityModule } from '../identity/identity.module';
 // -----------------------------------------------------------------------------
 // Infrastructure — Events
 // -----------------------------------------------------------------------------
@@ -170,6 +170,7 @@ import { NotificationCreatedSubscriber } from './application/subscribers/notific
 
 import { AuthenticationActivatedSubscriber } from './application/subscribers/authentication-activated.subscriber';
 
+import { NewUserRegisteredAdminSubscriber } from './application/subscribers/new-user-registered-admin.subscriber';
 // -----------------------------------------------------------------------------
 // Application — Services
 // -----------------------------------------------------------------------------
@@ -227,7 +228,7 @@ import {
   // Imports
   // ===========================================================================
 
-  imports: [PrismaModule],
+  imports: [PrismaModule, IdentityModule],
 
   // ===========================================================================
   // Controllers
@@ -252,6 +253,7 @@ import {
 
     NotificationCreatedSubscriber,
     AuthenticationActivatedSubscriber,
+    NewUserRegisteredAdminSubscriber,
 
     // =========================================================================
     // Domain Events — Rehydration Registry
