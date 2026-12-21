@@ -1,91 +1,128 @@
-// -----------------------------------------------------------------------------
-// sisiMove — useNotifications
-// -----------------------------------------------------------------------------
-//
-// React Query boundary for the authenticated user's Notification collection.
-//
-// Responsibilities:
-//
-// - execute the Notification collection query;
-// - map backend responses into frontend Notification models;
-// - provide React Query loading/error/data state;
-// - provide explicit refetch support;
-// - define the Notification collection cache identity.
-//
-// Non-responsibilities:
-//
-// - rendering;
-// - authentication;
-// - authorization;
-// - Notification lifecycle decisions;
-// - unread-state mutation;
-// - navigation;
-// - reference resolution;
-// - notification orchestration.
-//
-// Component ownership:
-//
-// Components that need Notification collection data call this hook directly.
-// Pages do not act as Notification data coordinators.
-//
-// Data flow:
-//
-//     Notification component
-//             │
-//             ▼
-//     useNotifications()
-//             │
-//             ▼
-//     getNotifications()
-//             │
-//             ▼
-//     authenticatedApiClient
-//             │
-//             ▼
-//     SisiMove API
-// -----------------------------------------------------------------------------
 
-import {
-  useQuery,
-} from '@tanstack/react-query';
+ // -----------------------------------------------------------------------------
+ // sisiMove — useNotifications
+ // -----------------------------------------------------------------------------
+ //
+ // React Query boundary for the authenticated user's Notification collection.
+ //
+ // Responsibilities:
+ //
+ // - execute the Notification collection query;
+ // - map backend responses into frontend Notification models;
+ // - provide React Query loading/error/data state;
+ // - provide explicit refetch support;
+ // - periodically refresh the Notification collection;
+ // - define the Notification collection cache identity.
+ //
+ // Non-responsibilities:
+ //
+ // - rendering;
+ // - authentication;
+ // - authorization;
+ // - Notification lifecycle decisions;
+ // - unread-state mutation;
+ // - navigation;
+ // - reference resolution;
+ // - notification orchestration.
+ //
+ // Component ownership:
+ //
+ // Components that need Notification collection data call this hook directly.
+ // Pages do not act as Notification data coordinators.
+ //
+ // Data flow:
+ //
+ //     Notification component
+ //             │
+ //             ▼
+ //     useNotifications()
+ //             │
+ //             ▼
+ //     getNotifications()
+ //             │
+ //             ▼
+ //     authenticatedApiClient
+ //             │
+ //             ▼
+ //     SisiMove API
+ //
+ // Refresh strategy:
+ //
+ // - refresh every 30 seconds while the application is active;
+ // - do not poll while the browser is in the background;
+ // - preserve cached data during background refreshes;
+ // - allow manual and mutation-triggered invalidation.
+ //
+ // -----------------------------------------------------------------------------
 
-import {
-  getNotifications,
-} from '../../api/notifications';
+ import {
+   useQuery,
+ } from '@tanstack/react-query';
 
-import {
-  mapNotifications,
-} from '../../mappers';
+ import {
+   getNotifications,
+ } from '../../api/notifications';
 
-// =============================================================================
-// Query Key
-// =============================================================================
+ import {
+   mapNotifications,
+ } from '../../mappers';
 
-/**
- * Canonical React Query key for the authenticated user's Notifications.
- *
- * The backend derives the recipient from the authenticated session, so the
- * current collection does not require a recipientPublicId in its cache key.
- */
-export const NOTIFICATIONS_QUERY_KEY = [
-  'notifications',
-] as const;
+ // =============================================================================
+ // Query Configuration
+ // =============================================================================
 
-// =============================================================================
-// Hook
-// =============================================================================
+ /**
+  * Notification collection polling interval.
+  *
+  * This allows newly delivered Notifications to appear in the authenticated
+  * notification control without requiring navigation or a manual page refresh.
+  */
+ const NOTIFICATIONS_REFETCH_INTERVAL = 30_000;
 
-/**
- * Loads the authenticated user's Notifications.
- */
-export function useNotifications() {
-  return useQuery({
-    queryKey: NOTIFICATIONS_QUERY_KEY,
+ // =============================================================================
+ // Query Key
+ // =============================================================================
 
-    queryFn: async () => {
-      const response = await getNotifications();
+ /**
+  * Canonical React Query key for the authenticated user's Notifications.
+  *
+  * The backend derives the recipient from the authenticated session, so the
+  * current collection does not require a recipientPublicId in its cache key.
+  */
+ export const NOTIFICATIONS_QUERY_KEY = [
+   'notifications',
+ ] as const;
 
-      return mapNotifications(response);
-    },
-  });
-}
+ // =============================================================================
+ // Hook
+ // =============================================================================
+
+ /**
+  * Loads the authenticated user's Notifications.
+  *
+  * The returned collection is backend-authoritative and is shared through
+  * React Query's cache.
+  *
+  * New Notifications are detected through periodic background refetching.
+  */
+ export function useNotifications() {
+   return useQuery({
+     queryKey: NOTIFICATIONS_QUERY_KEY,
+
+     queryFn: async () => {
+       const response = await getNotifications();
+
+       return mapNotifications(response);
+     },
+
+     /**
+      * Periodically check for newly available Notifications.
+      */
+     refetchInterval: NOTIFICATIONS_REFETCH_INTERVAL,
+
+     /**
+      * Avoid unnecessary polling when the browser is in the background.
+      */
+     refetchIntervalInBackground: false,
+   });
+ }

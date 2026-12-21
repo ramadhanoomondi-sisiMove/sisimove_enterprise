@@ -20,6 +20,15 @@
 // - expose immutable/read-safe domain state;
 // - protect mutable values such as Date and metadata.
 //
+// Replacement policy:
+//
+// - Every replacement submission creates a NEW VerificationRequestEntity.
+// - Previously approved requests remain APPROVED.
+// - Previously rejected requests remain REJECTED.
+// - A replacement request starts as PENDING.
+// - A replacement request is reviewed independently.
+// - Approval of a replacement does not mutate historical requests.
+//
 // This entity does NOT:
 //
 // - approve the overall Verification aggregate;
@@ -35,6 +44,8 @@
 //
 // The Verification aggregate owns the overall verification state.
 // This entity owns only the lifecycle of the individual request.
+//
+// -----------------------------------------------------------------------------
 //
 // Frozen persistence mapping:
 //
@@ -55,11 +66,23 @@
 //
 // -----------------------------------------------------------------------------
 
+// -----------------------------------------------------------------------------
+// Foundation
+// -----------------------------------------------------------------------------
+
 import { Entity } from '../../../../foundation/kernel/domain/entity';
 
 import type { UniqueEntityId } from '../../../../foundation/kernel/domain/unique-entity-id';
 
+// -----------------------------------------------------------------------------
+// Domain Exceptions
+// -----------------------------------------------------------------------------
+
 import { VerificationRequestInvalidStatusException } from '../exceptions/verification-request-invalid-status.exception';
+
+// -----------------------------------------------------------------------------
+// Domain Value Objects
+// -----------------------------------------------------------------------------
 
 import { VerificationRequestPublicId } from '../value-objects/verification-request-public-id.vo';
 
@@ -229,9 +252,9 @@ export class VerificationRequestEntity extends Entity<
   VerificationRequestProps,
   VerificationRequestPublicId
 > {
-  // ---------------------------------------------------------------------------
-  // Constructor
-  // ---------------------------------------------------------------------------
+  // ===========================================================================
+  // CONSTRUCTOR
+  // ===========================================================================
 
   private constructor(
     props: VerificationRequestProps,
@@ -317,11 +340,7 @@ export class VerificationRequestEntity extends Entity<
         status,
         assetPublicId: props.assetPublicId,
         submittedAt,
-        ...(metadata !== undefined
-          ? {
-              metadata,
-            }
-          : {}),
+        ...(metadata !== undefined ? { metadata } : {}),
         createdAt,
         updatedAt,
       },
@@ -427,29 +446,13 @@ export class VerificationRequestEntity extends Entity<
         assetPublicId: props.assetPublicId,
         submittedAt,
 
-        ...(reviewedAt !== undefined
-          ? {
-              reviewedAt,
-            }
-          : {}),
+        ...(reviewedAt !== undefined ? { reviewedAt } : {}),
 
-        ...(reviewedByPublicId !== undefined
-          ? {
-              reviewedByPublicId,
-            }
-          : {}),
+        ...(reviewedByPublicId !== undefined ? { reviewedByPublicId } : {}),
 
-        ...(rejectionReason !== undefined
-          ? {
-              rejectionReason,
-            }
-          : {}),
+        ...(rejectionReason !== undefined ? { rejectionReason } : {}),
 
-        ...(metadata !== undefined
-          ? {
-              metadata,
-            }
-          : {}),
+        ...(metadata !== undefined ? { metadata } : {}),
 
         createdAt,
         updatedAt,
@@ -573,15 +576,13 @@ export class VerificationRequestEntity extends Entity<
       );
     }
 
-    this.ensureValidOperationDate(at);
+    const timestamp = this.resolveOperationTimestamp(at);
 
     if (!this.props.status.canApprove()) {
       throw new VerificationRequestInvalidStatusException(
         `Verification request ${this.publicId.value} cannot be approved from status ${this.props.status.value}.`,
       );
     }
-
-    const timestamp = VerificationRequestEntity.cloneDate(at);
 
     this.props.status = VerificationRequestStatus.create('APPROVED');
 
@@ -609,7 +610,7 @@ export class VerificationRequestEntity extends Entity<
       );
     }
 
-    this.ensureValidOperationDate(at);
+    const timestamp = this.resolveOperationTimestamp(at);
 
     if (!this.props.status.canReject()) {
       throw new VerificationRequestInvalidStatusException(
@@ -624,8 +625,6 @@ export class VerificationRequestEntity extends Entity<
         'A rejected verification request must have a rejection reason.',
       );
     }
-
-    const timestamp = VerificationRequestEntity.cloneDate(at);
 
     this.props.status = VerificationRequestStatus.create('REJECTED');
 
@@ -643,15 +642,13 @@ export class VerificationRequestEntity extends Entity<
   // ===========================================================================
 
   public cancel(at: Date = new Date()): void {
-    this.ensureValidOperationDate(at);
+    const timestamp = this.resolveOperationTimestamp(at);
 
     if (!this.props.status.canCancel()) {
       throw new VerificationRequestInvalidStatusException(
         `Verification request ${this.publicId.value} cannot be cancelled from status ${this.props.status.value}.`,
       );
     }
-
-    const timestamp = VerificationRequestEntity.cloneDate(at);
 
     this.props.status = VerificationRequestStatus.create('CANCELLED');
 
@@ -688,6 +685,12 @@ export class VerificationRequestEntity extends Entity<
       );
     }
 
+    if (updatedAt.getTime() < this.props.updatedAt.getTime()) {
+      throw new VerificationRequestInvalidStatusException(
+        'Verification request updatedAt cannot move backwards.',
+      );
+    }
+
     this.props.updatedAt = VerificationRequestEntity.cloneDate(updatedAt);
   }
 
@@ -704,6 +707,12 @@ export class VerificationRequestEntity extends Entity<
     if (at.getTime() < this.props.createdAt.getTime()) {
       throw new VerificationRequestInvalidStatusException(
         'Verification request audit timestamp cannot occur before createdAt.',
+      );
+    }
+
+    if (at.getTime() < this.props.updatedAt.getTime()) {
+      throw new VerificationRequestInvalidStatusException(
+        'Verification request audit timestamp cannot move backwards.',
       );
     }
 
@@ -806,7 +815,7 @@ export class VerificationRequestEntity extends Entity<
     //
     // because the frozen persistence model does not define such an invariant.
     //
-    // We do enforce lifecycle ordering:
+    // We enforce:
     //
     //     reviewedAt >= submittedAt
     //     updatedAt  >= createdAt
@@ -824,6 +833,15 @@ export class VerificationRequestEntity extends Entity<
     ) {
       throw new VerificationRequestInvalidStatusException(
         'Verification request review cannot occur before submission.',
+      );
+    }
+
+    if (
+      reviewedAt !== undefined &&
+      reviewedAt.getTime() > updatedAt.getTime()
+    ) {
+      throw new VerificationRequestInvalidStatusException(
+        'Verification request update cannot occur before its review.',
       );
     }
 
@@ -950,10 +968,22 @@ export class VerificationRequestEntity extends Entity<
   }
 
   // ===========================================================================
-  // OPERATION DATE
+  // OPERATION TIMESTAMP
   // ===========================================================================
 
-  private ensureValidOperationDate(at: Date): void {
+  /**
+   * Validates an operation timestamp before any state mutation.
+   *
+   * An operation cannot happen:
+   *
+   * - before request submission;
+   * - before request creation;
+   * - before the most recent recorded update.
+   *
+   * Validating before mutation prevents partially changed entity state if
+   * the timestamp is invalid.
+   */
+  private resolveOperationTimestamp(at: Date): Date {
     VerificationRequestEntity.ensureValidDate(
       at,
       'A verification request operation must have a valid timestamp.',
@@ -964,6 +994,20 @@ export class VerificationRequestEntity extends Entity<
         'Verification request operations cannot occur before submission.',
       );
     }
+
+    if (at.getTime() < this.props.createdAt.getTime()) {
+      throw new VerificationRequestInvalidStatusException(
+        'Verification request operations cannot occur before creation.',
+      );
+    }
+
+    if (at.getTime() < this.props.updatedAt.getTime()) {
+      throw new VerificationRequestInvalidStatusException(
+        'Verification request operations cannot move the audit timestamp backwards.',
+      );
+    }
+
+    return VerificationRequestEntity.cloneDate(at);
   }
 
   // ===========================================================================
@@ -1008,6 +1052,62 @@ export class VerificationRequestEntity extends Entity<
         'Verification request metadata must be a JSON object.',
       );
     }
+
+    VerificationRequestEntity.validateJsonValue(metadata);
+  }
+
+  /**
+   * Ensures metadata contains JSON-compatible values only.
+   *
+   * Prisma JSON fields cannot safely represent arbitrary JavaScript values
+   * such as undefined, functions, symbols, BigInt, or non-finite numbers.
+   */
+  private static validateJsonValue(value: unknown): void {
+    if (
+      value === null ||
+      typeof value === 'string' ||
+      typeof value === 'boolean'
+    ) {
+      return;
+    }
+
+    if (typeof value === 'number') {
+      if (!Number.isFinite(value)) {
+        throw new VerificationRequestInvalidStatusException(
+          'Verification request metadata cannot contain non-finite numbers.',
+        );
+      }
+
+      return;
+    }
+
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        VerificationRequestEntity.validateJsonValue(item);
+      }
+
+      return;
+    }
+
+    if (typeof value === 'object') {
+      const prototype = Reflect.getPrototypeOf(value);
+
+      if (prototype !== Object.prototype && prototype !== null) {
+        throw new VerificationRequestInvalidStatusException(
+          'Verification request metadata must contain plain JSON objects.',
+        );
+      }
+
+      for (const item of Object.values(value)) {
+        VerificationRequestEntity.validateJsonValue(item);
+      }
+
+      return;
+    }
+
+    throw new VerificationRequestInvalidStatusException(
+      'Verification request metadata contains a non-JSON-compatible value.',
+    );
   }
 
   // ===========================================================================
@@ -1022,11 +1122,56 @@ export class VerificationRequestEntity extends Entity<
   // METADATA CLONING
   // ===========================================================================
 
+  /**
+   * Deep-clones JSON-compatible metadata.
+   *
+   * This prevents external callers from mutating nested metadata objects
+   * after they have entered the domain entity.
+   */
   private static cloneMetadata(
     metadata: Record<string, unknown>,
   ): Record<string, unknown> {
-    return {
-      ...metadata,
-    };
+    VerificationRequestEntity.validateMetadata(metadata);
+
+    return VerificationRequestEntity.cloneJsonObject(metadata);
+  }
+
+  private static cloneJsonObject(
+    value: Record<string, unknown>,
+  ): Record<string, unknown> {
+    const clone: Record<string, unknown> = {};
+
+    for (const [key, item] of Object.entries(value)) {
+      clone[key] = VerificationRequestEntity.cloneJsonValue(item);
+    }
+
+    return clone;
+  }
+
+  private static cloneJsonValue(value: unknown): unknown {
+    if (
+      value === null ||
+      typeof value === 'string' ||
+      typeof value === 'boolean' ||
+      typeof value === 'number'
+    ) {
+      return value;
+    }
+
+    if (Array.isArray(value)) {
+      return value.map((item) =>
+        VerificationRequestEntity.cloneJsonValue(item),
+      );
+    }
+
+    if (typeof value === 'object') {
+      return VerificationRequestEntity.cloneJsonObject(
+        value as Record<string, unknown>,
+      );
+    }
+
+    throw new VerificationRequestInvalidStatusException(
+      'Verification request metadata contains a non-JSON-compatible value.',
+    );
   }
 }

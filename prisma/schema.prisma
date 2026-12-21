@@ -3846,7 +3846,7 @@ model Notification {
   recipientPublicId String
 
   // ---------------------------------------------------------------------------
-  // Notification
+  // Notification classification
   // ---------------------------------------------------------------------------
 
   type     NotificationType
@@ -3857,18 +3857,48 @@ model Notification {
   body  String
 
   // ---------------------------------------------------------------------------
-  // Cross-domain reference
+  // Structured notification data
   // ---------------------------------------------------------------------------
 
-  /// Generic reference to the domain resource that caused the notification.
+  /// Frontend-consumable structured metadata.
   ///
   /// Examples:
-  /// - Journey
-  /// - JourneyBooking
-  /// - JourneyCompletion
-  /// - JourneyCompletionDispute
-  /// - FinancialPayment
-  /// - SupportCase
+  /// - Navigation actions
+  /// - Related resource references
+  /// - Verification requirements
+  /// - Journey and booking context
+  ///
+  /// Must never contain credentials, sensitive identity documents,
+  /// private asset URLs or confidential authentication information.
+  data Json?
+
+  // ---------------------------------------------------------------------------
+  // Idempotency
+  // ---------------------------------------------------------------------------
+
+  /// Prevents duplicate notification creation.
+  ///
+  /// Examples:
+  /// WELCOME:<Identity.publicId>
+  /// BOOKING_CONFIRMED:<Booking.publicId>
+  /// PAYMENT_FAILED:<Payment.publicId>
+  ///
+  /// Must be deterministic for the business event and recipient.
+  idempotencyKey String? @unique
+
+  // ---------------------------------------------------------------------------
+  // Cross-domain resource reference
+  // ---------------------------------------------------------------------------
+
+  /// References the resource responsible for the notification.
+  ///
+  /// Examples:
+  /// Journey
+  /// JourneyBooking
+  /// JourneyCompletion
+  /// FinancialPayment
+  /// FinancialDisbursement
+  /// SupportCase
   ///
   /// Intentionally NOT a Prisma relation.
   referenceType     String?
@@ -3878,25 +3908,51 @@ model Notification {
   // Source event
   // ---------------------------------------------------------------------------
 
-  /// Event that caused this notification.
+  /// References the event responsible for notification creation.
   ///
-  /// Intentionally stored as scalar metadata rather than a Prisma relation.
+  /// Intentionally NOT a Prisma relation.
   eventType     String?
   eventPublicId String?
+
+  // ---------------------------------------------------------------------------
+  // Acknowledgement
+  // ---------------------------------------------------------------------------
+
+  /// Whether the notification requires explicit acknowledgement.
+  ///
+  /// Particularly important for:
+  /// - Safety incidents
+  /// - Financial failures
+  /// - Security incidents
+  /// - Platform ownership alerts
+  requiresAcknowledgement Boolean @default(false)
+
+  /// Timestamp when the recipient acknowledged the notification.
+  acknowledgedAt DateTime?
+
+  /// Identity.publicId of the acknowledging recipient.
+  acknowledgedByPublicId String?
 
   // ---------------------------------------------------------------------------
   // Delivery lifecycle
   // ---------------------------------------------------------------------------
 
-  sentAt      DateTime?
-  readAt      DateTime?
-  failedAt    DateTime?
+  /// Timestamp when at least one configured delivery was successfully sent.
+  sentAt DateTime?
+
+  /// Timestamp when the recipient read the notification.
+  readAt DateTime?
+
+  /// Timestamp when notification processing reached terminal failure.
+  failedAt DateTime?
+
+  /// Timestamp when the notification was cancelled.
   cancelledAt DateTime?
 
   failureReason String?
 
   // ---------------------------------------------------------------------------
-  // Deliveries
+  // Delivery relationships
   // ---------------------------------------------------------------------------
 
   deliveries NotificationDelivery[]
@@ -3907,6 +3963,7 @@ model Notification {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  version   Int      @default(1)
 
   // ---------------------------------------------------------------------------
   // Indexes
@@ -3915,10 +3972,15 @@ model Notification {
   @@index([recipientPublicId])
   @@index([recipientPublicId, status])
   @@index([recipientPublicId, createdAt])
+  @@index([recipientPublicId, readAt])
+  @@index([recipientPublicId, priority])
+  @@index([recipientPublicId, acknowledgedAt])
   @@index([type])
   @@index([priority])
+  @@index([status, priority])
   @@index([eventType, eventPublicId])
   @@index([referenceType, referencePublicId])
+  @@index([requiresAcknowledgement, acknowledgedAt])
   @@map("notifications")
 }
 
@@ -3940,7 +4002,7 @@ model NotificationPreference {
   memberPublicId String @unique
 
   // ---------------------------------------------------------------------------
-  // Notification preferences
+  // Notification category preferences
   // ---------------------------------------------------------------------------
 
   journeyEnabled      Boolean @default(true)
@@ -3951,6 +4013,8 @@ model NotificationPreference {
   verificationEnabled Boolean @default(true)
   messageEnabled      Boolean @default(true)
   supportEnabled      Boolean @default(true)
+  securityEnabled     Boolean @default(true)
+  operationsEnabled   Boolean @default(true)
   systemEnabled       Boolean @default(true)
 
   // ---------------------------------------------------------------------------
@@ -3959,6 +4023,10 @@ model NotificationPreference {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  // ---------------------------------------------------------------------------
+  // Indexes
+  // ---------------------------------------------------------------------------
 
   @@map("notification_preferences")
 }
@@ -3972,7 +4040,7 @@ model NotificationDelivery {
   publicId String @unique @default(uuid())
 
   // ---------------------------------------------------------------------------
-  // Internal Message-domain relation
+  // Internal Notification aggregate relation
   // ---------------------------------------------------------------------------
 
   notificationId String
@@ -3980,13 +4048,60 @@ model NotificationDelivery {
   notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
 
   // ---------------------------------------------------------------------------
-  // Delivery
+  // Delivery classification
   // ---------------------------------------------------------------------------
 
   channel NotificationChannel
   status  NotificationDeliveryStatus @default(PENDING)
 
+  // ---------------------------------------------------------------------------
+  // Provider information
+  // ---------------------------------------------------------------------------
+
+  /// External provider delivery reference.
+  ///
+  /// Examples:
+  /// - Push provider message ID
+  /// - Email provider message ID
+  /// - SMS provider message ID
   providerReference String?
+
+  /// Provider identifier.
+  ///
+  /// Examples:
+  /// FCM
+  /// APNS
+  /// SMTP
+  /// SENDGRID
+  /// MPESA
+  provider String?
+
+  // ---------------------------------------------------------------------------
+  // Retry management
+  // ---------------------------------------------------------------------------
+
+  /// Number of delivery attempts already performed.
+  attempts Int @default(0)
+
+  /// Maximum permitted delivery attempts.
+  maxAttempts Int @default(5)
+
+  /// Timestamp when another delivery attempt becomes eligible.
+  nextAttemptAt DateTime?
+
+  /// Timestamp of the most recent delivery attempt.
+  lastAttemptAt DateTime?
+
+  // ---------------------------------------------------------------------------
+  // Provider response and failure diagnostics
+  // ---------------------------------------------------------------------------
+
+  /// Provider response metadata.
+  ///
+  /// Must exclude credentials, access tokens and sensitive payloads.
+  providerResponse Json?
+
+  failureCode String?
 
   // ---------------------------------------------------------------------------
   // Delivery lifecycle
@@ -4007,19 +4122,19 @@ model NotificationDelivery {
   updatedAt DateTime @updatedAt
 
   // ---------------------------------------------------------------------------
-  // Constraints / indexes
+  // Constraints and indexes
   // ---------------------------------------------------------------------------
 
   @@unique([notificationId, channel])
   @@index([notificationId])
   @@index([status])
   @@index([channel, status])
+  @@index([status, nextAttemptAt])
+  @@index([status, lastAttemptAt])
+  @@index([provider, providerReference])
+  @@index([deliveredAt])
   @@map("notification_deliveries")
 }
-
-// =============================================================================
-// SUPPORT
-// =============================================================================
 
 // ============================================================
 // SUPPORT CASE
@@ -5619,7 +5734,7 @@ enum SupportCaseCategory {
 }
 
 // ============================================================
-// NOTIFICATION
+// NOTIFICATION ENUMS
 // ============================================================
 
 enum NotificationChannel {
@@ -5646,6 +5761,8 @@ enum NotificationType {
   VERIFICATION
   MESSAGE
   SUPPORT
+  SECURITY
+  OPERATIONS
   SYSTEM
 }
 

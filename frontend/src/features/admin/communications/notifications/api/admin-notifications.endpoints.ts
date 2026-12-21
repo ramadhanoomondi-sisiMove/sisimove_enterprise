@@ -1,30 +1,35 @@
 
 // -----------------------------------------------------------------------------
-// sisiMove — Admin Notifications API Endpoints
+// SisiMove — Admin Notifications API Endpoints
 // -----------------------------------------------------------------------------
 //
 // Centralized endpoint definitions for:
-// - Notifications
+// - Administrative notification management
 // - Notification deliveries
 // - Notification preferences
 //
-// Delivery endpoints are always nested under their parent notification.
+// Important:
+// - GET /notifications is reserved for the authenticated user's inbox.
+// - GET /notifications/all retrieves notifications for administration.
+// - Delivery endpoints are always nested under their parent notification.
 //
-// -------------------------------------------------------------------------- */
+// -----------------------------------------------------------------------------
 
 const NOTIFICATIONS_BASE = '/notifications';
 
 const NOTIFICATION_PREFERENCES_BASE = '/notification-preferences';
 
 // -----------------------------------------------------------------------------
-// Notifications
+// Administrative Notifications
 // -----------------------------------------------------------------------------
 
 export const ADMIN_NOTIFICATION_ENDPOINTS = {
   /**
-   * GET /notifications
+   * GET /notifications/all
+   *
+   * Retrieves all notifications for administrative purposes.
    */
-  list: NOTIFICATIONS_BASE,
+  list: `${NOTIFICATIONS_BASE}/all`,
 
   /**
    * GET /notifications/by-recipient/:recipientPublicId

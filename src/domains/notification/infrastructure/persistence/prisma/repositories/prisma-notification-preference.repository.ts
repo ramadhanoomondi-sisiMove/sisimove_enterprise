@@ -127,7 +127,10 @@ import { Injectable } from '@nestjs/common';
 // Prisma
 // -----------------------------------------------------------------------------
 
-import { PrismaService } from '../../../../../../infrastructure/database/prisma/prisma.service';
+import {
+  PrismaTransactionContext,
+  type PrismaClientLike,
+} from '../../../../../../infrastructure/database/prisma/prisma-transaction.context';
 
 // -----------------------------------------------------------------------------
 // Repository Contract
@@ -182,10 +185,20 @@ export class PrismaNotificationPreferenceRepository implements NotificationPrefe
   // ===========================================================================
 
   /**
-   * Prisma access is provided through the application's NestJS-managed
-   * PrismaService.
+   * Prisma access is resolved from the ambient transaction context.
+   * When called inside a UnitOfWork, all repository operations participate
+   * in that transaction; otherwise the root Prisma client is used.
    */
-  public constructor(private readonly prisma: PrismaService) {}
+  public constructor(
+    private readonly transactionContext: PrismaTransactionContext,
+  ) {}
+
+  /**
+   * Returns the Prisma client currently active in the transaction context.
+   */
+  private get prisma(): PrismaClientLike {
+    return this.transactionContext.getClient();
+  }
 
   // ===========================================================================
   // Persistence

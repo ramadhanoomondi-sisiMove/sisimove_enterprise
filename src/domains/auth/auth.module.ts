@@ -411,6 +411,12 @@ import { Module } from '@nestjs/common';
 import { PrismaModule } from '../../infrastructure/database/prisma/prisma.module';
 
 // -----------------------------------------------------------------------------
+// Infrastructure — Events
+// -----------------------------------------------------------------------------
+
+import { EventRehydratorRegistry } from '../../infrastructure/events/event-rehydrator.registry';
+
+// -----------------------------------------------------------------------------
 // Infrastructure — Security
 // -----------------------------------------------------------------------------
 
@@ -477,6 +483,18 @@ import { AUTH_PROVIDERS } from './infrastructure/dependency-injection/auth.provi
 // -----------------------------------------------------------------------------
 
 import { AUTH_TOKENS } from './application/auth.tokens';
+
+// -----------------------------------------------------------------------------
+// Domain — Event Registry
+// -----------------------------------------------------------------------------
+
+import { AuthEventRegistry } from './domain/events/registry/auth-event.registry';
+
+// -----------------------------------------------------------------------------
+// Cross-Context — Notification
+// -----------------------------------------------------------------------------
+
+import { NotificationModule } from '../notification/notification.module';
 
 // -----------------------------------------------------------------------------
 // Application — Command Handlers
@@ -629,6 +647,7 @@ import {
     SocialModule,
     TrustModule,
     LegalConsentModule,
+    NotificationModule,
   ],
 
   // ===========================================================================
@@ -653,6 +672,22 @@ import {
     // =========================================================================
 
     ...AUTH_PROVIDERS,
+
+    // =========================================================================
+    // Domain Events — Rehydration Registry
+    // =========================================================================
+
+    {
+      provide: AuthEventRegistry,
+      useFactory: (registry: EventRehydratorRegistry) => {
+        const authenticationEventRegistry = new AuthEventRegistry();
+
+        registry.register(authenticationEventRegistry);
+
+        return authenticationEventRegistry;
+      },
+      inject: [EventRehydratorRegistry],
+    },
 
     // =========================================================================
     // Authentication — Command Handlers

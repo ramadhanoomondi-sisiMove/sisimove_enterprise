@@ -227,7 +227,7 @@ CREATE TYPE "NotificationChannel" AS ENUM ('IN_APP', 'PUSH', 'EMAIL', 'SMS');
 CREATE TYPE "NotificationDeliveryStatus" AS ENUM ('PENDING', 'SENT', 'DELIVERED', 'FAILED', 'CANCELLED');
 
 -- CreateEnum
-CREATE TYPE "NotificationType" AS ENUM ('JOURNEY', 'BOOKING', 'PAYMENT', 'WALLET', 'TRUST', 'VERIFICATION', 'MESSAGE', 'SUPPORT', 'SYSTEM');
+CREATE TYPE "NotificationType" AS ENUM ('JOURNEY', 'BOOKING', 'PAYMENT', 'WALLET', 'TRUST', 'VERIFICATION', 'MESSAGE', 'SUPPORT', 'SECURITY', 'OPERATIONS', 'SYSTEM');
 
 -- CreateEnum
 CREATE TYPE "NotificationPriority" AS ENUM ('LOW', 'NORMAL', 'HIGH', 'CRITICAL');
@@ -1772,10 +1772,15 @@ CREATE TABLE "notifications" (
     "status" "NotificationStatus" NOT NULL DEFAULT 'PENDING',
     "title" TEXT NOT NULL,
     "body" TEXT NOT NULL,
+    "data" JSONB,
+    "idempotencyKey" TEXT,
     "referenceType" TEXT,
     "referencePublicId" TEXT,
     "eventType" TEXT,
     "eventPublicId" TEXT,
+    "requiresAcknowledgement" BOOLEAN NOT NULL DEFAULT false,
+    "acknowledgedAt" TIMESTAMP(3),
+    "acknowledgedByPublicId" TEXT,
     "sentAt" TIMESTAMP(3),
     "readAt" TIMESTAMP(3),
     "failedAt" TIMESTAMP(3),
@@ -1783,6 +1788,7 @@ CREATE TABLE "notifications" (
     "failureReason" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
+    "version" INTEGER NOT NULL DEFAULT 1,
 
     CONSTRAINT "notifications_pkey" PRIMARY KEY ("id")
 );
@@ -1800,6 +1806,8 @@ CREATE TABLE "notification_preferences" (
     "verificationEnabled" BOOLEAN NOT NULL DEFAULT true,
     "messageEnabled" BOOLEAN NOT NULL DEFAULT true,
     "supportEnabled" BOOLEAN NOT NULL DEFAULT true,
+    "securityEnabled" BOOLEAN NOT NULL DEFAULT true,
+    "operationsEnabled" BOOLEAN NOT NULL DEFAULT true,
     "systemEnabled" BOOLEAN NOT NULL DEFAULT true,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
@@ -1815,6 +1823,13 @@ CREATE TABLE "notification_deliveries" (
     "channel" "NotificationChannel" NOT NULL,
     "status" "NotificationDeliveryStatus" NOT NULL DEFAULT 'PENDING',
     "providerReference" TEXT,
+    "provider" TEXT,
+    "attempts" INTEGER NOT NULL DEFAULT 0,
+    "maxAttempts" INTEGER NOT NULL DEFAULT 5,
+    "nextAttemptAt" TIMESTAMP(3),
+    "lastAttemptAt" TIMESTAMP(3),
+    "providerResponse" JSONB,
+    "failureCode" TEXT,
     "sentAt" TIMESTAMP(3),
     "deliveredAt" TIMESTAMP(3),
     "failedAt" TIMESTAMP(3),
@@ -2124,6 +2139,21 @@ CREATE TABLE "platform_ownership_audit_events" (
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "platform_ownership_audit_events_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "legal_consent_acceptances" (
+    "id" TEXT NOT NULL,
+    "publicId" TEXT NOT NULL,
+    "identityId" TEXT NOT NULL,
+    "termsVersion" TEXT NOT NULL,
+    "privacyPolicyVersion" TEXT NOT NULL,
+    "acceptedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "ipAddress" TEXT,
+    "userAgent" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "legal_consent_acceptances_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateIndex
@@ -3504,6 +3534,9 @@ CREATE INDEX "messaging_messages_status_idx" ON "messaging_messages"("status");
 CREATE UNIQUE INDEX "notifications_publicId_key" ON "notifications"("publicId");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "notifications_idempotencyKey_key" ON "notifications"("idempotencyKey");
+
+-- CreateIndex
 CREATE INDEX "notifications_recipientPublicId_idx" ON "notifications"("recipientPublicId");
 
 -- CreateIndex
@@ -3513,16 +3546,31 @@ CREATE INDEX "notifications_recipientPublicId_status_idx" ON "notifications"("re
 CREATE INDEX "notifications_recipientPublicId_createdAt_idx" ON "notifications"("recipientPublicId", "createdAt");
 
 -- CreateIndex
+CREATE INDEX "notifications_recipientPublicId_readAt_idx" ON "notifications"("recipientPublicId", "readAt");
+
+-- CreateIndex
+CREATE INDEX "notifications_recipientPublicId_priority_idx" ON "notifications"("recipientPublicId", "priority");
+
+-- CreateIndex
+CREATE INDEX "notifications_recipientPublicId_acknowledgedAt_idx" ON "notifications"("recipientPublicId", "acknowledgedAt");
+
+-- CreateIndex
 CREATE INDEX "notifications_type_idx" ON "notifications"("type");
 
 -- CreateIndex
 CREATE INDEX "notifications_priority_idx" ON "notifications"("priority");
 
 -- CreateIndex
+CREATE INDEX "notifications_status_priority_idx" ON "notifications"("status", "priority");
+
+-- CreateIndex
 CREATE INDEX "notifications_eventType_eventPublicId_idx" ON "notifications"("eventType", "eventPublicId");
 
 -- CreateIndex
 CREATE INDEX "notifications_referenceType_referencePublicId_idx" ON "notifications"("referenceType", "referencePublicId");
+
+-- CreateIndex
+CREATE INDEX "notifications_requiresAcknowledgement_acknowledgedAt_idx" ON "notifications"("requiresAcknowledgement", "acknowledgedAt");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "notification_preferences_publicId_key" ON "notification_preferences"("publicId");
@@ -3541,6 +3589,18 @@ CREATE INDEX "notification_deliveries_status_idx" ON "notification_deliveries"("
 
 -- CreateIndex
 CREATE INDEX "notification_deliveries_channel_status_idx" ON "notification_deliveries"("channel", "status");
+
+-- CreateIndex
+CREATE INDEX "notification_deliveries_status_nextAttemptAt_idx" ON "notification_deliveries"("status", "nextAttemptAt");
+
+-- CreateIndex
+CREATE INDEX "notification_deliveries_status_lastAttemptAt_idx" ON "notification_deliveries"("status", "lastAttemptAt");
+
+-- CreateIndex
+CREATE INDEX "notification_deliveries_provider_providerReference_idx" ON "notification_deliveries"("provider", "providerReference");
+
+-- CreateIndex
+CREATE INDEX "notification_deliveries_deliveredAt_idx" ON "notification_deliveries"("deliveredAt");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "notification_deliveries_notificationId_channel_key" ON "notification_deliveries"("notificationId", "channel");
@@ -3824,6 +3884,15 @@ CREATE INDEX "platform_ownership_audit_events_changeRequestPublicId_idx" ON "pla
 -- CreateIndex
 CREATE INDEX "platform_ownership_audit_events_createdAt_idx" ON "platform_ownership_audit_events"("createdAt");
 
+-- CreateIndex
+CREATE UNIQUE INDEX "legal_consent_acceptances_publicId_key" ON "legal_consent_acceptances"("publicId");
+
+-- CreateIndex
+CREATE INDEX "legal_consent_acceptances_identityId_idx" ON "legal_consent_acceptances"("identityId");
+
+-- CreateIndex
+CREATE INDEX "legal_consent_acceptances_acceptedAt_idx" ON "legal_consent_acceptances"("acceptedAt");
+
 -- AddForeignKey
 ALTER TABLE "verifications" ADD CONSTRAINT "verifications_identityId_fkey" FOREIGN KEY ("identityId") REFERENCES "identities"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
@@ -4078,3 +4147,6 @@ ALTER TABLE "financial_payment_c2b_callbacks" ADD CONSTRAINT "financial_payment_
 
 -- AddForeignKey
 ALTER TABLE "event_processing_claims" ADD CONSTRAINT "event_processing_claims_storedEventId_fkey" FOREIGN KEY ("storedEventId") REFERENCES "stored_events"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "legal_consent_acceptances" ADD CONSTRAINT "legal_consent_acceptances_identityId_fkey" FOREIGN KEY ("identityId") REFERENCES "identities"("id") ON DELETE RESTRICT ON UPDATE CASCADE;

@@ -1,7 +1,7 @@
 'use client';
 
 // -----------------------------------------------------------------------------
-// sisiMove — Notification Detail Page
+// SisiMove — Notification Detail Page
 // -----------------------------------------------------------------------------
 //
 // Authenticated route/container for a single notification.
@@ -9,6 +9,7 @@
 // Responsibilities:
 // - receive the notification public ID from the route;
 // - load the notification through the feature query hook;
+// - automatically mark SENT notifications as read when opened;
 // - own the mark-as-read mutation;
 // - pass notification state and mutation state to NotificationDetail.
 //
@@ -19,7 +20,40 @@
 // - resolving notification reference destinations.
 //
 // NotificationDetail remains a presentation component.
+//
+// Read behaviour:
+//
+//     Notification opened
+//           │
+//           ▼
+//     Notification loaded
+//           │
+//           ▼
+//     Is status SENT?
+//           │
+//           ├── No  → No mutation
+//           │
+//           └── Yes → Mark as read
+//                        │
+//                        ▼
+//                  Backend SENT → READ
+//                        │
+//                        ▼
+//                  Update detail cache
+//                        │
+//                        ▼
+//                  Invalidate collection cache
+//                        │
+//                        ▼
+//                  Header unread count refreshes
+//
 // -----------------------------------------------------------------------------
+
+import {
+  use,
+  useEffect,
+  useRef,
+} from 'react';
 
 import {
   NotificationDetail,
@@ -35,9 +69,9 @@ import {
 // -----------------------------------------------------------------------------
 
 interface NotificationDetailPageProps {
-  params: {
+  params: Promise<{
     publicId: string;
-  };
+  }>;
 }
 
 // -----------------------------------------------------------------------------
@@ -47,24 +81,75 @@ interface NotificationDetailPageProps {
 export default function NotificationDetailPage({
   params,
 }: NotificationDetailPageProps) {
+  const { publicId } = use(params);
+
+  // ---------------------------------------------------------------------------
+  // Notification Query
+  // ---------------------------------------------------------------------------
+
   const {
     data: notification,
     isLoading,
     isError,
-  } = useNotification(params.publicId);
+  } = useNotification(publicId);
 
-  const markNotificationRead =
-    useMarkNotificationRead();
+  // ---------------------------------------------------------------------------
+  // Mark Notification Read Mutation
+  // ---------------------------------------------------------------------------
 
-  const handleMarkAsRead = () => {
+  const markNotificationRead = useMarkNotificationRead();
+
+  // ---------------------------------------------------------------------------
+  // Duplicate Request Protection
+  // ---------------------------------------------------------------------------
+  //
+  // Prevents the same notification from triggering multiple read commands
+  // during the lifetime of this page instance.
+  //
+  // The public ID is tracked so navigation between different notification
+  // detail routes remains supported.
+  //
+  // ---------------------------------------------------------------------------
+
+  const readRequestRef = useRef<string | null>(null);
+
+  // ---------------------------------------------------------------------------
+  // Automatically Mark Opened Notification as Read
+  // ---------------------------------------------------------------------------
+  //
+  // A notification is considered opened once its detail has successfully
+  // loaded.
+  //
+  // Only SENT notifications are submitted to the read command.
+  //
+  // The backend owns the SENT → READ transition.
+  //
+  // ---------------------------------------------------------------------------
+
+  useEffect(() => {
     if (!notification) {
       return;
     }
 
-    markNotificationRead.mutate(
-      notification.publicId,
-    );
-  };
+    if (notification.status !== 'SENT') {
+      return;
+    }
+
+    if (markNotificationRead.isPending) {
+      return;
+    }
+
+    if (readRequestRef.current === notification.publicId) {
+      return;
+    }
+
+    readRequestRef.current = notification.publicId;
+
+    markNotificationRead.mutate(notification.publicId);
+  }, [
+    notification,
+    markNotificationRead,
+  ]);
 
   // ---------------------------------------------------------------------------
   // Loading
@@ -160,21 +245,13 @@ export default function NotificationDetailPage({
   // Detail
   // ---------------------------------------------------------------------------
 
-  const isUnread = notification.status === 'SENT';
-
   return (
     <main className="page-container py-6 sm:py-8">
       <div className="mx-auto max-w-3xl">
         <NotificationDetail
           notification={notification}
-          onMarkAsRead={
-            isUnread
-              ? handleMarkAsRead
-              : undefined
-          }
-          markingAsRead={
-            markNotificationRead.isPending
-          }
+          onMarkAsRead={undefined}
+          markingAsRead={markNotificationRead.isPending}
         />
       </div>
     </main>

@@ -1,10 +1,13 @@
-//-----------------------------------------------------------------------------
+// -----------------------------------------------------------------------------
 // Identity — Grant Member Verification Command Handler
 // -----------------------------------------------------------------------------
 
 import { Inject, Injectable } from '@nestjs/common';
 
 import type { CommandHandler } from '../../../../foundation/kernel/application/command-handler';
+
+import type { UnitOfWork } from '../../../../foundation/persistence/unit-of-work.interface';
+import { UNIT_OF_WORK } from '../../../../foundation/persistence/unit-of-work.token';
 
 import { IDENTITY_TOKENS } from '../identity.tokens';
 
@@ -22,8 +25,6 @@ import { IdentityRoleRolePublicId, RoleCode } from '../../domain/value-objects';
 
 import { VerificationInvariantException } from '../../domain/exceptions/verification-invariant.exception';
 
-import { PrismaUnitOfWork } from '../../../../infrastructure/persistence/prisma-unit-of-work';
-
 // =============================================================================
 // Handler
 // =============================================================================
@@ -35,10 +36,14 @@ import { PrismaUnitOfWork } from '../../../../infrastructure/persistence/prisma-
  * Transaction boundary:
  *
  * UnitOfWork
+ * ├── Load Verification aggregate
+ * ├── Load Identity aggregate
+ * ├── Resolve MEMBER role
  * ├── VerificationAggregate.grantMemberVerification()
  * ├── VerificationRepository.save()
  * ├── IdentityAggregate.assignRole() when required
- * └── IdentityRepository.save() when the role was newly assigned
+ * ├── IdentityRepository.save() when required
+ * └── Reload Verification aggregate
  *
  * Both aggregate changes commit together or roll back together.
  *
@@ -60,51 +65,63 @@ export class GrantMemberVerificationHandler implements CommandHandler<
     @Inject(IDENTITY_TOKENS.REPOSITORIES.ROLE)
     private readonly roleRepository: RoleRepository,
 
-    private readonly unitOfWork: PrismaUnitOfWork,
+    @Inject(UNIT_OF_WORK)
+    private readonly unitOfWork: UnitOfWork,
   ) {}
 
-  /**
-   * Executes the GrantMemberVerificationCommand.
-   */
+  // ---------------------------------------------------------------------------
+  // Execute
+  // ---------------------------------------------------------------------------
+
   public async execute(
     command: GrantMemberVerificationCommand,
   ): Promise<VerificationAggregate> {
-    // 1. Validate command.
+    // -------------------------------------------------------------------------
+    // 1. Validate command
+    // -------------------------------------------------------------------------
+
     if (command === undefined || command === null) {
       throw new VerificationInvariantException(
         'Grant member verification command is required.',
       );
     }
 
-    // 2. Validate identity.
-    if (command.identityPublicId === undefined) {
+    if (
+      command.identityPublicId === undefined ||
+      command.identityPublicId === null
+    ) {
       throw new VerificationInvariantException(
         'Verification identity public ID is required.',
       );
     }
 
-    // 3. Validate verification ID.
-    if (command.verificationPublicId === undefined) {
+    if (
+      command.verificationPublicId === undefined ||
+      command.verificationPublicId === null
+    ) {
       throw new VerificationInvariantException(
         'Verification public ID is required.',
       );
     }
 
-    // 4. Validate verification request ID.
-    if (command.verificationRequestPublicId === undefined) {
+    if (
+      command.verificationRequestPublicId === undefined ||
+      command.verificationRequestPublicId === null
+    ) {
       throw new VerificationInvariantException(
         'Verification request public ID is required for MEMBER verification.',
       );
     }
 
-    // 5. Validate reviewer.
-    if (command.reviewedByPublicId === undefined) {
+    if (
+      command.reviewedByPublicId === undefined ||
+      command.reviewedByPublicId === null
+    ) {
       throw new VerificationInvariantException(
         'Verification reviewer public ID is required.',
       );
     }
 
-    // 6. Validate correlation ID.
     if (
       typeof command.correlationId !== 'string' ||
       command.correlationId.trim().length === 0
@@ -114,10 +131,13 @@ export class GrantMemberVerificationHandler implements CommandHandler<
       );
     }
 
-    // 7. Perform all aggregate reads and writes inside one transaction.
+    // -------------------------------------------------------------------------
+    // 2. Execute the cross-aggregate workflow atomically
+    // -------------------------------------------------------------------------
+
     return this.unitOfWork.execute(async () => {
       // -----------------------------------------------------------------------
-      // Load and validate the Verification aggregate.
+      // 2.1 Load and validate Verification aggregate
       // -----------------------------------------------------------------------
 
       const verification =
@@ -138,7 +158,7 @@ export class GrantMemberVerificationHandler implements CommandHandler<
       }
 
       // -----------------------------------------------------------------------
-      // Resolve the existing MEMBER role.
+      // 2.2 Resolve the existing MEMBER role
       // -----------------------------------------------------------------------
 
       const memberRole = await this.roleRepository.findByCode(
@@ -157,14 +177,12 @@ export class GrantMemberVerificationHandler implements CommandHandler<
         );
       }
 
-      // Convert the Role public ID into the Identity domain's typed reference.
-      // PublicEntityId preserves the supplied value; it does not rewrite it.
       const memberRolePublicId = new IdentityRoleRolePublicId(
         memberRole.publicId.value,
       );
 
       // -----------------------------------------------------------------------
-      // Load the Identity aggregate.
+      // 2.3 Load and validate Identity aggregate
       // -----------------------------------------------------------------------
 
       const identity = await this.identityRepository.findByPublicId(
@@ -177,7 +195,6 @@ export class GrantMemberVerificationHandler implements CommandHandler<
         );
       }
 
-      // Defend against inconsistent repository results.
       if (!identity.publicId.equals(command.identityPublicId)) {
         throw new VerificationInvariantException(
           'The loaded Identity does not match the requested identity.',
@@ -185,7 +202,7 @@ export class GrantMemberVerificationHandler implements CommandHandler<
       }
 
       // -----------------------------------------------------------------------
-      // Grant verification through the Verification aggregate.
+      // 2.4 Grant MEMBER verification through its aggregate
       // -----------------------------------------------------------------------
 
       verification.grantMemberVerification(
@@ -199,12 +216,17 @@ export class GrantMemberVerificationHandler implements CommandHandler<
       await this.verificationRepository.save(verification);
 
       // -----------------------------------------------------------------------
-      // Ensure the target Identity has an active MEMBER role.
+      // 2.5 Ensure Identity has an active MEMBER role
       // -----------------------------------------------------------------------
 
       const alreadyHasMemberRole = identity.hasRole(memberRolePublicId);
 
       if (!alreadyHasMemberRole) {
+        // Role assignment remains an Identity aggregate responsibility.
+        //
+        // If a previous assignment was revoked or expired, the aggregate
+        // determines whether a new assignment is valid.
+
         identity.assignRole(
           memberRolePublicId,
           command.correlationId,
@@ -215,7 +237,7 @@ export class GrantMemberVerificationHandler implements CommandHandler<
       }
 
       // -----------------------------------------------------------------------
-      // Reload the persisted Verification for the existing response contract.
+      // 2.6 Reload persisted Verification
       // -----------------------------------------------------------------------
 
       const savedVerification =

@@ -101,7 +101,10 @@ import type {
   Prisma,
 } from '@prisma/client';
 
-import { PrismaService } from '../../../../../../infrastructure/database/prisma/prisma.service';
+import {
+  PrismaTransactionContext,
+  type PrismaClientLike,
+} from '../../../../../../infrastructure/database/prisma/prisma-transaction.context';
 
 // -----------------------------------------------------------------------------
 // Aggregate
@@ -161,8 +164,8 @@ import type { UniqueEntityId } from '../../../../../../foundation/kernel/domain/
  *
  * Identity remains an opaque cross-aggregate reference.
  *
- * Prisma access is provided through the application's NestJS-managed
- * PrismaService.
+ * Prisma access is resolved through PrismaTransactionContext so repository
+ * operations participate in an active PrismaUnitOfWork transaction.
  */
 @Injectable()
 export class PrismaOtpChallengeRepository implements OtpChallengeRepository {
@@ -173,7 +176,19 @@ export class PrismaOtpChallengeRepository implements OtpChallengeRepository {
   /**
    * Creates a Prisma-backed OtpChallenge repository.
    */
-  public constructor(private readonly prisma: PrismaService) {}
+  public constructor(
+    private readonly transactionContext: PrismaTransactionContext,
+  ) {}
+
+  /**
+   * Resolves the active Prisma client.
+   *
+   * When called inside PrismaUnitOfWork.execute(), this is the transaction
+   * client. Otherwise, it is the root Prisma client.
+   */
+  private get prisma(): PrismaClientLike {
+    return this.transactionContext.getClient();
+  }
 
   // ===========================================================================
   // Persistence

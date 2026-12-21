@@ -39,6 +39,8 @@
 // - Message preference;
 // - Support preference;
 // - System preference;
+// - Security preference;
+// - Operations preference;
 // - preference timestamps;
 // - preference-level invariants;
 // - preference state mutation.
@@ -523,6 +525,70 @@ export class NotificationPreferenceAggregate extends AggregateRoot<
   }
 
   // ===========================================================================
+  // Security
+  // ===========================================================================
+
+  /**
+   * Determines whether Security notifications are enabled.
+   */
+  public isSecurityEnabled(): boolean {
+    return this.preference.isSecurityEnabled();
+  }
+
+  /**
+   * Enables Security notifications.
+   */
+  public enableSecurity(): void {
+    this.preference.enableSecurity();
+  }
+
+  /**
+   * Disables Security notifications.
+   */
+  public disableSecurity(): void {
+    this.preference.disableSecurity();
+  }
+
+  /**
+   * Sets the Security notification preference.
+   */
+  public setSecurityEnabled(enabled: boolean): void {
+    this.preference.setSecurityEnabled(enabled);
+  }
+
+  // ===========================================================================
+  // Operations
+  // ===========================================================================
+
+  /**
+   * Determines whether Operations notifications are enabled.
+   */
+  public isOperationsEnabled(): boolean {
+    return this.preference.isOperationsEnabled();
+  }
+
+  /**
+   * Enables Operations notifications.
+   */
+  public enableOperations(): void {
+    this.preference.enableOperations();
+  }
+
+  /**
+   * Disables Operations notifications.
+   */
+  public disableOperations(): void {
+    this.preference.disableOperations();
+  }
+
+  /**
+   * Sets the Operations notification preference.
+   */
+  public setOperationsEnabled(enabled: boolean): void {
+    this.preference.setOperationsEnabled(enabled);
+  }
+
+  // ===========================================================================
   // Bulk Operations
   // ===========================================================================
 
@@ -643,6 +709,8 @@ export class NotificationPreferenceAggregate extends AggregateRoot<
         state.messageEnabled,
         state.supportEnabled,
         state.systemEnabled,
+        state.securityEnabled,
+        state.operationsEnabled,
 
         this.createdAt,
 
@@ -685,6 +753,8 @@ export class NotificationPreferenceAggregate extends AggregateRoot<
         state.messageEnabled,
         state.supportEnabled,
         state.systemEnabled,
+        state.securityEnabled,
+        state.operationsEnabled,
 
         this.updatedAt,
 
@@ -711,6 +781,8 @@ export class NotificationPreferenceAggregate extends AggregateRoot<
     messageEnabled: boolean;
     supportEnabled: boolean;
     systemEnabled: boolean;
+    securityEnabled: boolean;
+    operationsEnabled: boolean;
   }> {
     return Object.freeze({
       journeyEnabled: this.preference.isJourneyEnabled(),
@@ -722,6 +794,8 @@ export class NotificationPreferenceAggregate extends AggregateRoot<
       messageEnabled: this.preference.isMessageEnabled(),
       supportEnabled: this.preference.isSupportEnabled(),
       systemEnabled: this.preference.isSystemEnabled(),
+      securityEnabled: this.preference.isSecurityEnabled(),
+      operationsEnabled: this.preference.isOperationsEnabled(),
     });
   }
 

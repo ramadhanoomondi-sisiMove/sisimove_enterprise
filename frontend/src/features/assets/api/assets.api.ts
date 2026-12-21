@@ -280,3 +280,36 @@ export async function changeAssetVisibility(
     input,
   );
 }
+
+// =============================================================================
+// Get My Asset Content
+// =============================================================================
+
+/**
+ * Retrieve the physical content of an Asset belonging to the currently
+ * authenticated Identity.
+ *
+ * Backend:
+ *
+ *     GET /assets/owner/:assetPublicId/content
+ *
+ * Authentication:
+ *
+ *     Bearer access token
+ *
+ * The backend derives the caller's Identity from the authenticated session
+ * and verifies Asset ownership before returning the content.
+ *
+ * The response is a Blob so it can be displayed as an image or downloaded
+ * by the frontend.
+ */
+export async function getMyAssetContent(
+  assetPublicId: string,
+): Promise<Blob> {
+  return authenticatedApiClient.get<Blob>(
+    `${ASSETS_PATH}/owner/${encodeURIComponent(assetPublicId)}/content`,
+    {
+      responseType: 'blob',
+    },
+  );
+}

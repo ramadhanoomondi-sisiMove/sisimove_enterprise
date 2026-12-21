@@ -99,3 +99,5 @@ export { GetPublicAssetReferenceQuery } from './get-public-asset-reference.query
 export { GetPublicAssetContentQuery } from './get-public-asset-content.query';
 
 export { GetPrivateAssetContentQuery } from './get-private-asset-content.query';
+
+export { GetOwnerAssetContentQuery } from './get-owner-asset-content.query';

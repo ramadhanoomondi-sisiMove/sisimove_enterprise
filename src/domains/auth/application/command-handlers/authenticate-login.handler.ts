@@ -4,6 +4,15 @@
 //
 // Application handler for the complete user login workflow.
 //
+// Transaction policy:
+//
+// - Credential authentication and current Identity lifecycle validation happen
+//   before session establishment.
+// - Device changes, Session creation, and durable event/outbox persistence happen
+//   inside one UnitOfWork.
+// - Domain events are appended to the durable event store through EventPublisher.
+// - Outbox dispatch happens after the transaction commits.
+//
 // Security invariant:
 //
 // An Identity must be ACTIVE before the application creates a Device,
@@ -26,6 +35,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 
 import type { CommandHandler } from '../../../../foundation/kernel/application/command-handler';
+
+import { UNIT_OF_WORK } from '../../../../foundation/persistence/unit-of-work.token';
+import type { UnitOfWork } from '../../../../foundation/persistence/unit-of-work.interface';
+
+import { EVENT_PUBLISHER } from '../../../../foundation/events/event-publisher.token';
+import type { EventPublisher } from '../../../../foundation/events/event-publisher.interface';
 
 import type { JwtTokenService } from '../../../../foundation/security/jwt-token-service.interface';
 
@@ -112,6 +127,12 @@ export class AuthenticateLoginHandler implements CommandHandler<
   AuthenticateLoginResult
 > {
   public constructor(
+    @Inject(UNIT_OF_WORK)
+    private readonly unitOfWork: UnitOfWork,
+
+    @Inject(EVENT_PUBLISHER)
+    private readonly eventPublisher: EventPublisher,
+
     @Inject(AUTH_TOKENS.COMMAND_HANDLERS.AUTHENTICATE)
     private readonly authenticateHandler: AuthenticateHandler,
 
@@ -168,15 +189,7 @@ export class AuthenticateLoginHandler implements CommandHandler<
     const identityPublicId = authentication.identityPublicId;
 
     // -------------------------------------------------------------------------
-    // 2. Enforce current Identity lifecycle BEFORE creating Device or Session
-    // -------------------------------------------------------------------------
-    //
-    // The snapshot service loads the current Identity state from persistence.
-    // Only ACTIVE identities may proceed.
-    //
-    // Do not rely on roles or permissions being empty: lifecycle status is an
-    // explicit, separate authentication requirement.
-    //
+    // 2. Enforce current Identity lifecycle before session establishment
     // -------------------------------------------------------------------------
 
     const authorization =
@@ -187,7 +200,7 @@ export class AuthenticateLoginHandler implements CommandHandler<
     }
 
     // -------------------------------------------------------------------------
-    // 3. Adapt Identity reference for Device and Session
+    // 3. Adapt Identity references
     // -------------------------------------------------------------------------
 
     const deviceIdentityPublicId = new DeviceIdentityPublicId(
@@ -205,9 +218,7 @@ export class AuthenticateLoginHandler implements CommandHandler<
     const loginAt = new Date();
 
     const authenticatedAt = SessionAuthenticatedAt.create(loginAt);
-
     const lastActivityAt = SessionLastActivityAt.create(loginAt);
-
     const lastSeenAt = DeviceLastSeenAt.create(loginAt);
 
     const expiresAt = SessionExpiresAt.create(
@@ -215,22 +226,7 @@ export class AuthenticateLoginHandler implements CommandHandler<
     );
 
     // -------------------------------------------------------------------------
-    // 5. Resolve or create Device
-    // -------------------------------------------------------------------------
-
-    const device = await this.resolveDevice(
-      command,
-      deviceIdentityPublicId,
-      loginAt,
-      lastSeenAt,
-    );
-
-    if (device === undefined) {
-      return this.invalidCredentials();
-    }
-
-    // -------------------------------------------------------------------------
-    // 6. Generate and hash refresh token
+    // 5. Generate refresh token material
     // -------------------------------------------------------------------------
 
     const refreshToken = this.tokenGenerator.generate();
@@ -241,78 +237,91 @@ export class AuthenticateLoginHandler implements CommandHandler<
 
     const tokenFamilyPublicId = new SessionTokenFamilyPublicId();
 
-    const sessionDevicePublicId = new SessionDevicePublicId(
-      device.publicId.value,
-    );
-
     // -------------------------------------------------------------------------
-    // 7. Create Session entity
+    // 6. Establish Device + Session + durable events atomically
     // -------------------------------------------------------------------------
 
-    const sessionEntity = SessionEntity.create(
-      sessionIdentityPublicId,
-      refreshTokenHash,
-      tokenFamilyPublicId,
-      authenticatedAt,
-      lastActivityAt,
-      expiresAt,
-      {
-        devicePublicId: sessionDevicePublicId,
+    return this.unitOfWork.execute(async () => {
+      const device = await this.resolveDevice(
+        command,
+        deviceIdentityPublicId,
+        loginAt,
+        lastSeenAt,
+      );
 
-        ...(command.ipAddress !== undefined
-          ? { ipAddress: command.ipAddress }
-          : {}),
+      if (device === undefined) {
+        return this.invalidCredentials();
+      }
 
-        ...(command.userAgent !== undefined
-          ? { userAgent: command.userAgent }
-          : {}),
+      const sessionDevicePublicId = new SessionDevicePublicId(
+        device.publicId.value,
+      );
 
-        ...(command.countryCode !== undefined
-          ? { countryCode: command.countryCode }
-          : {}),
+      const sessionEntity = SessionEntity.create(
+        sessionIdentityPublicId,
+        refreshTokenHash,
+        tokenFamilyPublicId,
+        authenticatedAt,
+        lastActivityAt,
+        expiresAt,
+        {
+          devicePublicId: sessionDevicePublicId,
 
-        ...(command.city !== undefined ? { city: command.city } : {}),
+          ...(command.ipAddress !== undefined
+            ? { ipAddress: command.ipAddress }
+            : {}),
 
-        createdAt: loginAt,
-      },
-    );
+          ...(command.userAgent !== undefined
+            ? { userAgent: command.userAgent }
+            : {}),
 
-    const session = SessionAggregate.create(sessionEntity);
+          ...(command.countryCode !== undefined
+            ? { countryCode: command.countryCode }
+            : {}),
 
-    session.recordCreated(command.correlationId, command.causationId);
+          ...(command.city !== undefined ? { city: command.city } : {}),
 
-    // -------------------------------------------------------------------------
-    // 8. Generate access token using the resolved authorization snapshot
-    // -------------------------------------------------------------------------
+          createdAt: loginAt,
+        },
+      );
 
-    const accessToken = this.jwtTokenService.signAccessToken({
-      identityPublicId: identityPublicId.value,
-      sessionPublicId: session.publicId.value,
-      authenticationVersion: authentication.passwordVersion.value,
-      roles: authorization.roles,
-      permissions: authorization.permissions,
+      const session = SessionAggregate.create(sessionEntity);
+
+      session.recordCreated(command.correlationId, command.causationId);
+
+      // Sign using the authorization snapshot already validated above.
+      const accessToken = this.jwtTokenService.signAccessToken({
+        identityPublicId: identityPublicId.value,
+        sessionPublicId: session.publicId.value,
+        authenticationVersion: authentication.passwordVersion.value,
+        roles: authorization.roles,
+        permissions: authorization.permissions,
+      });
+
+      await this.sessionRepository.save(session);
+
+      // Extract events only after their corresponding aggregates have been
+      // successfully persisted. EventPublisher appends them to the event store
+      // and creates outbox records using the same ambient Prisma transaction.
+      const deviceEvents = device.pullDomainEvents();
+      const sessionEvents = session.pullDomainEvents();
+      const domainEvents = [...deviceEvents, ...sessionEvents];
+
+      if (domainEvents.length > 0) {
+        await this.eventPublisher.publishAll(domainEvents);
+      }
+
+      return {
+        success: true,
+        identityPublicId: identityPublicId.value,
+        authenticationPublicId: authentication.publicId.value,
+        devicePublicId: device.publicId.value,
+        sessionPublicId: session.publicId.value,
+        roleCodes: authorization.roleCodes,
+        accessToken,
+        refreshToken,
+      };
     });
-
-    // -------------------------------------------------------------------------
-    // 9. Persist Session only after lifecycle validation
-    // -------------------------------------------------------------------------
-
-    await this.sessionRepository.save(session);
-
-    // -------------------------------------------------------------------------
-    // 10. Return successful login result
-    // -------------------------------------------------------------------------
-
-    return {
-      success: true,
-      identityPublicId: identityPublicId.value,
-      authenticationPublicId: authentication.publicId.value,
-      devicePublicId: device.publicId.value,
-      sessionPublicId: session.publicId.value,
-      roleCodes: authorization.roleCodes,
-      accessToken,
-      refreshToken,
-    };
   }
 
   // ===========================================================================

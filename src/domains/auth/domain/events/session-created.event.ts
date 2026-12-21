@@ -1,43 +1,23 @@
 // -----------------------------------------------------------------------------
-// Session — Created Domain Event
+// Session — Session Created Event
 // -----------------------------------------------------------------------------
 //
-// Raised when a Session aggregate is created.
+// Published when a Session aggregate successfully records session creation.
 //
-// The event records the establishment of a new Session associated with an
-// Identity and, optionally, a Device.
+// Security:
+// - Contains only safe public identifiers and lifecycle information.
+// - Never exposes refresh tokens, token hashes, credentials or other secrets.
 //
-// Security-sensitive session material is intentionally excluded from the
-// event payload.
-//
-// In particular:
-//
-// - refreshTokenHash is never published;
-// - raw refresh tokens are never published;
-// - authentication credentials are never published;
-// - token-family secrets are never published.
-//
+// Rehydration:
+// - Restores persisted events without generating a new event identity.
+// - Preserves the original event metadata.
 // -----------------------------------------------------------------------------
-//
-// Aggregate:
-//
-// SessionAggregate
-// └── SessionEntity
-//
+
 // -----------------------------------------------------------------------------
-//
-// Safe event data:
-//
-// - Session public identity;
-// - Identity public identity;
-// - optional Device public identity;
-// - Session status;
-// - authenticatedAt;
-// - expiresAt.
-//
-// Aggregate internal identity remains in DomainEvent.metadata.
-//
+// Foundation
 // -----------------------------------------------------------------------------
+
+import type { EventMetadata } from '../../../../foundation/kernel/domain/domain-event';
 
 // -----------------------------------------------------------------------------
 // Session
@@ -46,20 +26,61 @@
 import { SessionDomainEvent } from './session-domain.event';
 
 // -----------------------------------------------------------------------------
-// Event
+// Payload Types
 // -----------------------------------------------------------------------------
 
-/**
- * Raised when a Session aggregate is created.
- *
- * The event records the creation of a Session without exposing refresh-token
- * material or other authentication secrets.
- */
-export class SessionCreatedEvent extends SessionDomainEvent {
-  // ===========================================================================
-  // Constructor
-  // ===========================================================================
+type SessionCreatedPayload = Record<string, unknown>;
 
+// -----------------------------------------------------------------------------
+// Helpers
+// -----------------------------------------------------------------------------
+
+function requireString(value: unknown, field: string): string {
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    throw new Error(
+      `Invalid SessionCreatedEvent payload: ${field} must be a non-empty string`,
+    );
+  }
+
+  return value;
+}
+
+function requireDate(value: unknown, field: string): Date {
+  const date =
+    value instanceof Date
+      ? new Date(value.getTime())
+      : typeof value === 'string'
+        ? new Date(value)
+        : null;
+
+  if (date === null || Number.isNaN(date.getTime())) {
+    throw new Error(
+      `Invalid SessionCreatedEvent payload: ${field} must be a valid date`,
+    );
+  }
+
+  return date;
+}
+
+function optionalString(value: unknown, field: string): string | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+
+  if (typeof value !== 'string') {
+    throw new Error(
+      `Invalid SessionCreatedEvent payload: ${field} must be a string or undefined`,
+    );
+  }
+
+  return value;
+}
+
+// -----------------------------------------------------------------------------
+// Session Created Event
+// -----------------------------------------------------------------------------
+
+export class SessionCreatedEvent extends SessionDomainEvent {
   public constructor(
     sessionId: string,
     public readonly publicId: string,
@@ -68,26 +89,97 @@ export class SessionCreatedEvent extends SessionDomainEvent {
     public readonly status: string,
     public readonly authenticatedAt: Date,
     public readonly expiresAt: Date,
-    correlationId: string,
+    correlationId?: string,
     causationId?: string,
+    restoredMetadata?: EventMetadata,
   ) {
-    super(sessionId, 'Session', 'SessionCreated', correlationId, causationId);
+    super(
+      sessionId,
+      'Session',
+      'SessionCreated',
+      correlationId,
+      causationId,
+      1,
+      '1.0.0',
+      restoredMetadata,
+    );
 
     Object.freeze(this);
   }
 
   // ===========================================================================
-  // Payload
+  // Rehydration
   // ===========================================================================
 
   /**
-   * Returns the event-specific payload.
+   * Reconstructs a persisted SessionCreatedEvent.
    *
-   * Session aggregate identity remains in DomainEvent.metadata and is
-   * therefore not duplicated in the event payload.
-   *
-   * Security-sensitive session credentials are intentionally excluded.
+   * The original event metadata is preserved, including:
+   * - eventId
+   * - eventTimestamp
+   * - correlationId
+   * - causationId
+   * - eventVersion
+   * - eventSchemaVersion
+   * - producerPlatform
    */
+  public static rehydrate(
+    metadata: EventMetadata,
+    payload: SessionCreatedPayload,
+  ): SessionCreatedEvent {
+    if (
+      metadata.aggregateType !== 'Session' ||
+      metadata.eventName !== 'SessionCreated'
+    ) {
+      throw new Error(
+        'Cannot rehydrate SessionCreatedEvent: event metadata identity mismatch',
+      );
+    }
+
+    const sessionId = requireString(
+      metadata.aggregateId,
+      'metadata.aggregateId',
+    );
+
+    const publicId = requireString(payload.publicId, 'publicId');
+
+    const identityPublicId = requireString(
+      payload.identityPublicId,
+      'identityPublicId',
+    );
+
+    const status = requireString(payload.status, 'status');
+
+    const devicePublicId = optionalString(
+      payload.devicePublicId,
+      'devicePublicId',
+    );
+
+    const authenticatedAt = requireDate(
+      payload.authenticatedAt,
+      'authenticatedAt',
+    );
+
+    const expiresAt = requireDate(payload.expiresAt, 'expiresAt');
+
+    return new SessionCreatedEvent(
+      sessionId,
+      publicId,
+      identityPublicId,
+      devicePublicId,
+      status,
+      authenticatedAt,
+      expiresAt,
+      metadata.correlationId,
+      metadata.causationId,
+      metadata,
+    );
+  }
+
+  // ===========================================================================
+  // Event Payload
+  // ===========================================================================
+
   protected getPayload(): Record<string, unknown> {
     return {
       ...this.getBasePayload(),

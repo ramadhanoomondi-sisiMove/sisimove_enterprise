@@ -28,6 +28,12 @@
 // -----------------------------------------------------------------------------
 
 // -----------------------------------------------------------------------------
+// Foundation
+// -----------------------------------------------------------------------------
+
+import type { EventMetadata } from '../../../../foundation/kernel/domain/domain-event';
+
+// -----------------------------------------------------------------------------
 // Notification Domain Event
 // -----------------------------------------------------------------------------
 
@@ -39,8 +45,14 @@ import { NotificationDomainEvent } from './notification-domain.event';
 
 /**
  * Raised when a Notification is marked as SENT.
+ *
+ * Original event metadata is preserved during reconstruction.
  */
 export class NotificationSentEvent extends NotificationDomainEvent {
+  // ===========================================================================
+  // Constructor
+  // ===========================================================================
+
   public constructor(
     notificationId: string,
     public readonly publicId: string,
@@ -48,9 +60,12 @@ export class NotificationSentEvent extends NotificationDomainEvent {
     public readonly type: string,
     public readonly priority: string,
     public readonly status: string,
-    public readonly sentAt: Date,
+    sentAt: Date,
     correlationId?: string,
     causationId?: string,
+    eventVersion = 1,
+    eventSchemaVersion = '1.0.0',
+    restoredMetadata?: EventMetadata,
   ) {
     super(
       notificationId,
@@ -58,9 +73,142 @@ export class NotificationSentEvent extends NotificationDomainEvent {
       'NotificationSent',
       correlationId,
       causationId,
+      eventVersion,
+      eventSchemaVersion,
+      restoredMetadata,
     );
 
+    this.sentAt = new Date(sentAt.getTime());
+
     Object.freeze(this);
+  }
+
+  // ===========================================================================
+  // Properties
+  // ===========================================================================
+
+  public readonly sentAt: Date;
+
+  // ===========================================================================
+  // Rehydration
+  // ===========================================================================
+
+  /**
+   * Reconstructs a NotificationSentEvent from persisted event metadata
+   * and payload.
+   *
+   * Original event metadata is preserved during reconstruction.
+   */
+  public static rehydrate(
+    metadata: EventMetadata,
+    payload: Record<string, unknown>,
+  ): NotificationSentEvent {
+    if (!metadata || typeof metadata !== 'object') {
+      throw new Error('NotificationSentEvent rehydration requires metadata.');
+    }
+
+    if (metadata.aggregateType !== 'Notification') {
+      throw new Error(
+        'NotificationSentEvent requires aggregate type Notification.',
+      );
+    }
+
+    if (metadata.eventName !== 'NotificationSent') {
+      throw new Error('NotificationSentEvent received an invalid event name.');
+    }
+
+    if (
+      typeof metadata.aggregateId !== 'string' ||
+      metadata.aggregateId.trim().length === 0
+    ) {
+      throw new Error('NotificationSentEvent requires a valid aggregate ID.');
+    }
+
+    if (
+      typeof metadata.eventVersion !== 'number' ||
+      !Number.isInteger(metadata.eventVersion) ||
+      metadata.eventVersion < 1
+    ) {
+      throw new Error('NotificationSentEvent requires a valid event version.');
+    }
+
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new Error('NotificationSentEvent requires a valid payload.');
+    }
+
+    const publicId = payload.publicId;
+    const recipientPublicId = payload.recipientPublicId;
+    const type = payload.type;
+    const priority = payload.priority;
+    const status = payload.status;
+    const sentAt = payload.sentAt;
+
+    // -------------------------------------------------------------------------
+    // Required string fields
+    // -------------------------------------------------------------------------
+
+    if (typeof publicId !== 'string' || publicId.trim().length === 0) {
+      throw new Error('NotificationSentEvent payload requires publicId.');
+    }
+
+    if (
+      typeof recipientPublicId !== 'string' ||
+      recipientPublicId.trim().length === 0
+    ) {
+      throw new Error(
+        'NotificationSentEvent payload requires recipientPublicId.',
+      );
+    }
+
+    if (typeof type !== 'string' || type.trim().length === 0) {
+      throw new Error('NotificationSentEvent payload requires a valid type.');
+    }
+
+    if (typeof priority !== 'string' || priority.trim().length === 0) {
+      throw new Error(
+        'NotificationSentEvent payload requires a valid priority.',
+      );
+    }
+
+    if (typeof status !== 'string' || status.trim().length === 0) {
+      throw new Error('NotificationSentEvent payload requires a valid status.');
+    }
+
+    // -------------------------------------------------------------------------
+    // Sent date
+    // -------------------------------------------------------------------------
+
+    const restoredSentAt =
+      sentAt instanceof Date
+        ? new Date(sentAt.getTime())
+        : typeof sentAt === 'string' || typeof sentAt === 'number'
+          ? new Date(sentAt)
+          : null;
+
+    if (!restoredSentAt || Number.isNaN(restoredSentAt.getTime())) {
+      throw new Error(
+        'NotificationSentEvent payload requires a valid sentAt date.',
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Restore event
+    // -------------------------------------------------------------------------
+
+    return new NotificationSentEvent(
+      metadata.aggregateId,
+      publicId,
+      recipientPublicId,
+      type,
+      priority,
+      status,
+      restoredSentAt,
+      metadata.correlationId,
+      metadata.causationId,
+      metadata.eventVersion,
+      metadata.eventSchemaVersion,
+      metadata,
+    );
   }
 
   // ===========================================================================
@@ -68,7 +216,9 @@ export class NotificationSentEvent extends NotificationDomainEvent {
   // ===========================================================================
 
   /**
-   * Builds the event payload.
+   * Builds the event-specific payload.
+   *
+   * Notification aggregate identity remains in DomainEvent.metadata.
    */
   protected getPayload(): Record<string, unknown> {
     return {
@@ -84,7 +234,7 @@ export class NotificationSentEvent extends NotificationDomainEvent {
 
       status: this.status,
 
-      sentAt: new Date(this.sentAt.getTime()),
+      sentAt: this.sentAt.toISOString(),
     };
   }
 }

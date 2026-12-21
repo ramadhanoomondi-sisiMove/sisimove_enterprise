@@ -1,54 +1,12 @@
 // -----------------------------------------------------------------------------
 // Recovery — Expired Domain Event
 // -----------------------------------------------------------------------------
-//
-// Raised when a Recovery aggregate expires.
-//
-// The event records the Recovery lifecycle transition to EXPIRED.
-//
-// Security-sensitive recovery material is intentionally excluded from the
-// event payload.
-//
-// In particular:
-//
-// - raw recovery tokens are never published;
-// - recovery-token hashes are never published;
-// - passwords are never published;
-// - password hashes are never published;
-// - access tokens are never published;
-// - refresh tokens are never published;
-// - OTP values are never published;
-// - OTP hashes are never published;
-// - authentication credentials are never published;
-// - cryptographic secrets are never published;
-// - other security-sensitive material is never published.
-//
+
 // -----------------------------------------------------------------------------
-//
-// Aggregate:
-//
-// RecoveryAggregate
-// └── RecoveryEntity
-//
+// Foundation
 // -----------------------------------------------------------------------------
-//
-// Safe event data:
-//
-// - Recovery public identity;
-// - Identity public identity;
-// - Recovery type;
-// - Recovery status;
-// - expiresAt timestamp.
-//
-// Aggregate internal identity remains in DomainEvent.metadata.
-//
-// -----------------------------------------------------------------------------
-//
-// Event name:
-//
-// RecoveryExpired
-//
-// -----------------------------------------------------------------------------
+
+import type { EventMetadata } from '../../../../foundation/kernel/domain/domain-event';
 
 // -----------------------------------------------------------------------------
 // Recovery
@@ -78,9 +36,12 @@ export class RecoveryExpiredEvent extends RecoveryDomainEvent {
     public readonly identityPublicId: string,
     public readonly type: string,
     public readonly status: string,
-    public readonly expiresAt: Date,
-    correlationId: string,
+    expiresAt: Date,
+    correlationId?: string,
     causationId?: string,
+    eventVersion = 1,
+    eventSchemaVersion = '1.0.0',
+    restoredMetadata?: EventMetadata,
   ) {
     super(
       recoveryId,
@@ -88,9 +49,120 @@ export class RecoveryExpiredEvent extends RecoveryDomainEvent {
       'RecoveryExpired',
       correlationId,
       causationId,
+      eventVersion,
+      eventSchemaVersion,
+      restoredMetadata,
     );
 
+    this.expiresAt = new Date(expiresAt.getTime());
+
     Object.freeze(this);
+  }
+
+  // ===========================================================================
+  // Properties
+  // ===========================================================================
+
+  public readonly expiresAt: Date;
+
+  // ===========================================================================
+  // Rehydration
+  // ===========================================================================
+
+  /**
+   * Reconstructs a RecoveryExpiredEvent from persisted event metadata
+   * and payload.
+   *
+   * Original event metadata is preserved during reconstruction.
+   */
+  public static rehydrate(
+    metadata: EventMetadata,
+    payload: Record<string, unknown>,
+  ): RecoveryExpiredEvent {
+    if (!metadata || typeof metadata !== 'object') {
+      throw new Error('RecoveryExpiredEvent rehydration requires metadata.');
+    }
+
+    if (metadata.aggregateType !== 'Recovery') {
+      throw new Error('RecoveryExpiredEvent requires aggregate type Recovery.');
+    }
+
+    if (metadata.eventName !== 'RecoveryExpired') {
+      throw new Error('RecoveryExpiredEvent received an invalid event name.');
+    }
+
+    if (
+      typeof metadata.aggregateId !== 'string' ||
+      metadata.aggregateId.trim().length === 0
+    ) {
+      throw new Error('RecoveryExpiredEvent requires a valid aggregate ID.');
+    }
+
+    if (
+      typeof metadata.eventVersion !== 'number' ||
+      !Number.isInteger(metadata.eventVersion) ||
+      metadata.eventVersion < 1
+    ) {
+      throw new Error('RecoveryExpiredEvent requires a valid event version.');
+    }
+
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new Error('RecoveryExpiredEvent requires a valid payload.');
+    }
+
+    const publicId = payload.publicId;
+    const identityPublicId = payload.identityPublicId;
+    const type = payload.type;
+    const status = payload.status;
+    const expiresAt = payload.expiresAt;
+
+    if (typeof publicId !== 'string' || publicId.trim().length === 0) {
+      throw new Error('RecoveryExpiredEvent payload requires publicId.');
+    }
+
+    if (
+      typeof identityPublicId !== 'string' ||
+      identityPublicId.trim().length === 0
+    ) {
+      throw new Error(
+        'RecoveryExpiredEvent payload requires identityPublicId.',
+      );
+    }
+
+    if (typeof type !== 'string' || type.trim().length === 0) {
+      throw new Error('RecoveryExpiredEvent payload requires a valid type.');
+    }
+
+    if (typeof status !== 'string' || status.trim().length === 0) {
+      throw new Error('RecoveryExpiredEvent payload requires a valid status.');
+    }
+
+    const restoredExpiresAt =
+      expiresAt instanceof Date
+        ? new Date(expiresAt.getTime())
+        : typeof expiresAt === 'string' || typeof expiresAt === 'number'
+          ? new Date(expiresAt)
+          : null;
+
+    if (!restoredExpiresAt || Number.isNaN(restoredExpiresAt.getTime())) {
+      throw new Error(
+        'RecoveryExpiredEvent payload requires a valid expiresAt date.',
+      );
+    }
+
+    return new RecoveryExpiredEvent(
+      metadata.aggregateId,
+      publicId,
+      identityPublicId,
+      type,
+      status,
+      restoredExpiresAt,
+      metadata.correlationId,
+      metadata.causationId,
+      metadata.eventVersion,
+      metadata.eventSchemaVersion,
+      metadata,
+    );
   }
 
   // ===========================================================================
@@ -113,7 +185,7 @@ export class RecoveryExpiredEvent extends RecoveryDomainEvent {
       identityPublicId: this.identityPublicId,
       type: this.type,
       status: this.status,
-      expiresAt: this.expiresAt,
+      expiresAt: this.expiresAt.toISOString(),
     };
   }
 }

@@ -1,4 +1,5 @@
-/* =============================================================================
+
+ /* =============================================================================
    sisiMove — Global Styles. Frozen
    ============================================================================= */
 
@@ -296,6 +297,67 @@ ol {
 }
 
 /* -----------------------------------------------------------------------------
+   SisiMove — Notification Bell Animation
+   -----------------------------------------------------------------------------
+   Applied only when the notification bell has unread notifications.
+
+   Behaviour:
+   - continuous gentle swinging;
+   - subtle red glow;
+   - animation stops when unread notifications reach zero.
+
+   Usage:
+       className="notification-bell-active"
+
+   ----------------------------------------------------------------------------- */
+
+@keyframes sisimove-notification-bell {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+
+  10% {
+    transform: rotate(14deg);
+  }
+
+  20% {
+    transform: rotate(-14deg);
+  }
+
+  30% {
+    transform: rotate(10deg);
+  }
+
+  40% {
+    transform: rotate(-10deg);
+  }
+
+  50% {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes sisimove-notification-glow {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 0 transparent);
+  }
+
+  50% {
+    filter: drop-shadow(0 0 5px var(--danger));
+  }
+}
+
+.notification-bell-active {
+  transform-origin: top center;
+
+  animation:
+    sisimove-notification-bell 1.5s ease-in-out infinite,
+    sisimove-notification-glow 1.5s ease-in-out infinite;
+}
+
+/* -----------------------------------------------------------------------------
    Accessibility
    ----------------------------------------------------------------------------- */
 
@@ -326,6 +388,11 @@ ol {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .notification-bell-active {
+    animation: none !important;
+    filter: none !important;
   }
 }
 
@@ -362,4 +429,3 @@ ol {
    deliberately at the component/design-system level rather than allowing
    browser preferences to partially recolor the product.
    ----------------------------------------------------------------------------- */
-

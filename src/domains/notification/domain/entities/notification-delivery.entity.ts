@@ -2,177 +2,30 @@
 // Notification Delivery — Entity
 // -----------------------------------------------------------------------------
 //
-// Represents a delivery attempt/channel of a Notification within the
-// Notification domain.
+// Child entity owned by NotificationAggregate.
 //
-// Aggregate context:
+// Owns delivery-channel state and retry scheduling metadata. It does not call
+// providers, persist itself, or coordinate delivery workers.
 //
-// NotificationAggregate
-// ├── NotificationEntity
-// └── NotificationDeliveryEntity[]
+// Retry policy/backoff is decided by the application layer. A failed provider
+// attempt leaves the delivery PENDING while another attempt is permitted.
+// FAILED is reserved for exhausted/permanently abandoned delivery.
 //
-// NotificationDeliveryEntity is a CHILD ENTITY.
+// providerResponse is intentionally NOT part of this domain entity. It is
+// provider/infrastructure diagnostic data and should be persisted only after
+// sanitization by the infrastructure adapter.
 //
-// It is NOT an aggregate root.
-//
-// -----------------------------------------------------------------------------
-//
-// The Notification Delivery entity is the authoritative owner of:
-//
-// - Notification Delivery identity;
-// - Notification Delivery public identity;
-// - owning Notification identity;
-// - delivery channel;
-// - delivery status;
-// - optional provider reference;
-// - delivery lifecycle timestamps;
-// - optional failure information;
-// - delivery audit timestamps.
-//
-// -----------------------------------------------------------------------------
-//
-// Responsibilities:
-//
-// - maintain delivery identity;
-// - maintain delivery public identity;
-// - maintain owning Notification identity;
-// - maintain delivery channel;
-// - maintain delivery status;
-// - maintain optional provider reference;
-// - manage delivery lifecycle;
-// - manage provider delivery information;
-// - enforce delivery-level invariants;
-// - provide lifecycle-safe predicates.
-//
-// -----------------------------------------------------------------------------
-//
-// This entity does NOT:
-//
-// - create Notifications;
-// - create other deliveries;
-// - validate Notification recipient identity;
-// - load Notification aggregates;
-// - access Identity aggregates;
-// - communicate with Push providers;
-// - communicate with Email providers;
-// - communicate with SMS providers;
-// - access Prisma;
-// - persist itself;
-// - access repositories;
-// - perform authorization checks.
-//
-// Delivery provider communication belongs to the application/integration
-// infrastructure layer.
-//
-// Notification-level coordination belongs to NotificationAggregate.
-//
-// Persistence belongs to infrastructure.
-//
-// -----------------------------------------------------------------------------
-//
-// Delivery lifecycle:
-//
-// PENDING
-//    ├──> SENT ──> DELIVERED
-//    ├──> FAILED
-//    └──> CANCELLED
-//
-// SENT, DELIVERED, FAILED, and CANCELLED are terminal delivery states.
-//
-// A delivery cannot be sent again after it has been sent, delivered,
-// failed, or cancelled.
-//
-// A delivery cannot be marked DELIVERED unless it has first been SENT.
-//
-// -----------------------------------------------------------------------------
-//
-// Channel:
-//
-// Each Notification may have at most one delivery per channel.
-//
-// Supported channels:
-//
-// - IN_APP
-// - PUSH
-// - EMAIL
-// - SMS
-//
-// The aggregate enforces duplicate-channel protection.
-//
-// Persistence additionally enforces:
-//
-// @@unique([notificationId, channel])
-//
-// -----------------------------------------------------------------------------
-//
-// Provider reference:
-//
-// providerReference is optional while a delivery is PENDING.
-//
-// Once a provider accepts a delivery, the provider reference may be recorded.
-//
-// Notification does not interpret the provider reference.
-//
-// It is opaque provider metadata.
-//
-// -----------------------------------------------------------------------------
-//
-// Failure:
-//
-// FAILED deliveries require a failure reason.
-//
-// Failure reason is stored as plain text because it represents provider or
-// infrastructure failure information rather than a domain-specific concept.
-//
-// -----------------------------------------------------------------------------
-//
-// Persistence mapping:
-//
-// Prisma:
-//
-// NotificationDelivery
-// ├── id
-// ├── publicId
-// ├── notificationId
-// ├── channel
-// ├── status
-// ├── providerReference
-// ├── sentAt
-// ├── deliveredAt
-// ├── failedAt
-// ├── cancelledAt
-// ├── failureReason
-// ├── createdAt
-// └── updatedAt
-//
-// -----------------------------------------------------------------------------
-
-// -----------------------------------------------------------------------------
-// Foundation
 // -----------------------------------------------------------------------------
 
 import { Entity } from '../../../../foundation/kernel/domain/entity';
-
 import { UniqueEntityId } from '../../../../foundation/kernel/domain/unique-entity-id';
 
-// -----------------------------------------------------------------------------
-// Exceptions
-// -----------------------------------------------------------------------------
-
 import { NotificationException } from '../exceptions/notification.exception';
-
 import { NotificationDeliveryInvalidStatusException } from '../exceptions/notification-delivery-invalid-status.exception';
 
-// -----------------------------------------------------------------------------
-// Value Objects
-// -----------------------------------------------------------------------------
-
 import type { NotificationChannel } from '../value-objects/notification-channel.vo';
-
 import { NotificationDeliveryStatus } from '../value-objects/notification-delivery-status.vo';
-
 import { NotificationDeliveryPublicId } from '../value-objects/notification-delivery-public-id.vo';
-
 import type { NotificationProviderReference } from '../value-objects/notification-provider-reference.vo';
 
 // =============================================================================
@@ -180,65 +33,40 @@ import type { NotificationProviderReference } from '../value-objects/notificatio
 // =============================================================================
 
 export interface NotificationDeliveryProps {
-  /**
-   * Internal identity of the Notification aggregate that owns this delivery.
-   *
-   * This corresponds to NotificationDelivery.notificationId in persistence.
-   */
   notificationId: UniqueEntityId;
-
-  /**
-   * Delivery channel.
-   *
-   * A Notification may have at most one delivery for each channel.
-   */
   channel: NotificationChannel;
-
-  /**
-   * Delivery lifecycle status.
-   */
   status: NotificationDeliveryStatus;
 
-  /**
-   * Optional provider-specific delivery reference.
-   *
-   * This is opaque metadata owned by the provider integration.
-   */
+  /** Stable provider identifier, e.g. "fcm", "sendgrid", or "africas_talking". */
+  provider: string | undefined;
+
+  /** Opaque provider reference returned after provider acceptance. */
   providerReference: NotificationProviderReference | undefined;
 
-  /**
-   * Timestamp when the delivery was sent to the provider/channel.
-   */
+  /** Number of provider attempts started for this delivery. */
+  attempts: number;
+
+  /** Maximum permitted provider attempts. */
+  maxAttempts: number;
+
+  /** Earliest time at which another attempt may be started. */
+  nextAttemptAt: Date | undefined;
+
+  /** Time at which the most recent provider attempt started. */
+  lastAttemptAt: Date | undefined;
+
   sentAt: Date | undefined;
-
-  /**
-   * Timestamp when the delivery was confirmed as delivered.
-   */
   deliveredAt: Date | undefined;
-
-  /**
-   * Timestamp when delivery failed.
-   */
   failedAt: Date | undefined;
-
-  /**
-   * Timestamp when delivery was cancelled.
-   */
   cancelledAt: Date | undefined;
 
-  /**
-   * Optional delivery failure reason.
-   */
+  /** Latest human-readable failure detail. */
   failureReason: string | undefined;
 
-  /**
-   * Delivery creation timestamp.
-   */
-  createdAt: Date;
+  /** Stable machine-readable provider/infrastructure failure code. */
+  failureCode: string | undefined;
 
-  /**
-   * Delivery last-update timestamp.
-   */
+  createdAt: Date;
   updatedAt: Date;
 }
 
@@ -250,9 +78,7 @@ export class NotificationDeliveryEntity extends Entity<
   NotificationDeliveryProps,
   NotificationDeliveryPublicId
 > {
-  // ===========================================================================
-  // Constructor
-  // ===========================================================================
+  private static readonly DEFAULT_MAX_ATTEMPTS = 5;
 
   public constructor(
     props: NotificationDeliveryProps,
@@ -260,83 +86,55 @@ export class NotificationDeliveryEntity extends Entity<
     publicId?: NotificationDeliveryPublicId,
   ) {
     super(props, id, publicId);
-
     this.validateInvariants();
   }
 
-  // ===========================================================================
+  // ---------------------------------------------------------------------------
   // Factory
-  // ===========================================================================
+  // ---------------------------------------------------------------------------
 
-  /**
-   * Creates a new Notification Delivery entity.
-   *
-   * Newly created deliveries begin in PENDING state.
-   *
-   * The owning Notification aggregate is responsible for adding the delivery
-   * and enforcing the one-delivery-per-channel invariant.
-   */
   public static create(
     notificationId: UniqueEntityId,
     channel: NotificationChannel,
     createdAt: Date = new Date(),
+    maxAttempts: number = NotificationDeliveryEntity.DEFAULT_MAX_ATTEMPTS,
   ): NotificationDeliveryEntity {
-    NotificationDeliveryEntity.ensureNotificationId(notificationId);
-
-    NotificationDeliveryEntity.ensureChannel(channel);
-
-    NotificationDeliveryEntity.ensureStatus(
-      NotificationDeliveryStatus.pending(),
-    );
-
+    this.ensureNotificationId(notificationId);
+    this.ensureChannel(channel);
+    this.ensurePositiveInteger(maxAttempts, 'maxAttempts');
     NotificationDeliveryEntity.ensureValidDate(createdAt, 'creation date');
 
     const timestamp = NotificationDeliveryEntity.cloneDate(createdAt);
 
-    const entity = new NotificationDeliveryEntity(
+    return new NotificationDeliveryEntity(
       {
         notificationId,
-
         channel,
-
         status: NotificationDeliveryStatus.pending(),
-
+        provider: undefined,
         providerReference: undefined,
-
+        attempts: 0,
+        maxAttempts,
+        nextAttemptAt: undefined,
+        lastAttemptAt: undefined,
         sentAt: undefined,
-
         deliveredAt: undefined,
-
         failedAt: undefined,
-
         cancelledAt: undefined,
-
         failureReason: undefined,
-
+        failureCode: undefined,
         createdAt: NotificationDeliveryEntity.cloneDate(timestamp),
-
         updatedAt: NotificationDeliveryEntity.cloneDate(timestamp),
       },
-
       new UniqueEntityId(),
-
       new NotificationDeliveryPublicId(),
     );
-
-    entity.validateInvariants();
-
-    return entity;
   }
 
-  // ===========================================================================
+  // ---------------------------------------------------------------------------
   // Rehydration
-  // ===========================================================================
+  // ---------------------------------------------------------------------------
 
-  /**
-   * Rehydrates a persisted Notification Delivery entity.
-   *
-   * Rehydration never emits domain events.
-   */
   public static rehydrate(
     props: NotificationDeliveryProps,
     id: UniqueEntityId,
@@ -347,974 +145,814 @@ export class NotificationDeliveryEntity extends Entity<
         'Notification delivery properties are required for rehydration.',
       );
     }
-
-    NotificationDeliveryEntity.ensureInternalId(id);
-
-    if (publicId === undefined) {
+    if (!(id instanceof UniqueEntityId)) {
       throw new NotificationException(
-        'Notification delivery public identity is required for rehydration.',
+        'Notification delivery internal identity must be valid.',
+      );
+    }
+    if (!(publicId instanceof NotificationDeliveryPublicId)) {
+      throw new NotificationException(
+        'Notification delivery public identity must be valid.',
       );
     }
 
-    NotificationDeliveryEntity.ensureNotificationId(props.notificationId);
-
-    NotificationDeliveryEntity.ensureChannel(props.channel);
-
-    NotificationDeliveryEntity.ensureStatus(props.status);
-
-    NotificationDeliveryEntity.ensureOptionalProviderReference(
-      props.providerReference,
-    );
-
-    NotificationDeliveryEntity.ensureOptionalDate(props.sentAt, 'sent date');
-
-    NotificationDeliveryEntity.ensureOptionalDate(
-      props.deliveredAt,
-      'delivered date',
-    );
-
-    NotificationDeliveryEntity.ensureOptionalDate(
-      props.failedAt,
-      'failed date',
-    );
-
-    NotificationDeliveryEntity.ensureOptionalDate(
-      props.cancelledAt,
-      'cancelled date',
-    );
-
-    NotificationDeliveryEntity.ensureOptionalFailureReason(props.failureReason);
-
-    NotificationDeliveryEntity.ensureValidDate(
-      props.createdAt,
-      'creation date',
-    );
-
-    NotificationDeliveryEntity.ensureValidDate(props.updatedAt, 'updated date');
-
-    const entity = new NotificationDeliveryEntity(
+    return new NotificationDeliveryEntity(
       {
-        notificationId: props.notificationId,
-
-        channel: props.channel,
-
-        status: props.status,
-
+        ...props,
+        provider: props.provider,
         providerReference: props.providerReference,
-
+        nextAttemptAt:
+          props.nextAttemptAt === undefined
+            ? undefined
+            : NotificationDeliveryEntity.cloneDate(props.nextAttemptAt),
+        lastAttemptAt:
+          props.lastAttemptAt === undefined
+            ? undefined
+            : NotificationDeliveryEntity.cloneDate(props.lastAttemptAt),
         sentAt:
-          props.sentAt !== undefined
-            ? NotificationDeliveryEntity.cloneDate(props.sentAt)
-            : undefined,
-
+          props.sentAt === undefined
+            ? undefined
+            : NotificationDeliveryEntity.cloneDate(props.sentAt),
         deliveredAt:
-          props.deliveredAt !== undefined
-            ? NotificationDeliveryEntity.cloneDate(props.deliveredAt)
-            : undefined,
-
+          props.deliveredAt === undefined
+            ? undefined
+            : NotificationDeliveryEntity.cloneDate(props.deliveredAt),
         failedAt:
-          props.failedAt !== undefined
-            ? NotificationDeliveryEntity.cloneDate(props.failedAt)
-            : undefined,
-
+          props.failedAt === undefined
+            ? undefined
+            : NotificationDeliveryEntity.cloneDate(props.failedAt),
         cancelledAt:
-          props.cancelledAt !== undefined
-            ? NotificationDeliveryEntity.cloneDate(props.cancelledAt)
-            : undefined,
-
+          props.cancelledAt === undefined
+            ? undefined
+            : NotificationDeliveryEntity.cloneDate(props.cancelledAt),
         failureReason:
-          props.failureReason !== undefined
-            ? NotificationDeliveryEntity.normalizeFailureReason(
+          props.failureReason === undefined
+            ? undefined
+            : NotificationDeliveryEntity.normalizeText(
                 props.failureReason,
-              )
-            : undefined,
-
+                'failure reason',
+              ),
+        failureCode:
+          props.failureCode === undefined
+            ? undefined
+            : NotificationDeliveryEntity.normalizeText(
+                props.failureCode,
+                'failure code',
+              ),
         createdAt: NotificationDeliveryEntity.cloneDate(props.createdAt),
-
         updatedAt: NotificationDeliveryEntity.cloneDate(props.updatedAt),
       },
-
       id,
-
       publicId,
     );
-
-    entity.validateInvariants();
-
-    return entity;
   }
 
-  // ===========================================================================
-  // Identity
-  // ===========================================================================
+  // ---------------------------------------------------------------------------
+  // Identity and ownership
+  // ---------------------------------------------------------------------------
 
-  /**
-   * Public identity of the Notification Delivery.
-   */
-  public override get publicId(): NotificationDeliveryPublicId {
-    return super.publicId;
-  }
-
-  /**
-   * Internal identity of the Notification Delivery.
-   */
   public override get id(): UniqueEntityId {
     return super.id;
   }
 
-  // ===========================================================================
-  // Notification
-  // ===========================================================================
+  public override get publicId(): NotificationDeliveryPublicId {
+    return super.publicId;
+  }
 
-  /**
-   * Internal identity of the owning Notification aggregate.
-   */
   public get notificationId(): UniqueEntityId {
     return this.props.notificationId;
   }
 
-  /**
-   * Determines whether this delivery belongs to the supplied Notification.
-   */
   public belongsToNotification(notificationId: UniqueEntityId): boolean {
-    if (notificationId === undefined) {
-      return false;
-    }
-
-    return this.props.notificationId.equals(notificationId);
+    return (
+      notificationId instanceof UniqueEntityId &&
+      this.props.notificationId.equals(notificationId)
+    );
   }
 
-  // ===========================================================================
+  // ---------------------------------------------------------------------------
   // Channel
-  // ===========================================================================
+  // ---------------------------------------------------------------------------
 
-  /**
-   * Current delivery channel.
-   */
   public get channel(): NotificationChannel {
     return this.props.channel;
   }
 
-  /**
-   * Determines whether this is an in-app delivery.
-   */
   public isInApp(): boolean {
     return this.props.channel.isInApp();
   }
 
-  /**
-   * Determines whether this is a push delivery.
-   */
   public isPush(): boolean {
     return this.props.channel.isPush();
   }
 
-  /**
-   * Determines whether this is an email delivery.
-   */
   public isEmail(): boolean {
     return this.props.channel.isEmail();
   }
 
-  /**
-   * Determines whether this is an SMS delivery.
-   */
   public isSms(): boolean {
     return this.props.channel.isSms();
   }
 
-  // ===========================================================================
+  // ---------------------------------------------------------------------------
   // Status
-  // ===========================================================================
+  // ---------------------------------------------------------------------------
 
-  /**
-   * Current delivery lifecycle status.
-   */
   public get status(): NotificationDeliveryStatus {
     return this.props.status;
   }
 
-  /**
-   * Determines whether the delivery is pending.
-   */
   public isPending(): boolean {
     return this.props.status.isPending();
   }
 
-  /**
-   * Determines whether the delivery has been sent.
-   */
   public isSent(): boolean {
     return this.props.status.isSent();
   }
 
-  /**
-   * Determines whether the delivery has been delivered.
-   */
   public isDelivered(): boolean {
     return this.props.status.isDelivered();
   }
 
-  /**
-   * Determines whether the delivery has failed.
-   */
   public isFailed(): boolean {
     return this.props.status.isFailed();
   }
 
-  /**
-   * Determines whether the delivery has been cancelled.
-   */
   public isCancelled(): boolean {
     return this.props.status.isCancelled();
   }
 
-  /**
-   * Determines whether the delivery is terminal.
-   */
   public isTerminal(): boolean {
     return this.isDelivered() || this.isFailed() || this.isCancelled();
   }
 
-  /**
-   * Determines whether the delivery can be sent.
-   */
-  public canBeSent(): boolean {
-    return this.isPending();
+  public canStartAttempt(at: Date = new Date()): boolean {
+    if (!this.isPending() || this.props.attempts >= this.props.maxAttempts) {
+      return false;
+    }
+    if (this.props.nextAttemptAt === undefined) {
+      return true;
+    }
+    return at.getTime() >= this.props.nextAttemptAt.getTime();
   }
 
-  /**
-   * Determines whether the delivery can be marked as delivered.
-   */
+  public canBeSent(): boolean {
+    return this.isPending() && this.props.attempts < this.props.maxAttempts;
+  }
+
   public canBeDelivered(): boolean {
     return this.isSent();
   }
 
-  /**
-   * Determines whether the delivery can fail.
-   */
   public canBeFailed(): boolean {
     return this.isPending();
   }
 
-  /**
-   * Determines whether the delivery can be cancelled.
-   */
   public canBeCancelled(): boolean {
     return this.isPending();
   }
 
-  // ===========================================================================
-  // Provider Reference
-  // ===========================================================================
+  // ---------------------------------------------------------------------------
+  // Provider
+  // ---------------------------------------------------------------------------
 
-  /**
-   * Optional provider-specific delivery reference.
-   */
+  public get provider(): string | undefined {
+    return this.props.provider;
+  }
+
+  public hasProvider(): boolean {
+    return this.props.provider !== undefined;
+  }
+
+  public assignProvider(provider: string): void {
+    this.ensurePending();
+    const normalized = NotificationDeliveryEntity.normalizeText(
+      provider,
+      'provider',
+    );
+    if (this.props.provider === normalized) return;
+    this.props.provider = normalized;
+    this.touch();
+    this.validateInvariants();
+  }
+
   public get providerReference(): NotificationProviderReference | undefined {
     return this.props.providerReference;
   }
 
-  /**
-   * Determines whether the delivery has a provider reference.
-   */
   public hasProviderReference(): boolean {
     return this.props.providerReference !== undefined;
   }
 
-  /**
-   * Records the provider-specific delivery reference.
-   *
-   * The reference is opaque to the Notification domain.
-   *
-   * It can only be changed while the delivery is PENDING.
-   */
   public assignProviderReference(
     providerReference: NotificationProviderReference,
   ): void {
-    if (!this.isPending()) {
-      throw new NotificationDeliveryInvalidStatusException(
-        'Provider reference can only be assigned to a pending notification delivery.',
+    this.ensurePending();
+    if (providerReference === undefined) {
+      throw new NotificationException(
+        'Notification delivery provider reference is required.',
       );
     }
-
-    NotificationDeliveryEntity.ensureProviderReference(providerReference);
-
-    if (this.props.providerReference?.equals(providerReference) === true) {
+    if (this.props.providerReference?.equals(providerReference) === true)
       return;
-    }
-
     this.props.providerReference = providerReference;
-
     this.touch();
-
     this.validateInvariants();
   }
 
-  // ===========================================================================
-  // Failure Information
-  // ===========================================================================
+  // ---------------------------------------------------------------------------
+  // Retry tracking
+  // ---------------------------------------------------------------------------
+
+  public get attempts(): number {
+    return this.props.attempts;
+  }
+
+  public get maxAttempts(): number {
+    return this.props.maxAttempts;
+  }
+
+  public get remainingAttempts(): number {
+    return Math.max(0, this.props.maxAttempts - this.props.attempts);
+  }
+
+  public hasAttemptsRemaining(): boolean {
+    return this.remainingAttempts > 0;
+  }
+
+  public get nextAttemptAt(): Date | undefined {
+    return NotificationDeliveryEntity.cloneOptionalDate(
+      this.props.nextAttemptAt,
+    );
+  }
+
+  public get lastAttemptAt(): Date | undefined {
+    return NotificationDeliveryEntity.cloneOptionalDate(
+      this.props.lastAttemptAt,
+    );
+  }
 
   /**
-   * Optional delivery failure reason.
+   * Records the start of one provider attempt. Call this before invoking the
+   * provider, within the application workflow's persisted state transition.
    */
+  public recordAttempt(attemptedAt: Date = new Date()): void {
+    this.ensurePending();
+    NotificationDeliveryEntity.ensureValidDate(attemptedAt, 'attempt date');
+
+    if (!this.canStartAttempt(attemptedAt)) {
+      throw new NotificationDeliveryInvalidStatusException(
+        'A notification delivery attempt cannot start before its retry time or after the attempt limit.',
+      );
+    }
+    if (attemptedAt.getTime() < this.props.createdAt.getTime()) {
+      throw new NotificationDeliveryInvalidStatusException(
+        'Notification delivery attempt date cannot be before creation date.',
+      );
+    }
+    if (
+      this.props.lastAttemptAt !== undefined &&
+      attemptedAt.getTime() < this.props.lastAttemptAt.getTime()
+    ) {
+      throw new NotificationDeliveryInvalidStatusException(
+        'Notification delivery attempt date cannot move backwards.',
+      );
+    }
+
+    this.props.attempts += 1;
+    this.props.lastAttemptAt =
+      NotificationDeliveryEntity.cloneDate(attemptedAt);
+    this.props.nextAttemptAt = undefined;
+    this.touch(attemptedAt);
+    this.validateInvariants();
+  }
+
+  /**
+   * Records a retryable provider failure. The delivery remains PENDING.
+   * The application layer chooses the backoff and supplies nextAttemptAt.
+   * Call recordAttempt() once for the attempt before calling this method.
+   */
+  public scheduleRetry(
+    failureReason: string,
+    nextAttemptAt: Date,
+    failureCode?: string,
+    failedAttemptAt: Date = new Date(),
+  ): void {
+    this.ensurePending();
+    this.ensureFailureReason(failureReason);
+    NotificationDeliveryEntity.ensureValidDate(
+      failedAttemptAt,
+      'failed attempt date',
+    );
+    NotificationDeliveryEntity.ensureValidDate(
+      nextAttemptAt,
+      'next attempt date',
+    );
+
+    if (this.props.lastAttemptAt === undefined) {
+      throw new NotificationException(
+        'A retry can only be scheduled after a provider attempt has been recorded.',
+      );
+    }
+    if (failedAttemptAt.getTime() < this.props.lastAttemptAt.getTime()) {
+      throw new NotificationDeliveryInvalidStatusException(
+        'Failure time cannot be before the recorded attempt time.',
+      );
+    }
+    if (nextAttemptAt.getTime() < failedAttemptAt.getTime()) {
+      throw new NotificationDeliveryInvalidStatusException(
+        'Next attempt time cannot be before the failed attempt time.',
+      );
+    }
+    if (!this.hasAttemptsRemaining()) {
+      throw new NotificationDeliveryInvalidStatusException(
+        'No attempts remain; the delivery must be marked permanently failed.',
+      );
+    }
+
+    this.props.failureReason = NotificationDeliveryEntity.normalizeText(
+      failureReason,
+      'failure reason',
+    );
+    this.props.failureCode =
+      failureCode === undefined
+        ? undefined
+        : NotificationDeliveryEntity.normalizeText(failureCode, 'failure code');
+    this.props.nextAttemptAt =
+      NotificationDeliveryEntity.cloneDate(nextAttemptAt);
+    this.touch(failedAttemptAt);
+    this.validateInvariants();
+  }
+
+  public get failureCode(): string | undefined {
+    return this.props.failureCode;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Failure information
+  // ---------------------------------------------------------------------------
+
   public get failureReason(): string | undefined {
     return this.props.failureReason;
   }
 
-  /**
-   * Determines whether the delivery contains a failure reason.
-   */
   public hasFailureReason(): boolean {
     return this.props.failureReason !== undefined;
   }
 
-  // ===========================================================================
-  // Lifecycle — Send
-  // ===========================================================================
+  // ---------------------------------------------------------------------------
+  // Lifecycle — provider accepted
+  // ---------------------------------------------------------------------------
 
   /**
-   * Marks the delivery as SENT.
-   *
-   * Only PENDING deliveries can be sent.
+   * Marks provider acceptance. SENT means accepted by the provider/channel;
+   * it does not mean the recipient has received or read the message.
    */
   public send(sentAt: Date = new Date()): void {
-    if (!this.isPending()) {
-      throw new NotificationDeliveryInvalidStatusException(
-        'Only a pending notification delivery can be sent.',
-      );
-    }
-
+    this.ensurePending();
     NotificationDeliveryEntity.ensureValidDate(sentAt, 'sent date');
 
-    if (sentAt.getTime() < this.props.createdAt.getTime()) {
+    if (this.props.attempts < 1 || this.props.lastAttemptAt === undefined) {
+      throw new NotificationException(
+        'A provider attempt must be recorded before a delivery can be sent.',
+      );
+    }
+    if (sentAt.getTime() < this.props.lastAttemptAt.getTime()) {
       throw new NotificationDeliveryInvalidStatusException(
-        'Notification delivery sent date cannot be before creation date.',
+        'Sent date cannot be before the latest provider attempt.',
       );
     }
 
     this.props.status = NotificationDeliveryStatus.sent();
-
     this.props.sentAt = NotificationDeliveryEntity.cloneDate(sentAt);
-
+    this.props.nextAttemptAt = undefined;
+    this.props.failureReason = undefined;
+    this.props.failureCode = undefined;
     this.touch(sentAt);
-
     this.validateInvariants();
   }
 
-  // ===========================================================================
-  // Lifecycle — Deliver
-  // ===========================================================================
+  // ---------------------------------------------------------------------------
+  // Lifecycle — delivered
+  // ---------------------------------------------------------------------------
 
-  /**
-   * Marks the delivery as DELIVERED.
-   *
-   * A delivery must first be SENT.
-   */
   public deliver(deliveredAt: Date = new Date()): void {
     if (!this.isSent()) {
       throw new NotificationDeliveryInvalidStatusException(
         'Only a sent notification delivery can be marked as delivered.',
       );
     }
-
     NotificationDeliveryEntity.ensureValidDate(deliveredAt, 'delivered date');
-
     if (this.props.sentAt === undefined) {
       throw new NotificationException(
         'A sent notification delivery must have a sent date.',
       );
     }
-
     if (deliveredAt.getTime() < this.props.sentAt.getTime()) {
       throw new NotificationDeliveryInvalidStatusException(
-        'Notification delivery delivered date cannot be before sent date.',
+        'Delivered date cannot be before sent date.',
       );
     }
 
     this.props.status = NotificationDeliveryStatus.delivered();
-
     this.props.deliveredAt = NotificationDeliveryEntity.cloneDate(deliveredAt);
-
     this.touch(deliveredAt);
-
     this.validateInvariants();
   }
 
-  // ===========================================================================
-  // Lifecycle — Fail
-  // ===========================================================================
+  // ---------------------------------------------------------------------------
+  // Lifecycle — permanently failed
+  // ---------------------------------------------------------------------------
 
   /**
-   * Marks the delivery as FAILED.
-   *
-   * Only PENDING deliveries can transition directly to FAILED.
+   * Marks delivery permanently failed, normally after attempts are exhausted
+   * or when the application classifies the error as non-retryable.
    */
-  public fail(failureReason: string, failedAt: Date = new Date()): void {
-    if (!this.isPending()) {
-      throw new NotificationDeliveryInvalidStatusException(
-        'Only a pending notification delivery can fail.',
-      );
-    }
-
-    NotificationDeliveryEntity.ensureFailureReason(failureReason);
-
+  public fail(
+    failureReason: string,
+    failedAt: Date = new Date(),
+    failureCode?: string,
+  ): void {
+    this.ensurePending();
+    this.ensureFailureReason(failureReason);
     NotificationDeliveryEntity.ensureValidDate(failedAt, 'failed date');
 
     if (failedAt.getTime() < this.props.createdAt.getTime()) {
       throw new NotificationDeliveryInvalidStatusException(
-        'Notification delivery failed date cannot be before creation date.',
+        'Failed date cannot be before creation date.',
+      );
+    }
+    if (
+      this.props.lastAttemptAt !== undefined &&
+      failedAt.getTime() < this.props.lastAttemptAt.getTime()
+    ) {
+      throw new NotificationDeliveryInvalidStatusException(
+        'Failed date cannot be before the latest attempt.',
       );
     }
 
     this.props.status = NotificationDeliveryStatus.failed();
-
     this.props.failedAt = NotificationDeliveryEntity.cloneDate(failedAt);
-
-    this.props.failureReason =
-      NotificationDeliveryEntity.normalizeFailureReason(failureReason);
-
+    this.props.failureReason = NotificationDeliveryEntity.normalizeText(
+      failureReason,
+      'failure reason',
+    );
+    this.props.failureCode =
+      failureCode === undefined
+        ? undefined
+        : NotificationDeliveryEntity.normalizeText(failureCode, 'failure code');
+    this.props.nextAttemptAt = undefined;
     this.touch(failedAt);
-
     this.validateInvariants();
   }
 
-  // ===========================================================================
-  // Lifecycle — Cancel
-  // ===========================================================================
+  // ---------------------------------------------------------------------------
+  // Lifecycle — cancelled
+  // ---------------------------------------------------------------------------
 
-  /**
-   * Cancels the delivery.
-   *
-   * Only PENDING deliveries can be cancelled.
-   */
   public cancel(cancelledAt: Date = new Date()): void {
-    if (!this.isPending()) {
-      throw new NotificationDeliveryInvalidStatusException(
-        'Only a pending notification delivery can be cancelled.',
-      );
-    }
-
+    this.ensurePending();
     NotificationDeliveryEntity.ensureValidDate(cancelledAt, 'cancelled date');
 
     if (cancelledAt.getTime() < this.props.createdAt.getTime()) {
       throw new NotificationDeliveryInvalidStatusException(
-        'Notification delivery cancelled date cannot be before creation date.',
+        'Cancelled date cannot be before creation date.',
       );
     }
 
     this.props.status = NotificationDeliveryStatus.cancelled();
-
     this.props.cancelledAt = NotificationDeliveryEntity.cloneDate(cancelledAt);
-
+    this.props.nextAttemptAt = undefined;
     this.touch(cancelledAt);
-
     this.validateInvariants();
   }
 
-  // ===========================================================================
-  // Lifecycle Timestamps
-  // ===========================================================================
+  // ---------------------------------------------------------------------------
+  // Timestamps and audit
+  // ---------------------------------------------------------------------------
 
-  /**
-   * Delivery sent timestamp.
-   */
   public get sentAt(): Date | undefined {
-    return this.props.sentAt !== undefined
-      ? NotificationDeliveryEntity.cloneDate(this.props.sentAt)
-      : undefined;
+    return NotificationDeliveryEntity.cloneOptionalDate(this.props.sentAt);
   }
 
-  /**
-   * Delivery delivered timestamp.
-   */
   public get deliveredAt(): Date | undefined {
-    return this.props.deliveredAt !== undefined
-      ? NotificationDeliveryEntity.cloneDate(this.props.deliveredAt)
-      : undefined;
+    return NotificationDeliveryEntity.cloneOptionalDate(this.props.deliveredAt);
   }
 
-  /**
-   * Delivery failed timestamp.
-   */
   public get failedAt(): Date | undefined {
-    return this.props.failedAt !== undefined
-      ? NotificationDeliveryEntity.cloneDate(this.props.failedAt)
-      : undefined;
+    return NotificationDeliveryEntity.cloneOptionalDate(this.props.failedAt);
   }
 
-  /**
-   * Delivery cancelled timestamp.
-   */
   public get cancelledAt(): Date | undefined {
-    return this.props.cancelledAt !== undefined
-      ? NotificationDeliveryEntity.cloneDate(this.props.cancelledAt)
-      : undefined;
+    return NotificationDeliveryEntity.cloneOptionalDate(this.props.cancelledAt);
   }
 
-  /**
-   * Delivery creation timestamp.
-   */
   public get createdAt(): Date {
     return NotificationDeliveryEntity.cloneDate(this.props.createdAt);
   }
 
-  /**
-   * Delivery last-update timestamp.
-   */
   public get updatedAt(): Date {
     return NotificationDeliveryEntity.cloneDate(this.props.updatedAt);
   }
 
-  // ===========================================================================
-  // Persistence
-  // ===========================================================================
-
-  /**
-   * Updates the persistence timestamp.
-   *
-   * This is not a business lifecycle transition.
-   */
   public setUpdatedAt(updatedAt: Date): void {
     NotificationDeliveryEntity.ensureValidDate(updatedAt, 'updated date');
-
-    const timestamp = NotificationDeliveryEntity.cloneDate(updatedAt);
-
-    if (timestamp.getTime() < this.props.createdAt.getTime()) {
+    if (updatedAt.getTime() < this.props.createdAt.getTime()) {
       throw new NotificationException(
         'Notification delivery updated date cannot be before creation date.',
       );
     }
-
-    if (timestamp.getTime() < this.props.updatedAt.getTime()) {
+    if (updatedAt.getTime() < this.props.updatedAt.getTime()) {
       throw new NotificationException(
         'Notification delivery updated date cannot move backwards.',
       );
     }
-
-    this.props.updatedAt = timestamp;
+    this.props.updatedAt = NotificationDeliveryEntity.cloneDate(updatedAt);
   }
 
-  // ===========================================================================
-  // Invariants
-  // ===========================================================================
+  // ---------------------------------------------------------------------------
+  // Guards and invariants
+  // ---------------------------------------------------------------------------
 
-  /**
-   * Validates all Notification Delivery entity-level invariants.
-   */
+  private ensurePending(): void {
+    if (!this.isPending()) {
+      throw new NotificationDeliveryInvalidStatusException(
+        'Notification delivery must be pending for this operation.',
+      );
+    }
+  }
+
   private validateInvariants(): void {
     NotificationDeliveryEntity.ensureNotificationId(this.props.notificationId);
-
     NotificationDeliveryEntity.ensureChannel(this.props.channel);
+    if (this.props.status === undefined) {
+      throw new NotificationException(
+        'Notification delivery status is required.',
+      );
+    }
 
-    NotificationDeliveryEntity.ensureStatus(this.props.status);
-
-    NotificationDeliveryEntity.ensureOptionalProviderReference(
-      this.props.providerReference,
+    NotificationDeliveryEntity.ensureNonNegativeInteger(
+      this.props.attempts,
+      'attempts',
     );
-
-    NotificationDeliveryEntity.ensureOptionalDate(
-      this.props.sentAt,
-      'sent date',
+    NotificationDeliveryEntity.ensurePositiveInteger(
+      this.props.maxAttempts,
+      'maxAttempts',
     );
+    if (this.props.attempts > this.props.maxAttempts) {
+      throw new NotificationException(
+        'Notification delivery attempts cannot exceed maxAttempts.',
+      );
+    }
 
-    NotificationDeliveryEntity.ensureOptionalDate(
-      this.props.deliveredAt,
-      'delivered date',
-    );
+    if (this.props.provider !== undefined) {
+      NotificationDeliveryEntity.normalizeText(this.props.provider, 'provider');
+    }
+    if (
+      this.props.providerReference !== undefined &&
+      this.props.providerReference === null
+    ) {
+      throw new NotificationException(
+        'Notification delivery provider reference is invalid.',
+      );
+    }
 
-    NotificationDeliveryEntity.ensureOptionalDate(
-      this.props.failedAt,
-      'failed date',
-    );
+    this.ensureOptionalDate(this.props.nextAttemptAt, 'next attempt date');
+    this.ensureOptionalDate(this.props.lastAttemptAt, 'last attempt date');
+    this.ensureOptionalDate(this.props.sentAt, 'sent date');
+    this.ensureOptionalDate(this.props.deliveredAt, 'delivered date');
+    this.ensureOptionalDate(this.props.failedAt, 'failed date');
+    this.ensureOptionalDate(this.props.cancelledAt, 'cancelled date');
 
-    NotificationDeliveryEntity.ensureOptionalDate(
-      this.props.cancelledAt,
-      'cancelled date',
-    );
-
-    NotificationDeliveryEntity.ensureOptionalFailureReason(
-      this.props.failureReason,
-    );
+    if (this.props.failureReason !== undefined) {
+      this.ensureFailureReason(this.props.failureReason);
+    }
+    if (this.props.failureCode !== undefined) {
+      NotificationDeliveryEntity.normalizeText(
+        this.props.failureCode,
+        'failure code',
+      );
+    }
 
     NotificationDeliveryEntity.ensureValidDate(
       this.props.createdAt,
       'creation date',
     );
-
     NotificationDeliveryEntity.ensureValidDate(
       this.props.updatedAt,
       'updated date',
     );
-
     if (this.props.updatedAt.getTime() < this.props.createdAt.getTime()) {
       throw new NotificationException(
         'Notification delivery updated date cannot be before creation date.',
       );
     }
 
-    NotificationDeliveryEntity.ensureLifecycleTimestamps(this.props);
+    if (this.props.attempts === 0 && this.props.lastAttemptAt !== undefined) {
+      throw new NotificationException(
+        'A delivery without attempts cannot have lastAttemptAt.',
+      );
+    }
+    if (this.props.attempts > 0 && this.props.lastAttemptAt === undefined) {
+      throw new NotificationException(
+        'A delivery with attempts must have lastAttemptAt.',
+      );
+    }
+    if (
+      this.props.lastAttemptAt !== undefined &&
+      this.props.lastAttemptAt.getTime() < this.props.createdAt.getTime()
+    ) {
+      throw new NotificationException(
+        'Last attempt date cannot be before creation date.',
+      );
+    }
+    if (this.props.nextAttemptAt !== undefined) {
+      if (!this.isPending()) {
+        throw new NotificationException(
+          'Only a pending delivery can have a next attempt date.',
+        );
+      }
+      if (
+        this.props.lastAttemptAt === undefined ||
+        this.props.nextAttemptAt.getTime() < this.props.lastAttemptAt.getTime()
+      ) {
+        throw new NotificationException(
+          'Next attempt date must be at or after the last attempt date.',
+        );
+      }
+      if (this.props.failureReason === undefined) {
+        throw new NotificationException(
+          'A scheduled retry must retain its latest failure reason.',
+        );
+      }
+    }
+
+    this.ensureLifecycleConsistency();
   }
 
-  // ===========================================================================
-  // Identity Guards
-  // ===========================================================================
+  private ensureLifecycleConsistency(): void {
+    const p = this.props;
 
-  private static ensureInternalId(id: UniqueEntityId): void {
+    if (p.sentAt !== undefined && p.sentAt.getTime() < p.createdAt.getTime()) {
+      throw new NotificationException(
+        'Sent date cannot be before creation date.',
+      );
+    }
+    if (p.deliveredAt !== undefined) {
+      if (
+        p.sentAt === undefined ||
+        p.deliveredAt.getTime() < p.sentAt.getTime()
+      ) {
+        throw new NotificationException(
+          'Delivered date requires a sent date and cannot precede it.',
+        );
+      }
+    }
+    if (
+      p.failedAt !== undefined &&
+      p.failedAt.getTime() < p.createdAt.getTime()
+    ) {
+      throw new NotificationException(
+        'Failed date cannot be before creation date.',
+      );
+    }
+    if (
+      p.cancelledAt !== undefined &&
+      p.cancelledAt.getTime() < p.createdAt.getTime()
+    ) {
+      throw new NotificationException(
+        'Cancelled date cannot be before creation date.',
+      );
+    }
+
+    if (p.status.isPending()) {
+      if (p.sentAt || p.deliveredAt || p.failedAt || p.cancelledAt) {
+        throw new NotificationException(
+          'A PENDING delivery cannot have terminal lifecycle timestamps.',
+        );
+      }
+      return;
+    }
+    if (p.status.isSent()) {
+      if (!p.sentAt || p.deliveredAt || p.failedAt || p.cancelledAt) {
+        throw new NotificationException(
+          'SENT delivery lifecycle timestamps are inconsistent.',
+        );
+      }
+      return;
+    }
+    if (p.status.isDelivered()) {
+      if (!p.sentAt || !p.deliveredAt || p.failedAt || p.cancelledAt) {
+        throw new NotificationException(
+          'DELIVERED delivery lifecycle timestamps are inconsistent.',
+        );
+      }
+      return;
+    }
+    if (p.status.isFailed()) {
+      if (
+        !p.failedAt ||
+        p.sentAt ||
+        p.deliveredAt ||
+        p.cancelledAt ||
+        p.failureReason === undefined ||
+        p.nextAttemptAt !== undefined
+      ) {
+        throw new NotificationException(
+          'FAILED delivery lifecycle information is inconsistent.',
+        );
+      }
+      return;
+    }
+    if (p.status.isCancelled()) {
+      if (
+        !p.cancelledAt ||
+        p.sentAt ||
+        p.deliveredAt ||
+        p.failedAt ||
+        p.nextAttemptAt !== undefined
+      ) {
+        throw new NotificationException(
+          'CANCELLED delivery lifecycle timestamps are inconsistent.',
+        );
+      }
+      return;
+    }
+    throw new NotificationException(
+      'Notification delivery lifecycle status is invalid.',
+    );
+  }
+
+  private static ensureNotificationId(id: UniqueEntityId): void {
     if (!(id instanceof UniqueEntityId)) {
       throw new NotificationException(
-        'Notification delivery internal identity must be a valid entity identity.',
+        'Notification delivery notification identity must be valid.',
       );
     }
   }
-
-  // ===========================================================================
-  // Notification Guards
-  // ===========================================================================
-
-  private static ensureNotificationId(notificationId: UniqueEntityId): void {
-    if (!(notificationId instanceof UniqueEntityId)) {
-      throw new NotificationException(
-        'Notification delivery notification identity must be a valid entity identity.',
-      );
-    }
-  }
-
-  // ===========================================================================
-  // Channel Guards
-  // ===========================================================================
 
   private static ensureChannel(channel: NotificationChannel): void {
-    if (channel === undefined) {
+    if (channel === undefined || channel === null) {
       throw new NotificationException(
         'Notification delivery channel is required.',
       );
     }
   }
 
-  // ===========================================================================
-  // Status Guards
-  // ===========================================================================
-
-  private static ensureStatus(status: NotificationDeliveryStatus): void {
-    if (status === undefined) {
+  private static ensureNonNegativeInteger(value: number, name: string): void {
+    if (!Number.isInteger(value) || value < 0) {
       throw new NotificationException(
-        'Notification delivery status is required.',
+        `Notification delivery ${name} must be a non-negative integer.`,
       );
     }
   }
 
-  // ===========================================================================
-  // Provider Reference Guards
-  // ===========================================================================
-
-  private static ensureProviderReference(
-    providerReference: NotificationProviderReference,
-  ): void {
-    if (providerReference === undefined) {
+  private static ensurePositiveInteger(value: number, name: string): void {
+    if (!Number.isInteger(value) || value < 1) {
       throw new NotificationException(
-        'Notification delivery provider reference is required.',
+        `Notification delivery ${name} must be a positive integer.`,
       );
     }
   }
 
-  private static ensureOptionalProviderReference(
-    providerReference: NotificationProviderReference | undefined,
-  ): void {
-    if (providerReference === undefined) {
-      return;
-    }
-
-    NotificationDeliveryEntity.ensureProviderReference(providerReference);
-  }
-
-  // ===========================================================================
-  // Failure Guards
-  // ===========================================================================
-
-  private static ensureFailureReason(failureReason: string): void {
-    if (typeof failureReason !== 'string') {
-      throw new NotificationException(
-        'Notification delivery failure reason must be a string.',
-      );
-    }
-
-    if (failureReason.trim().length === 0) {
-      throw new NotificationException(
-        'Notification delivery failure reason cannot be empty.',
-      );
-    }
-  }
-
-  private static ensureOptionalFailureReason(
-    failureReason: string | undefined,
-  ): void {
-    if (failureReason === undefined) {
-      return;
-    }
-
-    NotificationDeliveryEntity.ensureFailureReason(failureReason);
-  }
-
-  private static normalizeFailureReason(failureReason: string): string {
-    NotificationDeliveryEntity.ensureFailureReason(failureReason);
-
-    return failureReason.trim();
-  }
-
-  // ===========================================================================
-  // Lifecycle Timestamp Guards
-  // ===========================================================================
-
-  private static ensureLifecycleTimestamps(
-    props: NotificationDeliveryProps,
-  ): void {
-    // -------------------------------------------------------------------------
-    // sentAt
-    // -------------------------------------------------------------------------
-
-    if (props.sentAt !== undefined) {
-      if (props.sentAt.getTime() < props.createdAt.getTime()) {
-        throw new NotificationException(
-          'Notification delivery sent date cannot be before creation date.',
-        );
-      }
-    }
-
-    // -------------------------------------------------------------------------
-    // deliveredAt
-    // -------------------------------------------------------------------------
-
-    if (props.deliveredAt !== undefined) {
-      if (props.sentAt === undefined) {
-        throw new NotificationException(
-          'Notification delivery delivered date requires a sent date.',
-        );
-      }
-
-      if (props.deliveredAt.getTime() < props.sentAt.getTime()) {
-        throw new NotificationException(
-          'Notification delivery delivered date cannot be before sent date.',
-        );
-      }
-    }
-
-    // -------------------------------------------------------------------------
-    // failedAt
-    // -------------------------------------------------------------------------
-
-    if (props.failedAt !== undefined) {
-      if (props.failedAt.getTime() < props.createdAt.getTime()) {
-        throw new NotificationException(
-          'Notification delivery failed date cannot be before creation date.',
-        );
-      }
-    }
-
-    // -------------------------------------------------------------------------
-    // cancelledAt
-    // -------------------------------------------------------------------------
-
-    if (props.cancelledAt !== undefined) {
-      if (props.cancelledAt.getTime() < props.createdAt.getTime()) {
-        throw new NotificationException(
-          'Notification delivery cancelled date cannot be before creation date.',
-        );
-      }
-    }
-
-    // -------------------------------------------------------------------------
-    // Failure reason consistency
-    // -------------------------------------------------------------------------
-
-    if (props.status.isFailed() && props.failureReason === undefined) {
-      throw new NotificationException(
-        'A FAILED notification delivery must have a failure reason.',
-      );
-    }
-
-    if (!props.status.isFailed() && props.failureReason !== undefined) {
-      throw new NotificationException(
-        'Only a FAILED notification delivery may contain a failure reason.',
-      );
-    }
-
-    // -------------------------------------------------------------------------
-    // Status ↔ timestamp consistency
-    // -------------------------------------------------------------------------
-
-    if (props.status.isPending()) {
-      if (props.sentAt !== undefined) {
-        throw new NotificationException(
-          'A PENDING notification delivery cannot have a sent date.',
-        );
-      }
-
-      if (props.deliveredAt !== undefined) {
-        throw new NotificationException(
-          'A PENDING notification delivery cannot have a delivered date.',
-        );
-      }
-
-      if (props.failedAt !== undefined) {
-        throw new NotificationException(
-          'A PENDING notification delivery cannot have a failed date.',
-        );
-      }
-
-      if (props.cancelledAt !== undefined) {
-        throw new NotificationException(
-          'A PENDING notification delivery cannot have a cancelled date.',
-        );
-      }
-
-      return;
-    }
-
-    if (props.status.isSent()) {
-      if (props.sentAt === undefined) {
-        throw new NotificationException(
-          'A SENT notification delivery must have a sent date.',
-        );
-      }
-
-      if (props.deliveredAt !== undefined) {
-        throw new NotificationException(
-          'A SENT notification delivery cannot have a delivered date.',
-        );
-      }
-
-      if (props.failedAt !== undefined) {
-        throw new NotificationException(
-          'A SENT notification delivery cannot have a failed date.',
-        );
-      }
-
-      if (props.cancelledAt !== undefined) {
-        throw new NotificationException(
-          'A SENT notification delivery cannot have a cancelled date.',
-        );
-      }
-
-      return;
-    }
-
-    if (props.status.isDelivered()) {
-      if (props.sentAt === undefined) {
-        throw new NotificationException(
-          'A DELIVERED notification delivery must have a sent date.',
-        );
-      }
-
-      if (props.deliveredAt === undefined) {
-        throw new NotificationException(
-          'A DELIVERED notification delivery must have a delivered date.',
-        );
-      }
-
-      if (props.failedAt !== undefined) {
-        throw new NotificationException(
-          'A DELIVERED notification delivery cannot have a failed date.',
-        );
-      }
-
-      if (props.cancelledAt !== undefined) {
-        throw new NotificationException(
-          'A DELIVERED notification delivery cannot have a cancelled date.',
-        );
-      }
-
-      return;
-    }
-
-    if (props.status.isFailed()) {
-      if (props.failedAt === undefined) {
-        throw new NotificationException(
-          'A FAILED notification delivery must have a failed date.',
-        );
-      }
-
-      if (props.deliveredAt !== undefined) {
-        throw new NotificationException(
-          'A FAILED notification delivery cannot have a delivered date.',
-        );
-      }
-
-      if (props.cancelledAt !== undefined) {
-        throw new NotificationException(
-          'A FAILED notification delivery cannot have a cancelled date.',
-        );
-      }
-
-      return;
-    }
-
-    if (props.status.isCancelled()) {
-      if (props.cancelledAt === undefined) {
-        throw new NotificationException(
-          'A CANCELLED notification delivery must have a cancelled date.',
-        );
-      }
-
-      if (props.deliveredAt !== undefined) {
-        throw new NotificationException(
-          'A CANCELLED notification delivery cannot have a delivered date.',
-        );
-      }
-
-      if (props.failedAt !== undefined) {
-        throw new NotificationException(
-          'A CANCELLED notification delivery cannot have a failed date.',
-        );
-      }
-
-      return;
-    }
-
-    throw new NotificationException(
-      'Notification delivery lifecycle status is invalid.',
-    );
-  }
-
-  // ===========================================================================
-  // Date Guards
-  // ===========================================================================
-
-  /**
-   * Validates a required Date.
-   */
-  private static ensureValidDate(value: Date, fieldName: string): void {
+  private static ensureValidDate(value: Date, name: string): void {
     if (!(value instanceof Date) || !Number.isFinite(value.getTime())) {
       throw new NotificationException(
-        `Notification delivery ${fieldName} must be a valid date.`,
+        `Notification delivery ${name} must be a valid date.`,
       );
     }
   }
 
-  /**
-   * Validates an optional Date.
-   */
-  private static ensureOptionalDate(
-    value: Date | undefined,
-    fieldName: string,
-  ): void {
-    if (value === undefined) {
-      return;
-    }
-
-    NotificationDeliveryEntity.ensureValidDate(value, fieldName);
+  private ensureOptionalDate(value: Date | undefined, name: string): void {
+    if (value !== undefined)
+      NotificationDeliveryEntity.ensureValidDate(value, name);
   }
 
-  // ===========================================================================
-  // Date Clone
-  // ===========================================================================
+  private ensureFailureReason(reason: string): void {
+    NotificationDeliveryEntity.normalizeText(reason, 'failure reason');
+  }
 
-  /**
-   * Creates a defensive Date copy.
-   */
+  private static normalizeText(value: string, name: string): string {
+    if (typeof value !== 'string' || value.trim().length === 0) {
+      throw new NotificationException(
+        `Notification delivery ${name} must be a non-empty string.`,
+      );
+    }
+    return value.trim();
+  }
+
   private static cloneDate(value: Date): Date {
-    NotificationDeliveryEntity.ensureValidDate(value, 'date');
-
+    if (!(value instanceof Date) || !Number.isFinite(value.getTime())) {
+      throw new NotificationException(
+        'Notification delivery date must be valid.',
+      );
+    }
     return new Date(value.getTime());
+  }
+
+  private static cloneOptionalDate(value: Date | undefined): Date | undefined {
+    return value === undefined
+      ? undefined
+      : NotificationDeliveryEntity.cloneDate(value);
   }
 }

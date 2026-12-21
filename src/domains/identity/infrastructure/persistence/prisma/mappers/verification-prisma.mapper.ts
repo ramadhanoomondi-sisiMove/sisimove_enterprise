@@ -13,8 +13,8 @@
 // Verification
 // └── VerificationRequest[]
 //
-// VerificationRequestEntity is an owned child entity and is therefore
-// rehydrated as part of the Verification aggregate.
+// VerificationRequestEntity is an owned child entity and is rehydrated as
+// part of its owning Verification aggregate.
 //
 // -----------------------------------------------------------------------------
 //
@@ -45,30 +45,8 @@
 //
 // VerificationRequestEntity is NOT an aggregate root.
 //
-// Therefore:
-//
-// VerificationAggregate
-// └── owns VerificationRequestEntity[]
-//
 // Complete Verification rehydration MUST include the complete request
-// collection.
-//
-// -----------------------------------------------------------------------------
-//
-// Cross-boundary references:
-//
-// Verification:
-//
-// - identityId   -> Identity.publicId
-// - reviewedById -> Identity.publicId
-//
-// VerificationRequest:
-//
-// - verificationId -> Verification.publicId
-// - assetId        -> Asset.publicId
-// - reviewedById   -> Identity.publicId
-//
-// The domain never receives Prisma foreign keys as cross-aggregate references.
+// collection and all required relations.
 //
 // -----------------------------------------------------------------------------
 //
@@ -83,8 +61,8 @@
 // - perform external verification operations;
 // - access Asset infrastructure.
 //
-// Those concerns belong to repositories/application/infrastructure
-// boundaries.
+// Foreign-key resolution belongs to the repository/infrastructure boundary.
+//
 // -----------------------------------------------------------------------------
 
 // -----------------------------------------------------------------------------
@@ -154,8 +132,7 @@ import type { VerificationRequestStatusValue } from '../../../../domain/value-ob
 // =============================================================================
 
 /**
- * Prisma Identity relation required when reconstructing a public Identity
- * reference from a Verification persistence record.
+ * Identity relation required to reconstruct an owning Identity reference.
  */
 export type VerificationIdentityReference = Pick<
   PrismaIdentity,
@@ -163,8 +140,7 @@ export type VerificationIdentityReference = Pick<
 >;
 
 /**
- * Prisma Identity relation required when reconstructing a reviewer public
- * reference.
+ * Identity relation required to reconstruct a reviewer public reference.
  */
 export type VerificationReviewerReference = Pick<
   PrismaIdentity,
@@ -172,24 +148,22 @@ export type VerificationReviewerReference = Pick<
 >;
 
 /**
- * Prisma Asset relation required when reconstructing a Verification Request
- * asset public reference.
- *
- * The Asset model must expose a publicId field.
+ * Asset relation required to reconstruct a Verification Request asset
+ * public reference.
  */
 export type VerificationAssetReference = Pick<PrismaAsset, 'id' | 'publicId'>;
 
 /**
- * Prisma Verification Request with all relations required by the domain.
+ * Prisma Verification Request with the relations required by the domain.
  *
  * Required:
- *
- * - verification
- * - asset
+ * - verification;
+ * - asset.
  *
  * Optional:
+ * - reviewedBy.
  *
- * - reviewedBy
+ * When reviewedById is non-null, the reviewer relation must be loaded.
  */
 export type VerificationRequestWithRelations = PrismaVerificationRequest & {
   verification: Pick<PrismaVerification, 'id' | 'publicId'> | null;
@@ -204,15 +178,13 @@ export type VerificationRequestWithRelations = PrismaVerificationRequest & {
  * required to reconstruct public domain references.
  *
  * Required:
- *
- * - identity
- * - requests
+ * - identity;
+ * - requests.
  *
  * Optional:
+ * - reviewedBy.
  *
- * - reviewedBy
- *
- * The request collection must be loaded for complete aggregate rehydration.
+ * When reviewedById is non-null, the reviewer relation must be loaded.
  */
 export type VerificationWithRelations = PrismaVerification & {
   identity: VerificationIdentityReference | null;
@@ -238,9 +210,6 @@ export interface VerificationPersistence {
 // Prisma → Domain Enum Conversion
 // =============================================================================
 
-/**
- * Converts persisted Prisma VerificationStatus into its domain value.
- */
 function toVerificationStatus(
   value: PrismaVerificationStatus,
 ): VerificationStatusValue {
@@ -267,9 +236,6 @@ function toVerificationStatus(
   }
 }
 
-/**
- * Converts persisted Prisma VerificationLevel into its domain value.
- */
 function toVerificationLevel(
   value: PrismaVerificationLevel,
 ): VerificationLevelValue {
@@ -290,9 +256,6 @@ function toVerificationLevel(
   }
 }
 
-/**
- * Converts persisted Prisma VerificationRequestType into its domain value.
- */
 function toVerificationRequestType(
   value: PrismaVerificationRequestType,
 ): VerificationRequestTypeValue {
@@ -313,9 +276,6 @@ function toVerificationRequestType(
   }
 }
 
-/**
- * Converts persisted Prisma VerificationRequestStatus into its domain value.
- */
 function toVerificationRequestStatus(
   value: PrismaVerificationRequestStatus,
 ): VerificationRequestStatusValue {
@@ -340,6 +300,107 @@ function toVerificationRequestStatus(
 }
 
 // =============================================================================
+// Metadata Conversion
+// =============================================================================
+
+/**
+ * Converts persisted JSON metadata into the domain metadata shape.
+ *
+ * VerificationRequest metadata is represented by a JSON object in the domain.
+ *
+ * Invalid persisted metadata is rejected instead of silently discarded.
+ */
+function toDomainMetadata(
+  value: unknown,
+  requestPublicId: string,
+): Record<string, unknown> | undefined {
+  if (value === null || value === undefined) {
+    return undefined;
+  }
+
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error(
+      `Verification request "${requestPublicId}" contains invalid metadata. Expected a JSON object.`,
+    );
+  }
+
+  const prototype = Object.getPrototypeOf(value);
+
+  if (prototype !== Object.prototype && prototype !== null) {
+    throw new Error(
+      `Verification request "${requestPublicId}" contains unsupported metadata.`,
+    );
+  }
+
+  return {
+    ...(value as Record<string, unknown>),
+  };
+}
+
+/**
+ * Converts domain metadata into a persistence-compatible JSON object.
+ */
+function toPersistenceMetadata(
+  metadata: Record<string, unknown> | undefined,
+): Record<string, unknown> | null {
+  if (metadata === undefined) {
+    return null;
+  }
+
+  return {
+    ...metadata,
+  };
+}
+
+// =============================================================================
+// Relation Guards
+// =============================================================================
+
+/**
+ * Resolves the aggregate reviewer public identity.
+ *
+ * A missing relation is acceptable only when the corresponding foreign key
+ * is null.
+ */
+function toAggregateReviewerPublicId(
+  record: VerificationWithRelations,
+): IdentityPublicId | undefined {
+  if (record.reviewedById === null) {
+    return undefined;
+  }
+
+  if (record.reviewedBy === null || record.reviewedBy === undefined) {
+    throw new Error(
+      `Verification "${record.publicId}" has a reviewer foreign key but its reviewer relation was not loaded.`,
+    );
+  }
+
+  return new IdentityPublicId(record.reviewedBy.publicId);
+}
+
+/**
+ * Resolves the request reviewer public identity.
+ *
+ * A missing relation is acceptable only when the corresponding foreign key
+ * is null.
+ */
+function toRequestReviewerPublicId(
+  record: VerificationRequestWithRelations,
+): IdentityPublicId | undefined {
+  if (record.reviewedById === null) {
+    return undefined;
+  }
+
+  if (record.reviewedBy === null || record.reviewedBy === undefined) {
+    throw new Error(
+      `Verification request "${record.publicId}" has a reviewer foreign key but its reviewer relation was not loaded.`,
+    );
+  }
+
+  return new IdentityPublicId(record.reviewedBy.publicId);
+}
+
+// =============================================================================
 // Mapper
 // =============================================================================
 
@@ -351,36 +412,27 @@ export class VerificationPrismaMapper {
   /**
    * Rehydrates the complete Verification aggregate.
    *
-   * Complete aggregate:
+   * Required repository includes:
    *
-   * VerificationAggregate
-   * └── VerificationEntity
-   *     └── VerificationRequestEntity[]
+   * - identity;
+   * - reviewedBy;
+   * - requests;
+   * - requests.verification;
+   * - requests.asset;
+   * - requests.reviewedBy.
    *
-   * The repository MUST load:
+   * Reviewer relations may resolve to null when their foreign keys are null.
    *
-   * - owning Identity relation;
-   * - reviewer relation when present;
-   * - complete VerificationRequest collection;
-   * - each request's Asset relation;
-   * - each request's reviewer relation when present.
+   * No domain events are emitted during rehydration.
    */
   public static toDomain(
     record: VerificationWithRelations,
   ): VerificationAggregate {
-    // -------------------------------------------------------------------------
-    // Required Identity relation
-    // -------------------------------------------------------------------------
-
     if (record.identity === null || record.identity === undefined) {
       throw new Error(
         `Verification "${record.publicId}" cannot be rehydrated without its owning Identity relation.`,
       );
     }
-
-    // -------------------------------------------------------------------------
-    // Required request collection
-    // -------------------------------------------------------------------------
 
     if (record.requests === undefined) {
       throw new Error(
@@ -388,60 +440,25 @@ export class VerificationPrismaMapper {
       );
     }
 
-    // -------------------------------------------------------------------------
-    // Parent Verification public identity
-    // -------------------------------------------------------------------------
-
     const verificationPublicId = new VerificationPublicId(record.publicId);
-
-    // -------------------------------------------------------------------------
-    // Owning Identity public identity
-    // -------------------------------------------------------------------------
 
     const identityPublicId = new IdentityPublicId(record.identity.publicId);
 
-    // -------------------------------------------------------------------------
-    // Aggregate-level reviewer
-    // -------------------------------------------------------------------------
-
-    const reviewedByPublicId =
-      record.reviewedBy !== null && record.reviewedBy !== undefined
-        ? new IdentityPublicId(record.reviewedBy.publicId)
-        : undefined;
-
-    // -------------------------------------------------------------------------
-    // Owned Verification Requests
-    // -------------------------------------------------------------------------
+    const reviewedByPublicId = toAggregateReviewerPublicId(record);
 
     const requests = record.requests.map((request) =>
       this.requestToDomain(request),
     );
 
-    // -------------------------------------------------------------------------
-    // Verification Entity
-    // -------------------------------------------------------------------------
-
     const verification = VerificationEntity.rehydrate(
       {
-        // ---------------------------------------------------------------------
-        // Identity
-        // ---------------------------------------------------------------------
-
         publicId: verificationPublicId,
 
         identityPublicId,
 
-        // ---------------------------------------------------------------------
-        // Verification State
-        // ---------------------------------------------------------------------
-
         status: VerificationStatus.create(toVerificationStatus(record.status)),
 
         level: VerificationLevel.create(toVerificationLevel(record.level)),
-
-        // ---------------------------------------------------------------------
-        // Accepted Evidence
-        // ---------------------------------------------------------------------
 
         profilePhotoVerified: record.profilePhotoVerified,
 
@@ -449,105 +466,51 @@ export class VerificationPrismaMapper {
 
         driverLicenseVerified: record.driverLicenseVerified,
 
-        // ---------------------------------------------------------------------
-        // Verification Timestamps
-        // ---------------------------------------------------------------------
-
         ...(record.verifiedAt !== null
-          ? {
-              verifiedAt: record.verifiedAt,
-            }
+          ? { verifiedAt: record.verifiedAt }
           : {}),
 
-        ...(record.expiresAt !== null
-          ? {
-              expiresAt: record.expiresAt,
-            }
-          : {}),
+        ...(record.expiresAt !== null ? { expiresAt: record.expiresAt } : {}),
 
         ...(record.memberVerifiedAt !== null
-          ? {
-              memberVerifiedAt: record.memberVerifiedAt,
-            }
+          ? { memberVerifiedAt: record.memberVerifiedAt }
           : {}),
 
         ...(record.driverVerifiedAt !== null
-          ? {
-              driverVerifiedAt: record.driverVerifiedAt,
-            }
+          ? { driverVerifiedAt: record.driverVerifiedAt }
           : {}),
 
         ...(record.profilePhotoVerifiedAt !== null
-          ? {
-              profilePhotoVerifiedAt: record.profilePhotoVerifiedAt,
-            }
+          ? { profilePhotoVerifiedAt: record.profilePhotoVerifiedAt }
           : {}),
 
         ...(record.governmentIdVerifiedAt !== null
-          ? {
-              governmentIdVerifiedAt: record.governmentIdVerifiedAt,
-            }
+          ? { governmentIdVerifiedAt: record.governmentIdVerifiedAt }
           : {}),
 
         ...(record.driverLicenseVerifiedAt !== null
-          ? {
-              driverLicenseVerifiedAt: record.driverLicenseVerifiedAt,
-            }
+          ? { driverLicenseVerifiedAt: record.driverLicenseVerifiedAt }
           : {}),
 
-        // ---------------------------------------------------------------------
-        // Review
-        // ---------------------------------------------------------------------
-
-        ...(reviewedByPublicId !== undefined
-          ? {
-              reviewedByPublicId,
-            }
-          : {}),
+        ...(reviewedByPublicId !== undefined ? { reviewedByPublicId } : {}),
 
         ...(record.rejectionReason !== null
-          ? {
-              rejectionReason: record.rejectionReason,
-            }
+          ? { rejectionReason: record.rejectionReason }
           : {}),
 
         ...(record.lastReviewedAt !== null
-          ? {
-              lastReviewedAt: record.lastReviewedAt,
-            }
+          ? { lastReviewedAt: record.lastReviewedAt }
           : {}),
 
-        // ---------------------------------------------------------------------
-        // Owned Requests
-        // ---------------------------------------------------------------------
-
         requests,
-
-        // ---------------------------------------------------------------------
-        // Audit
-        // ---------------------------------------------------------------------
 
         createdAt: record.createdAt,
 
         updatedAt: record.updatedAt,
       },
-
-      // -----------------------------------------------------------------------
-      // Internal Persistence Identity
-      // -----------------------------------------------------------------------
-
       new UniqueEntityId(record.id),
-
-      // -----------------------------------------------------------------------
-      // Public Domain Identity
-      // -----------------------------------------------------------------------
-
       verificationPublicId,
     );
-
-    // -------------------------------------------------------------------------
-    // Aggregate Reconstruction
-    // -------------------------------------------------------------------------
 
     return VerificationAggregate.rehydrate(verification);
   }
@@ -559,15 +522,12 @@ export class VerificationPrismaMapper {
   /**
    * Maps a bare Prisma Verification record into VerificationEntity.
    *
-   * This method intentionally does not reconstruct VerificationRequestEntity
-   * children.
+   * This method does not reconstruct VerificationRequestEntity children.
    *
    * Complete aggregate rehydration must use toDomain().
    *
-   * Because VerificationEntity requires the owning Identity public reference,
-   * this method should only be used when that reference is available through
-   * an infrastructure-specific workflow. For the ordinary aggregate path,
-   * use toDomain().
+   * This method is intended for infrastructure-specific component mapping
+   * where the owning Identity public reference has already been resolved.
    */
   public static verificationToDomain(
     record: PrismaVerification,
@@ -583,25 +543,13 @@ export class VerificationPrismaMapper {
 
     return VerificationEntity.rehydrate(
       {
-        // ---------------------------------------------------------------------
-        // Identity
-        // ---------------------------------------------------------------------
-
         publicId,
 
         identityPublicId,
 
-        // ---------------------------------------------------------------------
-        // State
-        // ---------------------------------------------------------------------
-
         status: VerificationStatus.create(toVerificationStatus(record.status)),
 
         level: VerificationLevel.create(toVerificationLevel(record.level)),
-
-        // ---------------------------------------------------------------------
-        // Evidence
-        // ---------------------------------------------------------------------
 
         profilePhotoVerified: record.profilePhotoVerified,
 
@@ -609,70 +557,39 @@ export class VerificationPrismaMapper {
 
         driverLicenseVerified: record.driverLicenseVerified,
 
-        // ---------------------------------------------------------------------
-        // Timestamps
-        // ---------------------------------------------------------------------
-
         ...(record.verifiedAt !== null
-          ? {
-              verifiedAt: record.verifiedAt,
-            }
+          ? { verifiedAt: record.verifiedAt }
           : {}),
 
-        ...(record.expiresAt !== null
-          ? {
-              expiresAt: record.expiresAt,
-            }
-          : {}),
+        ...(record.expiresAt !== null ? { expiresAt: record.expiresAt } : {}),
 
         ...(record.memberVerifiedAt !== null
-          ? {
-              memberVerifiedAt: record.memberVerifiedAt,
-            }
+          ? { memberVerifiedAt: record.memberVerifiedAt }
           : {}),
 
         ...(record.driverVerifiedAt !== null
-          ? {
-              driverVerifiedAt: record.driverVerifiedAt,
-            }
+          ? { driverVerifiedAt: record.driverVerifiedAt }
           : {}),
 
         ...(record.profilePhotoVerifiedAt !== null
-          ? {
-              profilePhotoVerifiedAt: record.profilePhotoVerifiedAt,
-            }
+          ? { profilePhotoVerifiedAt: record.profilePhotoVerifiedAt }
           : {}),
 
         ...(record.governmentIdVerifiedAt !== null
-          ? {
-              governmentIdVerifiedAt: record.governmentIdVerifiedAt,
-            }
+          ? { governmentIdVerifiedAt: record.governmentIdVerifiedAt }
           : {}),
 
         ...(record.driverLicenseVerifiedAt !== null
-          ? {
-              driverLicenseVerifiedAt: record.driverLicenseVerifiedAt,
-            }
+          ? { driverLicenseVerifiedAt: record.driverLicenseVerifiedAt }
           : {}),
 
-        // ---------------------------------------------------------------------
-        // Aggregate-level review is deliberately empty for a bare record
-        // because Prisma reviewer relation is not available here.
-        // ---------------------------------------------------------------------
-
         requests: [],
-
-        // ---------------------------------------------------------------------
-        // Audit
-        // ---------------------------------------------------------------------
 
         createdAt: record.createdAt,
 
         updatedAt: record.updatedAt,
       },
-
       new UniqueEntityId(record.id),
-
       publicId,
     );
   }
@@ -693,25 +610,17 @@ export class VerificationPrismaMapper {
    *
    * - reviewedBy.
    *
-   * The mapper converts those persistence relationships into the public
-   * references expected by the domain entity.
+   * The mapper converts persistence relationships into the public references
+   * expected by the domain entity.
    */
   public static requestToDomain(
     record: VerificationRequestWithRelations,
   ): VerificationRequestEntity {
-    // -------------------------------------------------------------------------
-    // Required parent Verification relation
-    // -------------------------------------------------------------------------
-
     if (record.verification === null || record.verification === undefined) {
       throw new Error(
         `Verification request "${record.publicId}" cannot be rehydrated without its parent Verification relation.`,
       );
     }
-
-    // -------------------------------------------------------------------------
-    // Required Asset relation
-    // -------------------------------------------------------------------------
 
     if (record.asset === null || record.asset === undefined) {
       throw new Error(
@@ -719,72 +628,25 @@ export class VerificationPrismaMapper {
       );
     }
 
-    // -------------------------------------------------------------------------
-    // Request public identity
-    // -------------------------------------------------------------------------
-
     const publicId = new VerificationRequestPublicId(record.publicId);
-
-    // -------------------------------------------------------------------------
-    // Parent Verification public identity
-    // -------------------------------------------------------------------------
 
     const verificationPublicId = new VerificationPublicId(
       record.verification.publicId,
     );
 
-    // -------------------------------------------------------------------------
-    // Asset public identity
-    // -------------------------------------------------------------------------
-
     const assetPublicId = new VerificationRequestAssetPublicId(
       record.asset.publicId,
     );
 
-    // -------------------------------------------------------------------------
-    // Reviewer public identity
-    // -------------------------------------------------------------------------
+    const reviewedByPublicId = toRequestReviewerPublicId(record);
 
-    const reviewedByPublicId =
-      record.reviewedBy !== null && record.reviewedBy !== undefined
-        ? new IdentityPublicId(record.reviewedBy.publicId)
-        : undefined;
-
-    // -------------------------------------------------------------------------
-    // Metadata
-    // -------------------------------------------------------------------------
-
-    const metadata =
-      record.metadata !== null &&
-      record.metadata !== undefined &&
-      typeof record.metadata === 'object' &&
-      !Array.isArray(record.metadata)
-        ? {
-            ...(record.metadata as Record<string, unknown>),
-          }
-        : undefined;
-
-    // -------------------------------------------------------------------------
-    // Entity Rehydration
-    // -------------------------------------------------------------------------
+    const metadata = toDomainMetadata(record.metadata, record.publicId);
 
     return VerificationRequestEntity.rehydrate(
       {
-        // -----------------------------------------------------------------------
-        // Identity
-        // -----------------------------------------------------------------------
-
         publicId,
 
-        // -----------------------------------------------------------------------
-        // Parent Verification
-        // -----------------------------------------------------------------------
-
         verificationPublicId,
-
-        // -----------------------------------------------------------------------
-        // Request
-        // -----------------------------------------------------------------------
 
         type: VerificationRequestType.create(
           toVerificationRequestType(record.type),
@@ -794,72 +656,31 @@ export class VerificationPrismaMapper {
           toVerificationRequestStatus(record.status),
         ),
 
-        // -----------------------------------------------------------------------
-        // Evidence
-        // -----------------------------------------------------------------------
-
         assetPublicId,
-
-        // -----------------------------------------------------------------------
-        // Submission
-        // -----------------------------------------------------------------------
 
         submittedAt: record.submittedAt,
 
-        // -----------------------------------------------------------------------
-        // Review
-        // -----------------------------------------------------------------------
-
         ...(record.reviewedAt !== null
-          ? {
-              reviewedAt: record.reviewedAt,
-            }
+          ? { reviewedAt: record.reviewedAt }
           : {}),
 
-        ...(reviewedByPublicId !== undefined
-          ? {
-              reviewedByPublicId,
-            }
-          : {}),
+        ...(reviewedByPublicId !== undefined ? { reviewedByPublicId } : {}),
 
         ...(record.rejectionReason !== null
-          ? {
-              rejectionReason: record.rejectionReason,
-            }
+          ? { rejectionReason: record.rejectionReason }
           : {}),
 
-        // -----------------------------------------------------------------------
-        // Metadata
-        // -----------------------------------------------------------------------
-
-        ...(metadata !== undefined
-          ? {
-              metadata,
-            }
-          : {}),
-
-        // -----------------------------------------------------------------------
-        // Audit
-        // -----------------------------------------------------------------------
+        ...(metadata !== undefined ? { metadata } : {}),
 
         createdAt: record.createdAt,
 
         updatedAt: record.updatedAt,
       },
-
-      // -------------------------------------------------------------------------
-      // Internal Persistence Identity
-      // -------------------------------------------------------------------------
-
       new UniqueEntityId(record.id),
-
-      // -------------------------------------------------------------------------
-      // Public Domain Identity
-      // -------------------------------------------------------------------------
-
       publicId,
     );
   }
+
   // ===========================================================================
   // Verification → Persistence
   // ===========================================================================
@@ -867,20 +688,12 @@ export class VerificationPrismaMapper {
   /**
    * Maps VerificationEntity into a persistence-neutral representation.
    *
-   * IMPORTANT:
+   * The repository remains responsible for resolving:
    *
-   * The domain exposes:
+   * - identityPublicId -> identityId;
+   * - reviewedByPublicId -> reviewedById.
    *
-   * - identityPublicId;
-   * - reviewedByPublicId.
-   *
-   * Prisma requires:
-   *
-   * - identityId;
-   * - reviewedById.
-   *
-   * Therefore foreign-key resolution remains a repository/infrastructure
-   * responsibility.
+   * The mapper does not resolve Prisma foreign keys.
    */
   public static verificationToPersistence(entity: VerificationEntity): {
     id: string;
@@ -905,41 +718,21 @@ export class VerificationPrismaMapper {
     updatedAt: Date;
   } {
     return {
-      // -----------------------------------------------------------------------
-      // Identity
-      // -----------------------------------------------------------------------
-
       id: entity.id.toString(),
 
       publicId: entity.publicId.value,
 
-      // -----------------------------------------------------------------------
-      // Cross-Aggregate References
-      // -----------------------------------------------------------------------
-
       identityPublicId: entity.identityPublicId.value,
-
-      // -----------------------------------------------------------------------
-      // Verification State
-      // -----------------------------------------------------------------------
 
       status: entity.status.value,
 
       level: entity.level.value,
-
-      // -----------------------------------------------------------------------
-      // Accepted Evidence
-      // -----------------------------------------------------------------------
 
       profilePhotoVerified: entity.profilePhotoVerified,
 
       governmentIdVerified: entity.governmentIdVerified,
 
       driverLicenseVerified: entity.driverLicenseVerified,
-
-      // -----------------------------------------------------------------------
-      // Verification Timestamps
-      // -----------------------------------------------------------------------
 
       verifiedAt: entity.verifiedAt ?? null,
 
@@ -955,19 +748,11 @@ export class VerificationPrismaMapper {
 
       driverLicenseVerifiedAt: entity.driverLicenseVerifiedAt ?? null,
 
-      // -----------------------------------------------------------------------
-      // Review
-      // -----------------------------------------------------------------------
-
       reviewedByPublicId: entity.reviewedByPublicId?.value ?? null,
 
       rejectionReason: entity.rejectionReason ?? null,
 
       lastReviewedAt: entity.lastReviewedAt ?? null,
-
-      // -----------------------------------------------------------------------
-      // Audit
-      // -----------------------------------------------------------------------
 
       createdAt: entity.createdAt,
 
@@ -982,14 +767,13 @@ export class VerificationPrismaMapper {
   /**
    * Maps VerificationRequestEntity into a persistence-neutral representation.
    *
-   * Prisma requires internal foreign keys:
+   * The repository remains responsible for resolving:
    *
-   * - verificationId;
-   * - assetId;
-   * - reviewedById.
+   * - verificationPublicId -> verificationId;
+   * - assetPublicId -> assetId;
+   * - reviewedByPublicId -> reviewedById.
    *
-   * The domain intentionally contains only public references, so this mapper
-   * does not attempt to resolve those internal IDs.
+   * The mapper does not resolve Prisma foreign keys.
    */
   public static requestToPersistence(entity: VerificationRequestEntity): {
     id: string;
@@ -1007,43 +791,19 @@ export class VerificationPrismaMapper {
     updatedAt: Date;
   } {
     return {
-      // -------------------------------------------------------------------------
-      // Identity
-      // -------------------------------------------------------------------------
-
       id: entity.id.toString(),
 
       publicId: entity.publicId.value,
 
-      // -------------------------------------------------------------------------
-      // Parent Aggregate Reference
-      // -------------------------------------------------------------------------
-
       verificationPublicId: entity.verificationPublicId.value,
-
-      // -------------------------------------------------------------------------
-      // Request
-      // -------------------------------------------------------------------------
 
       type: entity.type.value,
 
       status: entity.status.value,
 
-      // -------------------------------------------------------------------------
-      // Evidence
-      // -------------------------------------------------------------------------
-
       assetPublicId: entity.assetPublicId.value,
 
-      // -------------------------------------------------------------------------
-      // Submission
-      // -------------------------------------------------------------------------
-
       submittedAt: entity.submittedAt(),
-
-      // -------------------------------------------------------------------------
-      // Review
-      // -------------------------------------------------------------------------
 
       reviewedAt: entity.reviewedAt ?? null,
 
@@ -1051,19 +811,7 @@ export class VerificationPrismaMapper {
 
       rejectionReason: entity.rejectionReason ?? null,
 
-      // -------------------------------------------------------------------------
-      // Metadata
-      // -------------------------------------------------------------------------
-
-      metadata: entity.metadata
-        ? {
-            ...entity.metadata,
-          }
-        : null,
-
-      // -------------------------------------------------------------------------
-      // Audit
-      // -------------------------------------------------------------------------
+      metadata: toPersistenceMetadata(entity.metadata),
 
       createdAt: entity.createdAt,
 
@@ -1078,6 +826,8 @@ export class VerificationPrismaMapper {
   /**
    * Converts the complete Verification aggregate into persistence-neutral
    * structures.
+   *
+   * This operation maps the aggregate and all its owned requests.
    *
    * Repository responsibilities still include translating:
    *
@@ -1147,9 +897,8 @@ export class VerificationPrismaMapper {
   /**
    * Identifies a relation-expanded Prisma VerificationRequest record.
    *
-   * Bare VerificationRequest records are intentionally rejected because the
-   * domain requires the public identities of the parent Verification and
-   * Asset.
+   * Bare VerificationRequest records are rejected because the domain requires
+   * public identities for the parent Verification and Asset.
    */
   private static isVerificationRequestRecord(
     record: PrismaVerification | VerificationRequestWithRelations,
@@ -1171,8 +920,8 @@ export class VerificationPrismaMapper {
   /**
    * Maps a supported Prisma component into its corresponding domain entity.
    *
-   * Verification records require an Identity public reference to be supplied
-   * by the caller because a bare Prisma Verification record contains only the
+   * Verification records require an Identity public reference supplied by the
+   * caller because a bare Prisma Verification record contains only its
    * internal identityId foreign key.
    *
    * VerificationRequest requires relation-expanded data.
@@ -1200,3 +949,7 @@ export class VerificationPrismaMapper {
     );
   }
 }
+
+// -----------------------------------------------------------------------------
+// End of Verification Prisma Mapper
+// -----------------------------------------------------------------------------

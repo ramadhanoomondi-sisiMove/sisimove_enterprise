@@ -410,6 +410,8 @@ import {
 // Application — Query Handlers
 // -----------------------------------------------------------------------------
 
+import { GetOwnerAssetContentHandler } from './application/query-handlers/get-owner-asset-content.handler';
+
 import {
   CheckAssetExistsHandler,
   GetAssetByObjectKeyHandler,
@@ -603,6 +605,10 @@ import {
       provide: ASSET_TOKENS.QUERY_HANDLERS.GET_PRIVATE_ASSET_CONTENT,
       useClass: GetPrivateAssetContentHandler,
     },
+    {
+      provide: ASSET_TOKENS.QUERY_HANDLERS.GET_OWNER_ASSET_CONTENT,
+      useClass: GetOwnerAssetContentHandler,
+    },
   ],
 
   // ===========================================================================
@@ -666,6 +672,7 @@ import {
 
     ASSET_TOKENS.QUERY_HANDLERS.GET_PUBLIC_ASSET_CONTENT,
     ASSET_TOKENS.QUERY_HANDLERS.GET_PRIVATE_ASSET_CONTENT,
+    ASSET_TOKENS.QUERY_HANDLERS.GET_OWNER_ASSET_CONTENT,
   ],
 })
 export class AssetsModule {}

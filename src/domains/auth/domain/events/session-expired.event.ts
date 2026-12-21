@@ -38,12 +38,63 @@
 // Aggregate internal identity remains in DomainEvent.metadata.
 //
 // -----------------------------------------------------------------------------
+//
+// Rehydration:
+//
+// - Restores persisted SessionExpiredEvent instances.
+// - Preserves the original event metadata.
+// - Supports Date objects and serialized ISO date strings.
+//
+// -----------------------------------------------------------------------------
+
+// -----------------------------------------------------------------------------
+// Foundation
+// -----------------------------------------------------------------------------
+
+import type { EventMetadata } from '../../../../foundation/kernel/domain/domain-event';
 
 // -----------------------------------------------------------------------------
 // Session
 // -----------------------------------------------------------------------------
 
 import { SessionDomainEvent } from './session-domain.event';
+
+// -----------------------------------------------------------------------------
+// Payload Types
+// -----------------------------------------------------------------------------
+
+type SessionExpiredPayload = Record<string, unknown>;
+
+// -----------------------------------------------------------------------------
+// Helpers
+// -----------------------------------------------------------------------------
+
+function requireString(value: unknown, field: string): string {
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    throw new Error(
+      `Invalid SessionExpiredEvent payload: ${field} must be a non-empty string`,
+    );
+  }
+
+  return value;
+}
+
+function requireDate(value: unknown, field: string): Date {
+  const date =
+    value instanceof Date
+      ? new Date(value.getTime())
+      : typeof value === 'string'
+        ? new Date(value)
+        : null;
+
+  if (date === null || Number.isNaN(date.getTime())) {
+    throw new Error(
+      `Invalid SessionExpiredEvent payload: ${field} must be a valid date`,
+    );
+  }
+
+  return date;
+}
 
 // -----------------------------------------------------------------------------
 // Event
@@ -66,12 +117,80 @@ export class SessionExpiredEvent extends SessionDomainEvent {
     public readonly identityPublicId: string,
     public readonly status: string,
     public readonly expiresAt: Date,
-    correlationId: string,
+    correlationId?: string,
     causationId?: string,
+    restoredMetadata?: EventMetadata,
   ) {
-    super(sessionId, 'Session', 'SessionExpired', correlationId, causationId);
+    super(
+      sessionId,
+      'Session',
+      'SessionExpired',
+      correlationId,
+      causationId,
+      1,
+      '1.0.0',
+      restoredMetadata,
+    );
 
     Object.freeze(this);
+  }
+
+  // ===========================================================================
+  // Rehydration
+  // ===========================================================================
+
+  /**
+   * Reconstructs a persisted SessionExpiredEvent.
+   *
+   * Original metadata is preserved, including:
+   *
+   * - eventId;
+   * - eventTimestamp;
+   * - correlationId;
+   * - causationId;
+   * - eventVersion;
+   * - eventSchemaVersion;
+   * - producerPlatform.
+   */
+  public static rehydrate(
+    metadata: EventMetadata,
+    payload: SessionExpiredPayload,
+  ): SessionExpiredEvent {
+    if (
+      metadata.aggregateType !== 'Session' ||
+      metadata.eventName !== 'SessionExpired'
+    ) {
+      throw new Error(
+        'Cannot rehydrate SessionExpiredEvent: event metadata identity mismatch',
+      );
+    }
+
+    const sessionId = requireString(
+      metadata.aggregateId,
+      'metadata.aggregateId',
+    );
+
+    const publicId = requireString(payload.publicId, 'publicId');
+
+    const identityPublicId = requireString(
+      payload.identityPublicId,
+      'identityPublicId',
+    );
+
+    const status = requireString(payload.status, 'status');
+
+    const expiresAt = requireDate(payload.expiresAt, 'expiresAt');
+
+    return new SessionExpiredEvent(
+      sessionId,
+      publicId,
+      identityPublicId,
+      status,
+      expiresAt,
+      metadata.correlationId,
+      metadata.causationId,
+      metadata,
+    );
   }
 
   // ===========================================================================

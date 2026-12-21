@@ -47,7 +47,6 @@
 // The repository never loads or resolves the Identity aggregate.
 //
 // -----------------------------------------------------------------------------
-//
 // Persistence uniqueness:
 //
 // Prisma schema:
@@ -61,6 +60,37 @@
 //     identityPublicId_fingerprint
 //
 // which must be used for fingerprint-based unique lookups.
+//
+// -----------------------------------------------------------------------------
+//
+// TRANSACTION PARTICIPATION:
+//
+// This repository does NOT create its own Prisma transactions.
+//
+// PrismaTransactionContext determines which Prisma client is currently
+// available:
+//
+//     UnitOfWork
+//         │
+//         ▼
+//     PrismaUnitOfWork
+//         │
+//         ▼
+//     Prisma $transaction(tx)
+//         │
+//         ▼
+//     PrismaTransactionContext
+//         │
+//         ▼
+//     PrismaDeviceRepository
+//
+// When called inside a UnitOfWork, all operations use the transaction-scoped
+// Prisma client.
+//
+// When called outside a UnitOfWork, the context falls back to PrismaService.
+//
+// The repository therefore remains a transaction participant, never a
+// transaction owner.
 //
 // -----------------------------------------------------------------------------
 //
@@ -80,10 +110,13 @@
 import { Injectable } from '@nestjs/common';
 
 // -----------------------------------------------------------------------------
-// Prisma
+// Transaction Context
 // -----------------------------------------------------------------------------
 
-import { PrismaService } from '../../../../../../infrastructure/database/prisma/prisma.service';
+import {
+  PrismaTransactionContext,
+  type PrismaClientLike,
+} from '../../../../../../infrastructure/database/prisma/prisma-transaction.context';
 
 // -----------------------------------------------------------------------------
 // Repository Port
@@ -133,8 +166,10 @@ import { DevicePrismaMapper } from '../mappers/device-prisma.mapper';
  *
  * The Identity public identifier remains an opaque cross-aggregate reference.
  *
- * Prisma access is provided through the application's NestJS-managed
- * PrismaService.
+ * The repository is deliberately transaction-context aware.
+ *
+ * It does not create transactions itself because Device operations can
+ * participate in larger application workflows such as authentication.
  */
 @Injectable()
 export class PrismaDeviceRepository implements DeviceRepository {
@@ -143,9 +178,35 @@ export class PrismaDeviceRepository implements DeviceRepository {
   // ===========================================================================
 
   /**
-   * Creates a Prisma-backed Device repository.
+   * Resolves the Prisma client through the ambient transaction context.
+   *
+   * Inside UnitOfWork:
+   *
+   *     Prisma.TransactionClient
+   *
+   * Outside UnitOfWork:
+   *
+   *     PrismaService
    */
-  public constructor(private readonly prisma: PrismaService) {}
+  public constructor(
+    private readonly transactionContext: PrismaTransactionContext,
+  ) {}
+
+  // ===========================================================================
+  // Current Prisma Client
+  // ===========================================================================
+
+  /**
+   * Returns the Prisma client appropriate for the current execution context.
+   *
+   * This is the critical transaction boundary for this repository.
+   *
+   * The repository does not need to know whether the current operation is
+   * running inside or outside a UnitOfWork.
+   */
+  private get prisma(): PrismaClientLike {
+    return this.transactionContext.getClient();
+  }
 
   // ===========================================================================
   // Persistence
@@ -159,6 +220,11 @@ export class PrismaDeviceRepository implements DeviceRepository {
    *
    * Domain value objects are converted into persistence primitives by the
    * DevicePrismaMapper.
+   *
+   * No repository-owned transaction is created.
+   *
+   * When called inside PrismaUnitOfWork, this operation participates in the
+   * caller's active Prisma transaction.
    */
   public async save(device: DeviceAggregate): Promise<void> {
     if (device === undefined) {
@@ -207,6 +273,8 @@ export class PrismaDeviceRepository implements DeviceRepository {
    * Deletion policy belongs to the application/domain workflow.
    *
    * The repository only performs the persistence operation.
+   *
+   * No repository-owned transaction is created.
    */
   public async delete(device: DeviceAggregate): Promise<void> {
     if (device === undefined) {

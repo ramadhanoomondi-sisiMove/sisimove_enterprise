@@ -2,191 +2,65 @@
 // Verification Request — Submit Handler
 // -----------------------------------------------------------------------------
 //
-// Application orchestrator for the user-facing verification evidence
-// submission operation.
+// Application orchestrator for user-facing verification evidence submission.
 //
-// User-facing operation:
+// Workflow:
 //
-//     Submit Verification Request
+// 1. Validate the submission command.
+// 2. Resolve and validate Asset metadata.
+// 3. Upload one private Asset through UploadAssetHandler.
+// 4. Start the application UnitOfWork.
+// 5. Resolve or create the Verification aggregate through its command handler.
+// 6. Create and submit the VerificationRequest through its command handler.
+// 7. For PROFILE_PHOTO only, link the same Asset to TravellerProfile.avatar.
+// 8. Reload and return the complete Verification aggregate.
 //
-// The caller supplies:
+// Transaction boundary:
 //
-//     - verification request type;
-//     - physical evidence.
+// - Physical storage upload occurs before the database transaction.
+// - Verification creation, request creation, avatar linking, and final reload
+//   occur inside one UnitOfWork.
 //
-// The authenticated Identity is supplied by the security/application boundary.
+// The storage upload cannot participate in the Prisma transaction. If the
+// database transaction fails after upload, the Asset remains private and may
+// require a separate Asset cleanup/compensation workflow. This handler does
+// not pretend that an external storage operation can be rolled back by Prisma.
 //
-// The caller does NOT supply:
+// Aggregate boundaries:
 //
-//     - identityPublicId;
-//     - verificationPublicId;
-//     - assetPublicId;
-//     - verificationRequestPublicId.
+// - AssetAggregate owns Asset metadata, ownership, storage lifecycle, and
+//   visibility.
+// - VerificationAggregate owns VerificationRequest and evidence review state.
+// - TravellerProfile aggregate owns its avatar reference.
 //
-// The application creates and connects the required resources:
+// This handler coordinates existing application handlers. It does not
+// construct or mutate any of those aggregates or their entities directly.
 //
-//     1. Upload Asset
-//     2. Create Verification when required
-//     3. Create Verification Request
+// IMPORTANT PRIVACY RULE:
 //
-// -----------------------------------------------------------------------------
-//
-// Application flow:
-//
-// SubmitVerificationRequestCommand
-//             │
-//             ▼
-//     UploadAssetHandler
-//             │
-//             ├── AssetStoragePort
-//             │
-//             └── CreateAssetHandler
-//                     │
-//                     ▼
-//               AssetAggregate
-//                     │
-//                     ▼
-//                AssetPublicId
-//                     │
-//                     ▼
-//        VerificationRepository
-//             │
-//             ├── existing Verification
-//             │
-//             └── missing Verification
-//                    │
-//                    ▼
-//        CreateVerificationHandler
-//                    │
-//                    ▼
-//          VerificationAggregate
-//                    │
-//                    ▼
-// CreateVerificationRequestHandler
-//                    │
-//                    ▼
-//       VerificationRequest PENDING
-//                    │
-//                    ▼
-//        VerificationRepository
-//                    │
-//                    ▼
-//          Completed Verification
-//
-// -----------------------------------------------------------------------------
-//
-// Responsibilities:
-//
-// - validate the application command;
-// - resolve Asset metadata from the verification request type;
-// - generate the Asset object key;
-// - resolve the configured Asset storage provider;
-// - construct Asset value objects;
-// - initiate Asset upload through UploadAssetHandler;
-// - obtain the resulting Asset public identity;
-// - resolve the Identity's Verification aggregate;
-// - create Verification when it does not exist;
-// - create the VerificationRequest through
-//   CreateVerificationRequestHandler;
-// - reload the completed Verification aggregate;
-// - return the completed Verification aggregate and Asset public identity.
-//
-// -----------------------------------------------------------------------------
-//
-// This handler is an ORCHESTRATOR.
-//
-// It does NOT:
-//
-// - construct VerificationAggregate;
-// - construct VerificationRequestEntity;
-// - construct AssetEntity;
-// - access Prisma directly;
-// - access AssetStoragePort directly;
-// - access physical storage directly;
-// - access storage SDKs;
-// - mutate VerificationEntity directly;
-// - mutate Identity;
-// - approve Verification;
-// - reject Verification;
-// - reopen Verification;
-// - expire Verification;
-// - revoke Verification;
-// - approve VerificationRequest;
-// - reject VerificationRequest;
-// - cancel VerificationRequest;
-// - emit domain events directly;
-// - generate VerificationPublicId;
-// - generate VerificationRequestPublicId;
-// - generate AssetPublicId;
-// - generate internal persistence identifiers.
-//
-// Specialized application handlers remain responsible for their own
-// operations.
-//
-// -----------------------------------------------------------------------------
-//
-// Architectural boundary:
-//
-//     Identity Domain
-//          │
-//          │ Asset public identity only
-//          ▼
-//     Assets Domain
-//
-// The internal Asset persistence identifier never crosses the bounded-context
-// boundary.
-//
-// -----------------------------------------------------------------------------
-//
-// IMPORTANT:
-//
-// VerificationRequest does not own the physical uploaded file.
-//
-// The Asset belongs to the Assets bounded context.
-//
-// VerificationRequest stores only the opaque Asset public identity required
-// to identify the submitted evidence.
-//
-// -----------------------------------------------------------------------------
-
-// -----------------------------------------------------------------------------
-// NestJS
+// All verification Assets are uploaded PRIVATE.
+// Only an approved PROFILE_PHOTO may later be made PUBLIC by the approval
+// workflow. GOVERNMENT_ID and DRIVER_LICENSE Assets remain private.
 // -----------------------------------------------------------------------------
 
 import { Inject, Injectable } from '@nestjs/common';
-
-// -----------------------------------------------------------------------------
-// Node.js
-// -----------------------------------------------------------------------------
-
 import { randomUUID } from 'node:crypto';
 
-// -----------------------------------------------------------------------------
-// Foundation — Application
-// -----------------------------------------------------------------------------
-
 import type { CommandHandler } from '../../../../foundation/kernel/application/command-handler';
+import type { UnitOfWork } from '../../../../foundation/persistence/unit-of-work.interface';
+
+import UNIT_OF_WORK from '@foundation/persistence/unit-of-work.token';
 
 // -----------------------------------------------------------------------------
-// Assets — Application Tokens
+// Assets — Application
 // -----------------------------------------------------------------------------
 
 import { ASSET_TOKENS } from '../../../assets/application/asset.tokens';
-
-// -----------------------------------------------------------------------------
-// Assets — Commands
-// -----------------------------------------------------------------------------
-
 import { UploadAssetCommand } from '../../../assets/application/commands/upload-asset.command';
-
-// -----------------------------------------------------------------------------
-// Assets — Application Handler
-// -----------------------------------------------------------------------------
-
 import type { UploadAssetHandler } from '../../../assets/application/command-handlers/upload-asset.handler';
 
 // -----------------------------------------------------------------------------
-// Assets — Value Objects
+// Assets — Domain
 // -----------------------------------------------------------------------------
 
 import {
@@ -202,50 +76,39 @@ import {
 } from '../../../assets/domain/value-objects';
 
 // -----------------------------------------------------------------------------
-// Identity — Tokens
+// Identity — Application
 // -----------------------------------------------------------------------------
 
 import { IDENTITY_TOKENS } from '../identity.tokens';
 
-// -----------------------------------------------------------------------------
-// Identity — Commands
-// -----------------------------------------------------------------------------
-
 import { CreateVerificationCommand } from '../commands/create-verification.command';
-
 import { CreateVerificationRequestCommand } from '../commands/create-verification-request.command';
-
 import { SubmitVerificationRequestCommand } from '../commands/submit-verification-request.command';
 
-// -----------------------------------------------------------------------------
-// Identity — Application Handlers
-// -----------------------------------------------------------------------------
-
 import type { CreateVerificationHandler } from './create-verification.handler';
-
 import type { CreateVerificationRequestHandler } from './create-verification-request.handler';
 
 // -----------------------------------------------------------------------------
-// Verification — Aggregate
+// Social — Application
+// -----------------------------------------------------------------------------
+
+import { TRAVELLER_PROFILE_TOKENS } from '../../../social/application/traveller-profile.tokens';
+
+import { ChangeTravellerProfileAvatarCommand } from '../../../social/application/commands';
+import { GetTravellerProfileByMemberPublicIdQuery } from '../../../social/application/queries';
+
+import type { ChangeTravellerProfileAvatarHandler } from '../../../social/application/handlers';
+import type { GetTravellerProfileByMemberPublicIdQueryHandler } from '../../../social/application/query-handlers';
+
+// -----------------------------------------------------------------------------
+// Verification — Domain
 // -----------------------------------------------------------------------------
 
 import type { VerificationAggregate } from '../../domain/aggregates/verification.aggregate';
 
-// -----------------------------------------------------------------------------
-// Verification — Repository
-// -----------------------------------------------------------------------------
-
 import type { VerificationRepository } from '../../domain/repositories/verification.repository';
 
-// -----------------------------------------------------------------------------
-// Verification — Exceptions
-// -----------------------------------------------------------------------------
-
 import { VerificationInvariantException } from '../../domain/exceptions/verification-invariant.exception';
-
-// -----------------------------------------------------------------------------
-// Verification — Value Objects
-// -----------------------------------------------------------------------------
 
 import {
   VerificationRequestAssetPublicId,
@@ -256,15 +119,6 @@ import {
 // Result
 // =============================================================================
 
-/**
- * Result of submitting verification evidence.
- *
- * The Verification aggregate is returned after the VerificationRequest has
- * been persisted.
- *
- * The Asset public identity is returned separately because the Asset belongs
- * to the Assets bounded context.
- */
 export interface SubmitVerificationRequestResult {
   readonly verification: VerificationAggregate;
   readonly assetPublicId: string;
@@ -274,39 +128,17 @@ export interface SubmitVerificationRequestResult {
 // Handler
 // =============================================================================
 
-/**
- * Orchestrates the user-facing verification request submission workflow.
- *
- * User intent:
- *
- *     "Submit my verification evidence."
- *
- * The authenticated identity determines which Verification aggregate owns
- * the request.
- *
- * The caller does not need to create an Asset, create a Verification, or
- * create a VerificationRequest independently.
- */
 @Injectable()
 export class SubmitVerificationRequestHandler implements CommandHandler<
   SubmitVerificationRequestCommand,
   SubmitVerificationRequestResult
 > {
-  // ===========================================================================
-  // Constructor
-  // ===========================================================================
-
   public constructor(
-    // -------------------------------------------------------------------------
-    // Assets
-    // -------------------------------------------------------------------------
+    @Inject(UNIT_OF_WORK)
+    private readonly unitOfWork: UnitOfWork,
 
     @Inject(ASSET_TOKENS.COMMAND_HANDLERS.UPLOAD_ASSET)
     private readonly uploadAssetHandler: UploadAssetHandler,
-
-    // -------------------------------------------------------------------------
-    // Verification
-    // -------------------------------------------------------------------------
 
     @Inject(IDENTITY_TOKENS.COMMAND_HANDLERS.CREATE_VERIFICATION)
     private readonly createVerificationHandler: CreateVerificationHandler,
@@ -316,46 +148,30 @@ export class SubmitVerificationRequestHandler implements CommandHandler<
 
     @Inject(IDENTITY_TOKENS.REPOSITORIES.VERIFICATION)
     private readonly verificationRepository: VerificationRepository,
+
+    @Inject(TRAVELLER_PROFILE_TOKENS.QUERY_HANDLERS.GET_BY_MEMBER_PUBLIC_ID)
+    private readonly getTravellerProfileByMemberPublicIdQueryHandler: GetTravellerProfileByMemberPublicIdQueryHandler,
+
+    @Inject(TRAVELLER_PROFILE_TOKENS.COMMAND_HANDLERS.CHANGE_AVATAR)
+    private readonly changeTravellerProfileAvatarHandler: ChangeTravellerProfileAvatarHandler,
   ) {}
 
   // ===========================================================================
   // Execute
   // ===========================================================================
 
-  /**
-   * Executes the complete verification request submission workflow.
-   *
-   * The operation is intentionally identity-driven.
-   *
-   * The Verification aggregate is resolved from the authenticated identity
-   * rather than from a client-supplied Verification public ID.
-   */
   public async execute(
     command: SubmitVerificationRequestCommand,
   ): Promise<SubmitVerificationRequestResult> {
-    // =========================================================================
-    // 1. Validate command
-    // =========================================================================
-
     this.validateCommand(command);
-
-    // =========================================================================
-    // 2. Resolve Asset metadata
-    // =========================================================================
 
     const assetMetadata = this.resolveAssetMetadata(
       command.type,
       command.mimeType,
     );
 
-    // =========================================================================
-    // 3. Create Asset value objects
-    // =========================================================================
-
     const objectKey = AssetObjectKey.create(randomUUID());
-
     const mimeType = AssetMimeType.create(command.mimeType);
-
     const sizeBytes = AssetSizeBytes.create(command.sizeBytes);
 
     const originalFilename = this.createOriginalFilename(
@@ -364,22 +180,16 @@ export class SubmitVerificationRequestHandler implements CommandHandler<
 
     const storageProvider = this.resolveStorageProvider();
 
-    // =========================================================================
-    // 4. Upload Asset
-    // =========================================================================
+    // -------------------------------------------------------------------------
+    // 1. Upload one private Asset outside the database transaction.
+    // -------------------------------------------------------------------------
     //
-    // UploadAssetHandler owns the complete Asset upload operation:
+    // The Asset upload handler owns the Asset aggregate and storage operation.
+    // The returned Asset public ID is reused by VerificationRequest and, for a
+    // profile photo, TravellerProfile.avatarAssetPublicId.
     //
-    //     physical content
-    //           ↓
-    //     AssetStoragePort
-    //           ↓
-    //     CreateAssetHandler
-    //           ↓
-    //     AssetAggregate
-    //
-    // This orchestrator does not access physical storage directly.
-    // =========================================================================
+    // No second Asset and no second upload are created.
+    // -------------------------------------------------------------------------
 
     const uploadedAsset = await this.uploadAssetHandler.execute(
       new UploadAssetCommand(
@@ -399,15 +209,6 @@ export class SubmitVerificationRequestHandler implements CommandHandler<
       ),
     );
 
-    // =========================================================================
-    // 5. Obtain Asset public identity
-    // =========================================================================
-    //
-    // Only the Asset public identity crosses into the Verification context.
-    //
-    // No internal Asset persistence identifier crosses the boundary.
-    // =========================================================================
-
     if (
       uploadedAsset.publicId === undefined ||
       uploadedAsset.publicId === null
@@ -421,101 +222,141 @@ export class SubmitVerificationRequestHandler implements CommandHandler<
       uploadedAsset.publicId.value,
     );
 
-    // =========================================================================
-    // 6. Resolve Verification
-    // =========================================================================
+    // -------------------------------------------------------------------------
+    // 2. Execute database-backed operations atomically.
+    // -------------------------------------------------------------------------
     //
-    // Verification is one-to-one with Identity.
-    //
-    // The applicant does not have to create the Verification separately.
-    // =========================================================================
+    // The called command/query handlers use repositories that participate in
+    // this ambient UnitOfWork transaction. They do not create nested database
+    // transactions.
+    // -------------------------------------------------------------------------
 
-    let verification = await this.verificationRepository.findByIdentityPublicId(
-      command.identityPublicId,
-    );
+    return this.unitOfWork.execute(async () => {
+      // -----------------------------------------------------------------------
+      // 2.1 Resolve Verification through its repository.
+      // -----------------------------------------------------------------------
 
-    // =========================================================================
-    // 7. Create Verification when required
-    // =========================================================================
-    //
-    // Creation remains delegated to CreateVerificationHandler.
-    //
-    // This orchestrator only decides whether creation is required.
-    // =========================================================================
+      let verification =
+        await this.verificationRepository.findByIdentityPublicId(
+          command.identityPublicId,
+        );
 
-    if (verification === null) {
-      verification = await this.createVerification(command);
+      // -----------------------------------------------------------------------
+      // 2.2 Create Verification when it does not yet exist.
+      // -----------------------------------------------------------------------
+
+      if (verification === null) {
+        verification = await this.createVerification(command);
+      }
+
+      this.assertIdentityConsistency(
+        verification,
+        command.identityPublicId.value,
+      );
+
+      // -----------------------------------------------------------------------
+      // 2.3 Create and submit the request through its command handler.
+      // -----------------------------------------------------------------------
+      //
+      // The handler delegates request construction, lifecycle validation,
+      // uniqueness, aggregate ownership, and domain-event recording to
+      // VerificationAggregate.createRequest().
+      // -----------------------------------------------------------------------
+
+      await this.createVerificationRequestHandler.execute(
+        new CreateVerificationRequestCommand(
+          command.identityPublicId,
+          command.type,
+          assetPublicId,
+          command.correlationId,
+          command.causationId,
+          command.submittedAt,
+        ),
+      );
+
+      // -----------------------------------------------------------------------
+      // 2.4 Link the same Asset as the Traveller Profile avatar when applicable.
+      // -----------------------------------------------------------------------
+      //
+      // This happens while the Asset is still PRIVATE.
+      //
+      // The authenticated owner must be able to retrieve their own pending
+      // avatar through the owner-authorized private Asset path. This operation
+      // does not make the Asset publicly readable.
+      // -----------------------------------------------------------------------
+
+      if (command.type.isProfilePhoto()) {
+        await this.linkUploadedProfilePhotoAsAvatar(
+          command,
+          assetPublicId.value,
+        );
+      }
+
+      // -----------------------------------------------------------------------
+      // 2.5 Reload the complete aggregate inside the UnitOfWork.
+      // -----------------------------------------------------------------------
+
+      const completedVerification =
+        await this.verificationRepository.findByIdentityPublicId(
+          command.identityPublicId,
+        );
+
+      if (completedVerification === null) {
+        throw new VerificationInvariantException(
+          `Verification was not found after verification request submission for identity ${command.identityPublicId.value}.`,
+        );
+      }
+
+      this.assertIdentityConsistency(
+        completedVerification,
+        command.identityPublicId.value,
+      );
+
+      return {
+        verification: completedVerification,
+        assetPublicId: assetPublicId.value,
+      };
+    });
+  }
+
+  // ===========================================================================
+  // Link Uploaded Profile Photo
+  // ===========================================================================
+
+  /**
+   * Links the uploaded profile-photo Asset to the authenticated member's
+   * Traveller Profile using the existing application query and command
+   * handlers.
+   *
+   * The same Asset public ID is already stored in VerificationRequest.
+   * TravellerProfile is not accessed or mutated directly.
+   */
+  private async linkUploadedProfilePhotoAsAvatar(
+    command: SubmitVerificationRequestCommand,
+    assetPublicId: string,
+  ): Promise<void> {
+    const travellerProfile =
+      await this.getTravellerProfileByMemberPublicIdQueryHandler.execute(
+        new GetTravellerProfileByMemberPublicIdQuery(
+          command.identityPublicId.value,
+        ),
+      );
+
+    if (travellerProfile === null) {
+      throw new VerificationInvariantException(
+        `Traveller Profile was not found for identity ${command.identityPublicId.value} while linking the submitted profile photo.`,
+      );
     }
 
-    // =========================================================================
-    // 8. Verify aggregate identity
-    // =========================================================================
-
-    this.assertIdentityConsistency(
-      verification,
-      command.identityPublicId.value,
-    );
-
-    // =========================================================================
-    // 9. Create Verification Request
-    // =========================================================================
-    //
-    // The Asset already exists.
-    //
-    // The VerificationRequest receives only its public identity.
-    //
-    // Physical file content never enters the Verification domain.
-    // =========================================================================
-
-    await this.createVerificationRequestHandler.execute(
-      new CreateVerificationRequestCommand(
-        command.identityPublicId,
-        command.type,
+    await this.changeTravellerProfileAvatarHandler.execute(
+      new ChangeTravellerProfileAvatarCommand(
+        travellerProfile.profile.publicId.value,
         assetPublicId,
         command.correlationId,
+        command.identityPublicId.value,
         command.causationId,
-        command.submittedAt,
       ),
     );
-
-    // =========================================================================
-    // 10. Reload completed Verification aggregate
-    // =========================================================================
-    //
-    // CreateVerificationRequestHandler intentionally returns void.
-    //
-    // Reloading therefore obtains the persisted aggregate including the
-    // newly-created VerificationRequest.
-    // =========================================================================
-
-    const completedVerification =
-      await this.verificationRepository.findByIdentityPublicId(
-        command.identityPublicId,
-      );
-
-    if (completedVerification === null) {
-      throw new VerificationInvariantException(
-        `Verification was not found after verification request submission for identity ${command.identityPublicId.value}.`,
-      );
-    }
-
-    // =========================================================================
-    // 11. Final identity consistency check
-    // =========================================================================
-
-    this.assertIdentityConsistency(
-      completedVerification,
-      command.identityPublicId.value,
-    );
-
-    // =========================================================================
-    // 12. Return result
-    // =========================================================================
-
-    return {
-      verification: completedVerification,
-      assetPublicId: assetPublicId.value,
-    };
   }
 
   // ===========================================================================
@@ -523,11 +364,10 @@ export class SubmitVerificationRequestHandler implements CommandHandler<
   // ===========================================================================
 
   /**
-   * Validates application-level command requirements.
+   * Validates application-level requirements.
    *
-   * Transport validation remains in the HTTP layer.
-   *
-   * Domain validation remains in the domain model.
+   * Transport-specific validation remains in the HTTP layer. Domain
+   * invariants remain in the domain model.
    */
   private validateCommand(command: SubmitVerificationRequestCommand): void {
     if (command === undefined || command === null) {
@@ -536,13 +376,16 @@ export class SubmitVerificationRequestHandler implements CommandHandler<
       );
     }
 
-    if (command.identityPublicId === undefined) {
+    if (
+      command.identityPublicId === undefined ||
+      command.identityPublicId === null
+    ) {
       throw new VerificationInvariantException(
         'Submit verification request identity public ID is required.',
       );
     }
 
-    if (command.type === undefined) {
+    if (command.type === undefined || command.type === null) {
       throw new VerificationInvariantException(
         'Submit verification request type is required.',
       );
@@ -554,21 +397,48 @@ export class SubmitVerificationRequestHandler implements CommandHandler<
       );
     }
 
-    if (!command.mimeType?.trim()) {
+    if (
+      typeof command.mimeType !== 'string' ||
+      command.mimeType.trim().length === 0
+    ) {
       throw new VerificationInvariantException(
         'Submit verification request MIME type is required.',
       );
     }
 
-    if (!Number.isSafeInteger(command.sizeBytes) || command.sizeBytes < 0) {
+    if (!Number.isSafeInteger(command.sizeBytes) || command.sizeBytes <= 0) {
       throw new VerificationInvariantException(
-        'Submit verification request sizeBytes must be a non-negative safe integer.',
+        'Submit verification request sizeBytes must be a positive safe integer.',
       );
     }
 
-    if (!command.correlationId?.trim()) {
+    if (
+      typeof command.correlationId !== 'string' ||
+      command.correlationId.trim().length === 0
+    ) {
       throw new VerificationInvariantException(
         'Submit verification request correlationId is required.',
+      );
+    }
+
+    if (
+      command.submittedAt !== undefined &&
+      command.submittedAt !== null &&
+      (!(command.submittedAt instanceof Date) ||
+        Number.isNaN(command.submittedAt.getTime()))
+    ) {
+      throw new VerificationInvariantException(
+        'Verification request submission timestamp must be a valid date.',
+      );
+    }
+
+    if (
+      command.originalFilename !== undefined &&
+      command.originalFilename !== null &&
+      typeof command.originalFilename !== 'string'
+    ) {
+      throw new VerificationInvariantException(
+        'Verification request original filename must be a string.',
       );
     }
   }
@@ -578,7 +448,7 @@ export class SubmitVerificationRequestHandler implements CommandHandler<
   // ===========================================================================
 
   /**
-   * Delegates Verification creation to the dedicated application handler.
+   * Delegates Verification creation to its dedicated application handler.
    */
   private async createVerification(
     command: SubmitVerificationRequestCommand,
@@ -597,10 +467,6 @@ export class SubmitVerificationRequestHandler implements CommandHandler<
   // Identity Consistency
   // ===========================================================================
 
-  /**
-   * Ensures that the resolved Verification belongs to the authenticated
-   * identity that initiated the operation.
-   */
   private assertIdentityConsistency(
     verification: VerificationAggregate,
     expectedIdentityPublicId: string,
@@ -616,10 +482,6 @@ export class SubmitVerificationRequestHandler implements CommandHandler<
   // Original Filename
   // ===========================================================================
 
-  /**
-   * Converts an optional transport filename into the Asset domain value
-   * object.
-   */
   private createOriginalFilename(
     originalFilename: string | undefined,
   ): AssetOriginalFilename | undefined {
@@ -636,13 +498,6 @@ export class SubmitVerificationRequestHandler implements CommandHandler<
   // Asset Metadata
   // ===========================================================================
 
-  /**
-   * Resolves Asset metadata from the verification request semantics.
-   *
-   * Request type determines the semantic category.
-   *
-   * MIME type determines the physical AssetType.
-   */
   private resolveAssetMetadata(
     requestType: VerificationRequestType,
     mimeType: string,
@@ -652,7 +507,7 @@ export class SubmitVerificationRequestHandler implements CommandHandler<
     readonly bucket: AssetBucket;
   } {
     return {
-      type: this.resolveAssetType(mimeType),
+      type: this.resolveAssetType(requestType, mimeType),
       category: this.resolveAssetCategory(requestType),
       bucket: AssetBucket.create(
         process.env.ASSET_STORAGE_BUCKET?.trim() || 'assets',
@@ -664,12 +519,6 @@ export class SubmitVerificationRequestHandler implements CommandHandler<
   // Asset Category
   // ===========================================================================
 
-  /**
-   * Maps VerificationRequestType to AssetCategory.
-   *
-   * VerificationRequestType is a ValueObject, therefore its predicates are
-   * used instead of comparing the ValueObject instance with primitive strings.
-   */
   private resolveAssetCategory(
     requestType: VerificationRequestType,
   ): AssetCategory {
@@ -695,58 +544,41 @@ export class SubmitVerificationRequestHandler implements CommandHandler<
   // ===========================================================================
 
   /**
-   * Resolves the physical AssetType from the MIME type.
+   * Verification evidence accepts images and PDF documents only.
    *
-   * Request type answers:
-   *
-   *     "Why is this evidence being submitted?"
-   *
-   * MIME type answers:
-   *
-   *     "What kind of physical asset was uploaded?"
+   * Profile photos must be images. Government ID and driving licence evidence
+   * may be supplied as an image or PDF. Audio, video, text, and arbitrary
+   * "other" files are not accepted by this use case.
    */
-  private resolveAssetType(mimeType: string): AssetType {
+  private resolveAssetType(
+    requestType: VerificationRequestType,
+    mimeType: string,
+  ): AssetType {
     const normalizedMimeType = mimeType.trim().toLowerCase();
 
     if (normalizedMimeType.startsWith('image/')) {
       return AssetType.image();
     }
 
-    if (normalizedMimeType.startsWith('video/')) {
-      return AssetType.video();
-    }
+    if (normalizedMimeType === 'application/pdf') {
+      if (requestType.isProfilePhoto()) {
+        throw new VerificationInvariantException(
+          'Profile photo verification requires an image file.',
+        );
+      }
 
-    if (normalizedMimeType.startsWith('audio/')) {
-      return AssetType.audio();
-    }
-
-    if (
-      normalizedMimeType === 'application/pdf' ||
-      normalizedMimeType.startsWith('text/') ||
-      normalizedMimeType.startsWith('application/msword') ||
-      normalizedMimeType.startsWith(
-        'application/vnd.openxmlformats-officedocument.',
-      )
-    ) {
       return AssetType.document();
     }
 
-    return AssetType.other();
+    throw new VerificationInvariantException(
+      `MIME type "${normalizedMimeType}" is not supported for ${requestType.value} verification evidence.`,
+    );
   }
 
   // ===========================================================================
   // Storage Provider
   // ===========================================================================
 
-  /**
-   * Resolves the configured Asset storage provider.
-   *
-   * Only providers represented by the frozen AssetStorageProvider value object
-   * are accepted.
-   *
-   * BUNNY is intentionally not referenced here because it is not part of the
-   * frozen AssetStorageProvider domain contract.
-   */
   private resolveStorageProvider(): AssetStorageProvider {
     const configuredProvider = (process.env.ASSET_STORAGE_PROVIDER ?? 'LOCAL')
       .trim()
@@ -778,9 +610,5 @@ export class SubmitVerificationRequestHandler implements CommandHandler<
     }
   }
 }
-
-// -----------------------------------------------------------------------------
-// Default Export
-// -----------------------------------------------------------------------------
 
 export default SubmitVerificationRequestHandler;

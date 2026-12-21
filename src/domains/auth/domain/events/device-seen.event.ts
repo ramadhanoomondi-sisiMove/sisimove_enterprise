@@ -1,54 +1,12 @@
 // -----------------------------------------------------------------------------
 // Device — Seen Domain Event
 // -----------------------------------------------------------------------------
-//
-// Raised when a Device aggregate is observed or encountered again.
-//
-// The event records a security-safe observation of the Device and updates the
-// domain history associated with the Device without exposing authentication
-// credentials, secrets, or sensitive device material.
-//
+
 // -----------------------------------------------------------------------------
-//
-// Aggregate:
-//
-// DeviceAggregate
-// └── DeviceEntity
-//
+// Foundation
 // -----------------------------------------------------------------------------
-//
-// Security boundary:
-//
-// This event intentionally excludes:
-//
-// - raw refresh tokens;
-// - refresh-token hashes;
-// - access tokens;
-// - passwords;
-// - password hashes;
-// - OTP values;
-// - OTP hashes;
-// - recovery tokens;
-// - authentication credentials;
-// - device secrets;
-// - cryptographic material;
-// - other authentication secrets.
-//
-// Device context is included only when explicitly represented by safe,
-// approved event fields.
-//
-// -----------------------------------------------------------------------------
-//
-// Event data:
-//
-// - Device public identity;
-// - Identity public identity;
-// - Device status;
-// - observation timestamp.
-//
-// Aggregate internal identity remains in DomainEvent.metadata.
-//
-// -----------------------------------------------------------------------------
+
+import type { EventMetadata } from '../../../../foundation/kernel/domain/domain-event';
 
 // -----------------------------------------------------------------------------
 // Device
@@ -76,13 +34,118 @@ export class DeviceSeenEvent extends DeviceDomainEvent {
     public readonly publicId: string,
     public readonly identityPublicId: string,
     public readonly status: string,
-    public readonly seenAt: Date,
-    correlationId: string,
+    seenAt: Date,
+    correlationId?: string,
     causationId?: string,
+    eventVersion = 1,
+    eventSchemaVersion = '1.0.0',
+    restoredMetadata?: EventMetadata,
   ) {
-    super(deviceId, 'Device', 'DeviceSeen', correlationId, causationId);
+    super(
+      deviceId,
+      'Device',
+      'DeviceSeen',
+      correlationId,
+      causationId,
+      eventVersion,
+      eventSchemaVersion,
+      restoredMetadata,
+    );
+
+    this.seenAt = new Date(seenAt.getTime());
 
     Object.freeze(this);
+  }
+
+  // ===========================================================================
+  // Properties
+  // ===========================================================================
+
+  public readonly seenAt: Date;
+
+  // ===========================================================================
+  // Rehydration
+  // ===========================================================================
+
+  /**
+   * Reconstructs a DeviceSeenEvent from persisted event metadata and payload.
+   *
+   * The original event metadata is preserved during reconstruction.
+   */
+  public static rehydrate(
+    metadata: EventMetadata,
+    payload: Record<string, unknown>,
+  ): DeviceSeenEvent {
+    if (!metadata || typeof metadata !== 'object') {
+      throw new Error('DeviceSeenEvent rehydration requires metadata.');
+    }
+
+    if (metadata.aggregateType !== 'Device') {
+      throw new Error('DeviceSeenEvent requires aggregate type Device.');
+    }
+
+    if (metadata.eventName !== 'DeviceSeen') {
+      throw new Error('DeviceSeenEvent received an invalid event name.');
+    }
+
+    if (
+      typeof metadata.aggregateId !== 'string' ||
+      metadata.aggregateId.trim().length === 0
+    ) {
+      throw new Error('DeviceSeenEvent requires a valid aggregate ID.');
+    }
+
+    if (!Number.isInteger(metadata.eventVersion) || metadata.eventVersion < 1) {
+      throw new Error('DeviceSeenEvent requires a valid event version.');
+    }
+
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new Error('DeviceSeenEvent requires a valid payload.');
+    }
+
+    const publicId = payload.publicId;
+    const identityPublicId = payload.identityPublicId;
+    const status = payload.status;
+    const seenAt = payload.seenAt;
+
+    if (typeof publicId !== 'string' || publicId.trim().length === 0) {
+      throw new Error('DeviceSeenEvent payload requires publicId.');
+    }
+
+    if (
+      typeof identityPublicId !== 'string' ||
+      identityPublicId.trim().length === 0
+    ) {
+      throw new Error('DeviceSeenEvent payload requires identityPublicId.');
+    }
+
+    if (typeof status !== 'string' || status.trim().length === 0) {
+      throw new Error('DeviceSeenEvent payload requires a valid status.');
+    }
+
+    const restoredSeenAt =
+      seenAt instanceof Date
+        ? new Date(seenAt.getTime())
+        : typeof seenAt === 'string' || typeof seenAt === 'number'
+          ? new Date(seenAt)
+          : null;
+
+    if (!restoredSeenAt || Number.isNaN(restoredSeenAt.getTime())) {
+      throw new Error('DeviceSeenEvent payload requires a valid seenAt date.');
+    }
+
+    return new DeviceSeenEvent(
+      metadata.aggregateId,
+      publicId,
+      identityPublicId,
+      status,
+      restoredSeenAt,
+      metadata.correlationId,
+      metadata.causationId,
+      metadata.eventVersion,
+      metadata.eventSchemaVersion,
+      metadata,
+    );
   }
 
   // ===========================================================================
@@ -104,7 +167,7 @@ export class DeviceSeenEvent extends DeviceDomainEvent {
       publicId: this.publicId,
       identityPublicId: this.identityPublicId,
       status: this.status,
-      seenAt: this.seenAt,
+      seenAt: this.seenAt.toISOString(),
     };
   }
 }

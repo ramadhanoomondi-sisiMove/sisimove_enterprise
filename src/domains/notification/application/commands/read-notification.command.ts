@@ -9,8 +9,17 @@
 // Responsibilities:
 //
 // - carry the Notification public identity;
+// - carry the authenticated recipient identity when the operation is
+//   recipient-scoped;
 // - carry correlation/causation metadata;
 // - optionally carry the requested read timestamp.
+//
+// Recipient scope:
+//
+// - when recipientPublicId is supplied, the application handler must verify
+//   that the Notification belongs to that recipient;
+// - when recipientPublicId is omitted, the command may be used by an
+//   authorized internal or administrative workflow.
 //
 // This command does NOT:
 //
@@ -19,9 +28,11 @@
 // - validate lifecycle transitions;
 // - access repositories;
 // - access Prisma;
+// - perform ownership verification;
 // - publish domain events.
 //
-// The application handler retrieves the aggregate and delegates the state
+// The application handler retrieves the aggregate, verifies recipient
+// ownership when a recipient scope is supplied, and delegates the state
 // transition to NotificationAggregate.read().
 //
 // -----------------------------------------------------------------------------
@@ -35,6 +46,8 @@ import type { Command } from '../../../../foundation/kernel/application/command'
 // -----------------------------------------------------------------------------
 // Notification — Value Objects
 // -----------------------------------------------------------------------------
+
+import type { NotificationMemberPublicId } from '../../domain/value-objects/notification-member-public-id.vo';
 
 import type { NotificationPublicId } from '../../domain/value-objects/notification-public-id.vo';
 
@@ -51,7 +64,13 @@ export class ReadNotificationCommand implements Command {
     public readonly readAt: Date | undefined = undefined,
 
     public readonly causationId?: string,
+
+    public readonly recipientPublicId?: NotificationMemberPublicId,
   ) {}
 }
+
+// -----------------------------------------------------------------------------
+// Default Export
+// -----------------------------------------------------------------------------
 
 export default ReadNotificationCommand;

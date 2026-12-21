@@ -67,7 +67,38 @@
 //
 // -----------------------------------------------------------------------------
 //
-// Persistence boundary:
+// TRANSACTION PARTICIPATION:
+//
+// This repository does NOT create its own Prisma transactions.
+//
+// PrismaTransactionContext determines which Prisma client is currently
+// available:
+//
+//     UnitOfWork
+//         │
+//         ▼
+//     PrismaUnitOfWork
+//         │
+//         ▼
+//     Prisma $transaction(tx)
+//         │
+//         ▼
+//     PrismaTransactionContext
+//         │
+//         ▼
+//     PrismaRecoveryRepository
+//
+// When called inside a UnitOfWork, all operations use the transaction-scoped
+// Prisma client.
+//
+// When called outside a UnitOfWork, the context falls back to PrismaService.
+//
+// The repository therefore remains a transaction participant, never a
+// transaction owner.
+//
+// -----------------------------------------------------------------------------
+//
+// PERSISTENCE BOUNDARY:
 //
 // Application
 //     │
@@ -83,16 +114,6 @@
 // Prisma
 //
 // -----------------------------------------------------------------------------
-//
-// Infrastructure DI:
-//
-// PrismaService is injected rather than PrismaClient directly.
-//
-// PrismaService is the application's NestJS-managed Prisma lifecycle
-// abstraction. This ensures the repository receives the same configured
-// Prisma instance managed by NestJS.
-//
-// -----------------------------------------------------------------------------
 
 // -----------------------------------------------------------------------------
 // NestJS
@@ -101,10 +122,13 @@
 import { Injectable } from '@nestjs/common';
 
 // -----------------------------------------------------------------------------
-// Prisma
+// Transaction Context
 // -----------------------------------------------------------------------------
 
-import { PrismaService } from '../../../../../../infrastructure/database/prisma/prisma.service';
+import {
+  PrismaTransactionContext,
+  type PrismaClientLike,
+} from '../../../../../../infrastructure/database/prisma/prisma-transaction.context';
 
 // -----------------------------------------------------------------------------
 // Aggregate
@@ -165,28 +189,50 @@ import type { UniqueEntityId } from '../../../../../../foundation/kernel/domain/
  *
  * The Identity public identifier remains an opaque cross-aggregate reference.
  *
- * NestJS owns the repository lifecycle and injects the application's
- * PrismaService instance.
+ * The repository is deliberately transaction-context aware.
+ *
+ * It does not create transactions itself because Recovery operations can
+ * participate in larger application workflows.
  */
 @Injectable()
 export class PrismaRecoveryRepository implements RecoveryRepository {
   // ===========================================================================
-
   // Constructor
-
   // ===========================================================================
 
   /**
-   * Creates a Prisma-backed Recovery repository.
+   * Resolves the Prisma client through the ambient transaction context.
    *
-   * PrismaService is the application's NestJS-managed Prisma dependency.
+   * Inside UnitOfWork:
+   *
+   *     Prisma.TransactionClient
+   *
+   * Outside UnitOfWork:
+   *
+   *     PrismaService
    */
-  public constructor(private readonly prisma: PrismaService) {}
+  public constructor(
+    private readonly transactionContext: PrismaTransactionContext,
+  ) {}
 
   // ===========================================================================
+  // Current Prisma Client
+  // ===========================================================================
 
+  /**
+   * Returns the Prisma client appropriate for the current execution context.
+   *
+   * This is the critical transaction boundary for this repository.
+   *
+   * The repository does not need to know whether the current operation is
+   * running inside or outside a UnitOfWork.
+   */
+  private get prisma(): PrismaClientLike {
+    return this.transactionContext.getClient();
+  }
+
+  // ===========================================================================
   // Persistence
-
   // ===========================================================================
 
   /**
@@ -196,6 +242,11 @@ export class PrismaRecoveryRepository implements RecoveryRepository {
    * by one Recovery upsert.
    *
    * The mapper converts domain value objects into persistence primitives.
+   *
+   * No repository-owned transaction is created.
+   *
+   * When called inside PrismaUnitOfWork, this operation participates in the
+   * caller's active Prisma transaction.
    */
   public async save(aggregate: RecoveryAggregate): Promise<void> {
     if (aggregate === undefined) {
@@ -235,6 +286,8 @@ export class PrismaRecoveryRepository implements RecoveryRepository {
    * Recovery normally relies on terminal lifecycle states rather than
    * physical deletion. Deletion therefore remains an explicit persistence
    * operation.
+   *
+   * No repository-owned transaction is created.
    */
   public async delete(aggregate: RecoveryAggregate): Promise<void> {
     if (aggregate === undefined) {
@@ -249,9 +302,7 @@ export class PrismaRecoveryRepository implements RecoveryRepository {
   }
 
   // ===========================================================================
-
   // Retrieval — Internal Identity
-
   // ===========================================================================
 
   /**
@@ -317,9 +368,7 @@ export class PrismaRecoveryRepository implements RecoveryRepository {
   }
 
   // ===========================================================================
-
   // Retrieval — Public Identity
-
   // ===========================================================================
 
   /**
@@ -367,9 +416,7 @@ export class PrismaRecoveryRepository implements RecoveryRepository {
   }
 
   // ===========================================================================
-
   // Retrieval — Identity
-
   // ===========================================================================
 
   /**
@@ -460,9 +507,7 @@ export class PrismaRecoveryRepository implements RecoveryRepository {
   }
 
   // ===========================================================================
-
   // Retrieval — Status
-
   // ===========================================================================
 
   /**
@@ -552,9 +597,7 @@ export class PrismaRecoveryRepository implements RecoveryRepository {
   }
 
   // ===========================================================================
-
   // Retrieval — Type
-
   // ===========================================================================
 
   /**
@@ -584,9 +627,7 @@ export class PrismaRecoveryRepository implements RecoveryRepository {
   }
 
   // ===========================================================================
-
   // Retrieval — Identity + Type
-
   // ===========================================================================
 
   /**
@@ -664,9 +705,7 @@ export class PrismaRecoveryRepository implements RecoveryRepository {
   }
 
   // ===========================================================================
-
   // Retrieval — Identity + Status
-
   // ===========================================================================
 
   /**
@@ -743,9 +782,7 @@ export class PrismaRecoveryRepository implements RecoveryRepository {
   }
 
   // ===========================================================================
-
   // Retrieval — Identity + Type + Status
-
   // ===========================================================================
 
   /**

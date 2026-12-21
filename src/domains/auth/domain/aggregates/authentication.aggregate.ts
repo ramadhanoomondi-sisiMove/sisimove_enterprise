@@ -400,6 +400,11 @@ export class AuthenticationAggregate extends AggregateRoot<AuthenticationAggrega
   public activate(correlationId: string, causationId?: string): void {
     this.ensureCorrelationId(correlationId);
 
+    // Already active: no transition and no duplicate event.
+    if (this.authentication.isActive()) {
+      return;
+    }
+
     this.authentication.activate();
 
     this.addDomainEvent(

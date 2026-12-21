@@ -145,7 +145,8 @@
 //     "Are these credentials valid for an Identity whose Authentication
 //      account is eligible for credential authentication?"
 //
-// It owns application orchestration.
+// It owns application orchestration and the Unit of Work / transaction context
+// for the complete credential-authentication workflow.
 //
 // Domain state transitions remain inside AuthenticationAggregate.
 //
@@ -363,37 +364,48 @@
 //
 // -----------------------------------------------------------------------------
 //
-// PERSISTENCE NOTE
+// TRANSACTION OWNERSHIP
+//
+// AuthenticateHandler is the workflow boundary and owns the Unit of Work.
 //
 // For an already ACTIVE Authentication:
 //
+//     UnitOfWork.execute()
+//          ↓
 //     authenticate
 //          ↓
 //     record success
 //          ↓
 //     save
+//          ↓
+//       commit
 //
 // For a PENDING Authentication:
 //
+//     UnitOfWork.execute()
+//          ↓
 //     authenticate
 //          ↓
 //     ActivateAuthenticationHandler
 //          ↓
-//     save ACTIVE
+//     activate aggregate
+//          ↓
+//     save ACTIVE + persist activation outbox event
 //          ↓
 //     record success
 //          ↓
 //     save successful-authentication state
+//          ↓
+//       commit
 //
-// The two saves are intentionally visible at the current application-handler
-// boundary.
+// All repository operations and EventPublisher outbox persistence participate
+// in the ambient transaction context established by this workflow.
 //
-// This handler does NOT claim that activation and successful-authentication
-// recording are one database transaction unless the repository/application
-// infrastructure explicitly provides such transactional behavior.
+// ActivateAuthenticationHandler MUST NOT open a nested Unit of Work. It
+// participates in the transaction already established by AuthenticateHandler.
 //
-// A Unit of Work / transaction boundary can be introduced later if atomic
-// first-login activation is required.
+// If an unexpected operation fails, the transaction rolls back, including the
+// Authentication changes and the AuthenticationActivated outbox record.
 //
 // -----------------------------------------------------------------------------
 
@@ -408,6 +420,13 @@ import { Inject, Injectable } from '@nestjs/common';
 // -----------------------------------------------------------------------------
 
 import type { CommandHandler } from '../../../../foundation/kernel/application/command-handler';
+
+// -----------------------------------------------------------------------------
+// Foundation — Persistence
+// -----------------------------------------------------------------------------
+
+import { UNIT_OF_WORK } from '../../../../foundation/persistence/unit-of-work.token';
+import type { UnitOfWork } from '../../../../foundation/persistence/unit-of-work.interface';
 
 // -----------------------------------------------------------------------------
 // Foundation — Security
@@ -671,6 +690,19 @@ export class AuthenticateHandler implements CommandHandler<
 
     @Inject(AUTH_TOKENS.COMMAND_HANDLERS.ACTIVATE_AUTHENTICATION)
     private readonly activateAuthenticationHandler: ActivateAuthenticationHandler,
+
+    // -------------------------------------------------------------------------
+    // Unit of Work
+    // -------------------------------------------------------------------------
+    //
+    // This workflow owns the transaction context. Lower-level handlers and
+    // repositories participate in this ambient context; they do not create
+    // nested transactions.
+    //
+    // -------------------------------------------------------------------------
+
+    @Inject(UNIT_OF_WORK)
+    private readonly unitOfWork: UnitOfWork,
   ) {}
 
   // ===========================================================================
@@ -693,16 +725,32 @@ export class AuthenticateHandler implements CommandHandler<
   public async execute(
     command: AuthenticateCommand,
   ): Promise<AuthenticationAttemptResult> {
-    // -------------------------------------------------------------------------
-    // 1. Validate command
-    // -------------------------------------------------------------------------
-
+    // Validate before opening a transaction.
     if (command === undefined || command === null) {
       throw new AuthenticationException('Authenticate command is required.');
     }
 
+    // The workflow owns the Unit of Work and establishes the ambient
+    // transaction context for all operations below, including activation and
+    // AuthenticationActivated outbox persistence.
+    return this.unitOfWork.execute(async () =>
+      this.executeWithinTransaction(command),
+    );
+  }
+
+  // ===========================================================================
+  // Execute Within Transaction
+  // ===========================================================================
+
+  /**
+   * Performs the credential-authentication workflow inside the transaction
+   * established by execute(). This method must not open another Unit of Work.
+   */
+  private async executeWithinTransaction(
+    command: AuthenticateCommand,
+  ): Promise<AuthenticationAttemptResult> {
     // -------------------------------------------------------------------------
-    // 2. Normalize login identifier
+    // 1. Normalize login identifier
     // -------------------------------------------------------------------------
 
     const identifier = command.emailOrPhoneNumber.trim();
@@ -958,7 +1006,8 @@ export class AuthenticateHandler implements CommandHandler<
     //
     // The second save persists the successful-authentication state.
     //
-    // Atomicity across these operations is NOT assumed here.
+    // Both saves and the activation outbox record participate in the same
+    // workflow-owned transaction.
     //
     // -------------------------------------------------------------------------
 

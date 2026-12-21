@@ -6,6 +6,9 @@ import { Inject, Injectable } from '@nestjs/common';
 
 import type { CommandHandler } from '../../../../foundation/kernel/application/command-handler';
 
+import type { UnitOfWork } from '../../../../foundation/persistence/unit-of-work.interface';
+import { UNIT_OF_WORK } from '../../../../foundation/persistence/unit-of-work.token';
+
 import { IDENTITY_TOKENS } from '../identity.tokens';
 
 import type { GrantDriverVerificationCommand } from '../commands/grant-driver-verification.command';
@@ -20,28 +23,31 @@ import type { RoleRepository } from '../../domain/repositories/role.repository';
 
 import { VerificationInvariantException } from '../../domain/exceptions/verification-invariant.exception';
 
-import { RoleCode } from '../../domain/value-objects/role-code.vo';
-
-import { PrismaUnitOfWork } from '../../../../infrastructure/persistence/prisma-unit-of-work';
-import { IdentityRoleRolePublicId } from '../../domain/value-objects';
+import { IdentityRoleRolePublicId, RoleCode } from '../../domain/value-objects';
 
 // =============================================================================
 // Handler
 // =============================================================================
 
 /**
- * Grants DRIVER verification to an existing identity.
+ * Grants DRIVER verification to an existing identity and ensures that the
+ * Identity has the corresponding active DRIVER role.
  *
  * Application orchestration:
- *   1. Validate the command.
- *   2. Load and validate the Verification aggregate.
- *   3. Resolve the existing DRIVER role.
- *   4. Grant DRIVER verification through VerificationAggregate.
- *   5. Assign the DRIVER role through IdentityAggregate when not already active.
- *   6. Persist both aggregates atomically.
- *   7. Reload and return the persisted Verification aggregate.
+ *
+ * UnitOfWork
+ * ├── Load Verification aggregate
+ * ├── Load Identity aggregate
+ * ├── Resolve DRIVER role
+ * ├── VerificationAggregate.grantDriverVerification()
+ * ├── IdentityAggregate.assignRole() when required
+ * ├── VerificationRepository.save()
+ * ├── IdentityRepository.save() when required
+ * └── Reload Verification aggregate
  *
  * Verification and Identity retain their own aggregate boundaries.
+ *
+ * Both aggregate changes commit together or roll back together.
  */
 @Injectable()
 export class GrantDriverVerificationHandler implements CommandHandler<
@@ -58,12 +64,21 @@ export class GrantDriverVerificationHandler implements CommandHandler<
     @Inject(IDENTITY_TOKENS.REPOSITORIES.ROLE)
     private readonly roleRepository: RoleRepository,
 
-    private readonly unitOfWork: PrismaUnitOfWork,
+    @Inject(UNIT_OF_WORK)
+    private readonly unitOfWork: UnitOfWork,
   ) {}
+
+  // ---------------------------------------------------------------------------
+  // Execute
+  // ---------------------------------------------------------------------------
 
   public async execute(
     command: GrantDriverVerificationCommand,
   ): Promise<VerificationAggregate> {
+    // -------------------------------------------------------------------------
+    // 1. Validate command
+    // -------------------------------------------------------------------------
+
     if (command === undefined || command === null) {
       throw new VerificationInvariantException(
         'Grant driver verification command is required.',
@@ -115,23 +130,35 @@ export class GrantDriverVerificationHandler implements CommandHandler<
       );
     }
 
+    // -------------------------------------------------------------------------
+    // 2. Execute the cross-aggregate workflow atomically
+    // -------------------------------------------------------------------------
+
     return this.unitOfWork.execute(async () => {
-      const aggregate =
+      // -----------------------------------------------------------------------
+      // 2.1 Load and validate Verification aggregate
+      // -----------------------------------------------------------------------
+
+      const verification =
         await this.verificationRepository.findByIdentityPublicId(
           command.identityPublicId,
         );
 
-      if (aggregate === null) {
+      if (verification === null) {
         throw new VerificationInvariantException(
           `Verification was not found for identity ${command.identityPublicId.value}.`,
         );
       }
 
-      if (!aggregate.publicId.equals(command.verificationPublicId)) {
+      if (!verification.publicId.equals(command.verificationPublicId)) {
         throw new VerificationInvariantException(
           `Verification ${command.verificationPublicId.value} does not belong to identity ${command.identityPublicId.value}.`,
         );
       }
+
+      // -----------------------------------------------------------------------
+      // 2.2 Load and validate Identity aggregate
+      // -----------------------------------------------------------------------
 
       const identity = await this.identityRepository.findByPublicId(
         command.identityPublicId,
@@ -143,6 +170,16 @@ export class GrantDriverVerificationHandler implements CommandHandler<
         );
       }
 
+      if (!identity.publicId.equals(command.identityPublicId)) {
+        throw new VerificationInvariantException(
+          'The loaded Identity does not match the requested identity.',
+        );
+      }
+
+      // -----------------------------------------------------------------------
+      // 2.3 Resolve the existing DRIVER role
+      // -----------------------------------------------------------------------
+
       const driverRole = await this.roleRepository.findByCode(
         RoleCode.create('DRIVER'),
       );
@@ -153,9 +190,9 @@ export class GrantDriverVerificationHandler implements CommandHandler<
         );
       }
 
-      if (!driverRole.isActive) {
+      if (!driverRole.canBeAssigned()) {
         throw new VerificationInvariantException(
-          'The DRIVER role is inactive and cannot be assigned.',
+          'The DRIVER role is inactive or cannot currently be assigned.',
         );
       }
 
@@ -163,8 +200,11 @@ export class GrantDriverVerificationHandler implements CommandHandler<
         driverRole.publicId.value,
       );
 
-      // Domain rules determine whether DRIVER verification can be granted.
-      aggregate.grantDriverVerification(
+      // -----------------------------------------------------------------------
+      // 2.4 Grant DRIVER verification through Verification aggregate
+      // -----------------------------------------------------------------------
+
+      verification.grantDriverVerification(
         command.verificationRequestPublicId,
         command.reviewedByPublicId,
         command.correlationId,
@@ -172,8 +212,18 @@ export class GrantDriverVerificationHandler implements CommandHandler<
         command.expiresAt,
       );
 
-      // IdentityAggregate owns role assignment and duplicate-role protection.
-      if (!identity.hasRole(driverRolePublicId)) {
+      await this.verificationRepository.save(verification);
+
+      // -----------------------------------------------------------------------
+      // 2.5 Ensure Identity has an active DRIVER role
+      // -----------------------------------------------------------------------
+
+      const alreadyHasDriverRole = identity.hasRole(driverRolePublicId);
+
+      if (!alreadyHasDriverRole) {
+        // IdentityAggregate owns role assignment, including duplicate-role
+        // protection and role-assignment lifecycle rules.
+
         identity.assignRole(
           driverRolePublicId,
           command.correlationId,
@@ -183,26 +233,28 @@ export class GrantDriverVerificationHandler implements CommandHandler<
         await this.identityRepository.save(identity);
       }
 
-      await this.verificationRepository.save(aggregate);
+      // -----------------------------------------------------------------------
+      // 2.6 Reload persisted Verification
+      // -----------------------------------------------------------------------
 
-      const savedAggregate =
+      const savedVerification =
         await this.verificationRepository.findByIdentityPublicId(
           command.identityPublicId,
         );
 
-      if (savedAggregate === null) {
+      if (savedVerification === null) {
         throw new VerificationInvariantException(
           'Verification could not be reloaded after granting DRIVER verification.',
         );
       }
 
-      if (!savedAggregate.publicId.equals(command.verificationPublicId)) {
+      if (!savedVerification.publicId.equals(command.verificationPublicId)) {
         throw new VerificationInvariantException(
           'The reloaded verification does not match the requested verification.',
         );
       }
 
-      return savedAggregate;
+      return savedVerification;
     });
   }
 }

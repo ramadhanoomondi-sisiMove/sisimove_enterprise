@@ -13,171 +13,25 @@
 // - Permission
 // - Role Permission
 //
-// The module wires:
+// Responsibilities:
 //
-// - REST controllers;
-// - infrastructure repository providers;
-// - application services;
-// - application command handlers;
-// - application query handlers;
-// - Asset upload orchestration required by verification evidence submission.
+// - register Identity presentation controllers;
+// - register Identity infrastructure providers;
+// - register Identity application command handlers;
+// - register Identity application query handlers;
+// - expose explicitly approved cross-bounded-context application contracts.
 //
-// Domain behavior remains inside aggregate roots/entities.
+// Verification evidence submission coordinates:
 //
-// Application handlers coordinate application workflows and delegate business
-// behavior to the appropriate aggregate / relationship boundary.
+// - Asset upload through AssetsModule;
+// - Verification creation and request submission;
+// - Traveller Profile lookup and avatar update through
+//   TravellerProfileApplicationModule.
 //
-// Persistence remains behind domain repository contracts.
+// Domain behavior remains inside aggregate roots and entities.
+// Application handlers coordinate workflows.
+// Persistence remains behind repository contracts.
 //
-// -----------------------------------------------------------------------------
-//
-// Aggregate / relationship boundaries:
-//
-// IdentityAggregate
-//
-// VerificationAggregate
-// └── VerificationRequestEntity
-//
-// RoleAggregate
-//
-// PermissionAggregate
-//
-// RolePermissionAggregate
-//
-// IMPORTANT:
-//
-// VerificationRequest is owned by VerificationAggregate and therefore does
-// not have a separate repository provider.
-//
-// IdentityRole is part of the Identity aggregate boundary and does not have
-// a separate repository provider.
-//
-// RolePermission is an independent relationship aggregate.
-//
-// Authorization evaluation remains outside these aggregates.
-//
-// -----------------------------------------------------------------------------
-//
-// Authorization snapshot:
-//
-// AuthorizationSnapshotService
-// ├── IdentityRepository
-// │   └── active IdentityRoleEntity[]
-// ├── RolePermissionRepository
-// │   └── role → permission assignments
-// └── PermissionRepository
-//     └── active PermissionAggregate[]
-//
-// The service resolves the current authorization state of an Identity for
-// access-token issuance.
-//
-// Authentication/session workflows consume this application capability through:
-//
-//     IDENTITY_TOKENS.APPLICATION_SERVICES.AUTHORIZATION_SNAPSHOT
-//
-// The authorization service is intentionally not exported as a Prisma or
-// infrastructure capability. Consumers depend on the application token.
-//
-// -----------------------------------------------------------------------------
-//
-// Verification evidence submission:
-//
-// SubmitVerificationRequestHandler
-// ├── Asset Upload Handler
-// │   └── AssetStoragePort
-// ├── Create Verification when required
-// └── Create Verification Request
-//
-// The Identity module therefore imports AssetsModule so the verification
-// application layer can consume the exported Asset upload capability through
-// its application token.
-//
-// -----------------------------------------------------------------------------
-//
-// Cross-module application boundary:
-//
-// Other bounded contexts must consume Identity application capabilities
-// through the exported IDENTITY_TOKENS contracts.
-//
-// In particular, registration is orchestrated by Auth:
-//
-// RegisterUserHandler
-// ├── CreateIdentityHandler
-// └── CreateVerificationHandler
-//
-// Therefore the Identity module explicitly exports:
-//
-// - CREATE_IDENTITY
-// - CREATE_VERIFICATION
-//
-// These are application contracts, not concrete handler classes.
-//
-// The owning bounded context remains responsible for constructing the
-// handlers.
-//
-// -----------------------------------------------------------------------------
-//
-// IMPORTANT:
-//
-// Do not register CreateIdentityHandler or CreateVerificationHandler again
-// inside AuthModule.
-//
-// AuthModule should import IdentityModule and consume these exported tokens:
-//
-// IDENTITY_TOKENS.COMMAND_HANDLERS.CREATE_IDENTITY
-// IDENTITY_TOKENS.COMMAND_HANDLERS.CREATE_VERIFICATION
-//
-// This preserves the bounded-context ownership of Identity behavior and
-// prevents duplicate provider registrations.
-//
-// -----------------------------------------------------------------------------
-//
-// Verification query boundaries:
-//
-// GetVerificationQuery
-//     IdentityPublicId
-//          ↓
-//     findByIdentityPublicId()
-//          ↓
-//     Current authenticated identity's Verification
-//
-// GetVerificationByPublicIdQuery
-//     VerificationPublicId
-//          ↓
-//     findByPublicId()
-//          ↓
-//     Explicit Verification resource lookup
-//
-// These are intentionally separate application queries.
-//
-// -----------------------------------------------------------------------------
-//
-// The current Verification resource therefore has two distinct read
-// boundaries:
-//
-// Applicant:
-//
-//     GET /verifications/me
-//     → GET_VERIFICATION
-//     → GetVerificationQuery
-//     → IdentityPublicId
-//
-// Reviewer:
-//
-//     GET /verifications/:verificationPublicId
-//     → GET_VERIFICATION_BY_PUBLIC_ID
-//     → GET_VERIFICATION_BY_PUBLIC_ID
-//     → GetVerificationByPublicIdQuery
-//     → VerificationPublicId
-//
-// The module registers both handlers but exports neither query handler,
-// because these are HTTP/application capabilities owned by the Identity
-// bounded context rather than cross-bounded-context registration contracts.
-//
-// -----------------------------------------------------------------------------
-
-// -----------------------------------------------------------------------------
-// NestJS
 // -----------------------------------------------------------------------------
 
 import { Module } from '@nestjs/common';
@@ -191,13 +45,14 @@ import { PrismaModule } from '../../infrastructure/database/prisma/prisma.module
 // -----------------------------------------------------------------------------
 // Assets — Module
 // -----------------------------------------------------------------------------
-//
-// Verification evidence submission uploads the evidence through the Assets
-// bounded context. AssetsModule exports the UploadAsset application handler
-// token consumed by SubmitVerificationRequestHandler.
-//
 
 import { AssetsModule } from '../assets/assets.module';
+
+// -----------------------------------------------------------------------------
+// Social — Traveller Profile Application Module
+// -----------------------------------------------------------------------------
+
+import { TravellerProfileApplicationModule } from '../social/traveller-profile-application.module';
 
 // -----------------------------------------------------------------------------
 // Presentation — Controllers
@@ -297,6 +152,7 @@ import {
   GetIdentityByEmailHandler,
   GetIdentityByPhoneNumberHandler,
   GetIdentityRolesHandler,
+
   // ===========================================================================
   // Verification
   // ===========================================================================
@@ -327,21 +183,51 @@ import {
 } from './application/query-handlers';
 
 // =============================================================================
-// Module
+// Identity Module
 // =============================================================================
 
 @Module({
   // ===========================================================================
   // Imports
   // ===========================================================================
-  //
-  // AssetsModule is required because SubmitVerificationRequestHandler injects
-  // the exported Asset upload application handler token.
-  //
-  // PrismaModule remains required by the Identity infrastructure repositories.
-  //
 
-  imports: [PrismaModule, AssetsModule],
+  imports: [
+    // -------------------------------------------------------------------------
+    // Infrastructure — Database
+    // -------------------------------------------------------------------------
+
+    PrismaModule,
+
+    // -------------------------------------------------------------------------
+    // Assets — Asset Upload Capability
+    // -------------------------------------------------------------------------
+    //
+    // SubmitVerificationRequestHandler consumes the Asset upload application
+    // handler exported by AssetsModule.
+    //
+    // -------------------------------------------------------------------------
+
+    AssetsModule,
+
+    // -------------------------------------------------------------------------
+    // Traveller Profile — Shared Application Capabilities
+    // -------------------------------------------------------------------------
+    //
+    // Provides:
+    //
+    // - TravellerProfileRepository;
+    // - GetTravellerProfileByMemberPublicIdQueryHandler;
+    // - ChangeTravellerProfileAvatarHandler.
+    //
+    // These capabilities are owned by the Traveller Profile bounded context.
+    // Identity consumes them through their application tokens.
+    //
+    // IdentityModule deliberately does not import SocialModule.
+    //
+    // -------------------------------------------------------------------------
+
+    TravellerProfileApplicationModule,
+  ],
 
   // ===========================================================================
   // Controllers
@@ -385,18 +271,19 @@ import {
 
   providers: [
     // =========================================================================
-    // Infrastructure — Repository + Application Service Providers
+    // Infrastructure — Repository and Application Service Providers
     // =========================================================================
     //
     // IDENTITY_PROVIDERS contains:
     //
-    // - repository bindings;
+    // - Identity repository bindings;
+    // - Verification repository bindings;
+    // - Role repository bindings;
+    // - Permission repository bindings;
+    // - Role Permission repository bindings;
     // - AuthorizationSnapshotService binding.
     //
-    // Keeping these bindings in the infrastructure provider collection means
-    // the module does not manually construct application services or
-    // repositories.
-    //
+    // =========================================================================
 
     ...IDENTITY_PROVIDERS,
 
@@ -457,6 +344,7 @@ import {
       provide: IDENTITY_TOKENS.QUERY_HANDLERS.COUNT_IDENTITIES,
       useClass: CountIdentitiesHandler,
     },
+
     {
       provide: IDENTITY_TOKENS.QUERY_HANDLERS.GET_IDENTITY,
       useClass: GetIdentityHandler,
@@ -519,25 +407,6 @@ import {
     // =========================================================================
     // Verification — Query Handlers
     // =========================================================================
-    //
-    // Current identity lookup:
-    //
-    //   GetVerificationQuery
-    //       ↓
-    //   IdentityPublicId
-    //       ↓
-    //   findByIdentityPublicId()
-    //
-    // Explicit verification resource lookup:
-    //
-    //   GetVerificationByPublicIdQuery
-    //       ↓
-    //   VerificationPublicId
-    //       ↓
-    //   findByPublicId()
-    //
-    // These handlers intentionally have separate application contracts.
-    //
 
     {
       provide: IDENTITY_TOKENS.QUERY_HANDLERS.GET_VERIFICATION,
@@ -548,10 +417,12 @@ import {
       provide: IDENTITY_TOKENS.QUERY_HANDLERS.GET_VERIFICATION_BY_PUBLIC_ID,
       useClass: GetVerificationByPublicIdHandler,
     },
+
     {
       provide: IDENTITY_TOKENS.QUERY_HANDLERS.GET_VERIFICATION_REVIEW_QUEUE,
       useClass: GetVerificationReviewQueueHandler,
     },
+
     {
       provide: IDENTITY_TOKENS.QUERY_HANDLERS.GET_VERIFICATION_REQUESTS,
       useClass: GetVerificationRequestsHandler,
@@ -566,16 +437,18 @@ import {
     // Verification Request — Command Handlers
     // =========================================================================
     //
-    // SubmitVerificationRequestHandler is the user-facing orchestration:
+    // SubmitVerificationRequestHandler coordinates:
     //
-    //   upload asset
-    //        ↓
-    //   create verification if required
-    //        ↓
-    //   create verification request
+    // 1. Asset upload;
+    // 2. Verification resolution/creation;
+    // 3. Verification request creation;
+    // 4. Traveller Profile resolution;
+    // 5. Traveller Profile avatar update.
     //
-    // It depends on the Asset upload handler exported by AssetsModule.
+    // The last two operations use application handlers exported by
+    // TravellerProfileApplicationModule.
     //
+    // =========================================================================
 
     {
       provide: IDENTITY_TOKENS.COMMAND_HANDLERS.SUBMIT_VERIFICATION_REQUEST,
@@ -740,13 +613,6 @@ import {
     // =========================================================================
     // Authorization Application Service
     // =========================================================================
-    //
-    // Authentication/session workflows use this application capability to
-    // resolve the CURRENT roles and permissions before issuing an access JWT.
-    //
-    // It is exported as an application token rather than exposing the
-    // concrete AuthorizationSnapshotServiceImpl.
-    //
 
     IDENTITY_TOKENS.APPLICATION_SERVICES.AUTHORIZATION_SNAPSHOT,
 
@@ -754,12 +620,10 @@ import {
     // Cross-Bounded-Context Application Contracts
     // =========================================================================
     //
-    // These handlers are owned and constructed by IdentityModule but are
-    // intentionally exposed through their stable application tokens.
-    //
-    // RegisterUserHandler in AuthModule consumes these contracts during the
+    // RegisterUserHandler in AuthModule consumes these contracts during
     // registration orchestration.
     //
+    // =========================================================================
 
     IDENTITY_TOKENS.COMMAND_HANDLERS.CREATE_IDENTITY,
     IDENTITY_TOKENS.COMMAND_HANDLERS.CREATE_VERIFICATION,

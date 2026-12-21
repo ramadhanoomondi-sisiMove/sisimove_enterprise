@@ -1,55 +1,12 @@
 // -----------------------------------------------------------------------------
 // Recovery — Completed Domain Event
 // -----------------------------------------------------------------------------
-//
-// Raised when a Recovery aggregate is completed.
-//
-// The event records the Recovery lifecycle transition to COMPLETED together
-// with the completion timestamp.
-//
-// Security-sensitive recovery material is intentionally excluded from the
-// event payload.
-//
-// In particular:
-//
-// - raw recovery tokens are never published;
-// - recovery-token hashes are never published;
-// - passwords are never published;
-// - password hashes are never published;
-// - access tokens are never published;
-// - refresh tokens are never published;
-// - OTP values are never published;
-// - OTP hashes are never published;
-// - authentication credentials are never published;
-// - cryptographic secrets are never published;
-// - other security-sensitive material is never published.
-//
+
 // -----------------------------------------------------------------------------
-//
-// Aggregate:
-//
-// RecoveryAggregate
-// └── RecoveryEntity
-//
+// Foundation
 // -----------------------------------------------------------------------------
-//
-// Safe event data:
-//
-// - Recovery public identity;
-// - Identity public identity;
-// - Recovery type;
-// - Recovery status;
-// - completedAt timestamp.
-//
-// Aggregate internal identity remains in DomainEvent.metadata.
-//
-// -----------------------------------------------------------------------------
-//
-// Event name:
-//
-// RecoveryCompleted
-//
-// -----------------------------------------------------------------------------
+
+import type { EventMetadata } from '../../../../foundation/kernel/domain/domain-event';
 
 // -----------------------------------------------------------------------------
 // Recovery
@@ -79,9 +36,12 @@ export class RecoveryCompletedEvent extends RecoveryDomainEvent {
     public readonly identityPublicId: string,
     public readonly type: string,
     public readonly status: string,
-    public readonly completedAt: Date,
-    correlationId: string,
+    completedAt: Date,
+    correlationId?: string,
     causationId?: string,
+    eventVersion = 1,
+    eventSchemaVersion = '1.0.0',
+    restoredMetadata?: EventMetadata,
   ) {
     super(
       recoveryId,
@@ -89,9 +49,124 @@ export class RecoveryCompletedEvent extends RecoveryDomainEvent {
       'RecoveryCompleted',
       correlationId,
       causationId,
+      eventVersion,
+      eventSchemaVersion,
+      restoredMetadata,
     );
 
+    this.completedAt = new Date(completedAt.getTime());
+
     Object.freeze(this);
+  }
+
+  // ===========================================================================
+  // Properties
+  // ===========================================================================
+
+  public readonly completedAt: Date;
+
+  // ===========================================================================
+  // Rehydration
+  // ===========================================================================
+
+  /**
+   * Reconstructs a RecoveryCompletedEvent from persisted event metadata
+   * and payload.
+   *
+   * Original event metadata is preserved during reconstruction.
+   */
+  public static rehydrate(
+    metadata: EventMetadata,
+    payload: Record<string, unknown>,
+  ): RecoveryCompletedEvent {
+    if (!metadata || typeof metadata !== 'object') {
+      throw new Error('RecoveryCompletedEvent rehydration requires metadata.');
+    }
+
+    if (metadata.aggregateType !== 'Recovery') {
+      throw new Error(
+        'RecoveryCompletedEvent requires aggregate type Recovery.',
+      );
+    }
+
+    if (metadata.eventName !== 'RecoveryCompleted') {
+      throw new Error('RecoveryCompletedEvent received an invalid event name.');
+    }
+
+    if (
+      typeof metadata.aggregateId !== 'string' ||
+      metadata.aggregateId.trim().length === 0
+    ) {
+      throw new Error('RecoveryCompletedEvent requires a valid aggregate ID.');
+    }
+
+    if (
+      typeof metadata.eventVersion !== 'number' ||
+      !Number.isInteger(metadata.eventVersion) ||
+      metadata.eventVersion < 1
+    ) {
+      throw new Error('RecoveryCompletedEvent requires a valid event version.');
+    }
+
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new Error('RecoveryCompletedEvent requires a valid payload.');
+    }
+
+    const publicId = payload.publicId;
+    const identityPublicId = payload.identityPublicId;
+    const type = payload.type;
+    const status = payload.status;
+    const completedAt = payload.completedAt;
+
+    if (typeof publicId !== 'string' || publicId.trim().length === 0) {
+      throw new Error('RecoveryCompletedEvent payload requires publicId.');
+    }
+
+    if (
+      typeof identityPublicId !== 'string' ||
+      identityPublicId.trim().length === 0
+    ) {
+      throw new Error(
+        'RecoveryCompletedEvent payload requires identityPublicId.',
+      );
+    }
+
+    if (typeof type !== 'string' || type.trim().length === 0) {
+      throw new Error('RecoveryCompletedEvent payload requires a valid type.');
+    }
+
+    if (typeof status !== 'string' || status.trim().length === 0) {
+      throw new Error(
+        'RecoveryCompletedEvent payload requires a valid status.',
+      );
+    }
+
+    const restoredCompletedAt =
+      completedAt instanceof Date
+        ? new Date(completedAt.getTime())
+        : typeof completedAt === 'string' || typeof completedAt === 'number'
+          ? new Date(completedAt)
+          : null;
+
+    if (!restoredCompletedAt || Number.isNaN(restoredCompletedAt.getTime())) {
+      throw new Error(
+        'RecoveryCompletedEvent payload requires a valid completedAt date.',
+      );
+    }
+
+    return new RecoveryCompletedEvent(
+      metadata.aggregateId,
+      publicId,
+      identityPublicId,
+      type,
+      status,
+      restoredCompletedAt,
+      metadata.correlationId,
+      metadata.causationId,
+      metadata.eventVersion,
+      metadata.eventSchemaVersion,
+      metadata,
+    );
   }
 
   // ===========================================================================
@@ -114,7 +189,7 @@ export class RecoveryCompletedEvent extends RecoveryDomainEvent {
       identityPublicId: this.identityPublicId,
       type: this.type,
       status: this.status,
-      completedAt: this.completedAt,
+      completedAt: this.completedAt.toISOString(),
     };
   }
 }

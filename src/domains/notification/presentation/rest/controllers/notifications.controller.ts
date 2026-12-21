@@ -53,6 +53,8 @@
 // - Delivery public identities are resolved from the loaded aggregate.
 // - The controller never accesses Prisma or repositories directly.
 // - Cross-domain references remain opaque public identities.
+// - Personal routes derive recipient identity from the authenticated principal.
+// - Personal notification access is scoped by application query/command handlers.
 // - Lifecycle transitions are delegated to application/domain layers.
 // - Correlation identifiers are generated at the transport boundary.
 // - Response mapping is centralized in NotificationResponseMapper.
@@ -75,7 +77,18 @@
 //
 // -----------------------------------------------------------------------------
 //
-// Action routes:
+// Personal notification routes:
+//
+// GET  /notifications
+// GET  /notifications/:notificationPublicId
+// GET  /notifications/me
+// GET  /notifications/me/:notificationPublicId
+// POST /notifications/me/:notificationPublicId/read
+//
+// These routes derive recipient identity exclusively from the authenticated
+// identity supplied by CurrentIdentity.
+//
+// Administrative action routes:
 //
 // POST /notifications/:notificationPublicId/send
 // POST /notifications/:notificationPublicId/read
@@ -221,9 +234,11 @@ import {
 // -----------------------------------------------------------------------------
 
 import {
+  CurrentIdentity,
   JwtAuthGuard,
   PermissionsGuard,
   RequirePermissions,
+  type AuthenticatedIdentity,
 } from '../../../../../foundation/security/auth';
 
 // -----------------------------------------------------------------------------
@@ -445,21 +460,93 @@ export class NotificationsController {
   // ===========================================================================
 
   // ---------------------------------------------------------------------------
-  // Get Notifications
+  // Get Current User Notifications
+  // ---------------------------------------------------------------------------
+  //
+  // The root collection endpoint is the personal Notification inbox.
+  //
+  // A newly registered user requires only a valid authenticated identity to
+  // retrieve their own notifications. No notification:read permission or
+  // MEMBER role is required for this recipient-scoped operation.
+  //
+  // The recipient identity is derived exclusively from the authenticated
+  // principal and is never accepted from request parameters.
+  //
   // ---------------------------------------------------------------------------
 
   @ApiOperation({
-    summary: 'List notifications',
+    summary: 'Get current user notifications',
     description:
-      'Returns Notification aggregates available through the Notification application query boundary.',
+      'Returns Notification aggregates belonging to the currently authenticated user.',
   })
   @Get()
+  @UseGuards(JwtAuthGuard)
+  public async getNotifications(
+    @CurrentIdentity() identity: AuthenticatedIdentity,
+  ): Promise<NotificationResponse[]> {
+    const recipientPublicId = NotificationMemberPublicId.create(
+      identity.identityPublicId,
+    );
+
+    const query = new GetNotificationsByRecipientQuery(recipientPublicId);
+
+    const notifications =
+      await this.getNotificationsByRecipientHandler.execute(query);
+
+    return notifications.map((notification) =>
+      NotificationResponseMapper.toResponse(notification),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Get All Notifications — Administrative
+  // ---------------------------------------------------------------------------
+
+  @ApiOperation({
+    summary: 'List all notifications',
+    description:
+      'Returns Notification aggregates through the unrestricted administrative query boundary.',
+  })
+  @Get('all')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
   @RequirePermissions('notification:read')
-  public async getNotifications(): Promise<NotificationResponse[]> {
+  public async getAllNotifications(): Promise<NotificationResponse[]> {
     const query = new GetNotificationsQuery();
 
     const notifications = await this.getNotificationsHandler.execute(query);
+
+    return notifications.map((notification) =>
+      NotificationResponseMapper.toResponse(notification),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Get Current User Notifications — Explicit Alias
+  // ---------------------------------------------------------------------------
+  //
+  // Retained as an explicit personal-inbox route for clients already using
+  // /notifications/me. Both personal routes apply the same recipient scope.
+  //
+  // ---------------------------------------------------------------------------
+
+  @ApiOperation({
+    summary: 'Get current user notifications',
+    description:
+      'Returns Notification aggregates belonging to the currently authenticated user.',
+  })
+  @Get('me')
+  @UseGuards(JwtAuthGuard)
+  public async getCurrentUserNotifications(
+    @CurrentIdentity() identity: AuthenticatedIdentity,
+  ): Promise<NotificationResponse[]> {
+    const recipientPublicId = NotificationMemberPublicId.create(
+      identity.identityPublicId,
+    );
+
+    const query = new GetNotificationsByRecipientQuery(recipientPublicId);
+
+    const notifications =
+      await this.getNotificationsByRecipientHandler.execute(query);
 
     return notifications.map((notification) =>
       NotificationResponseMapper.toResponse(notification),
@@ -597,13 +684,63 @@ export class NotificationsController {
   }
 
   // ---------------------------------------------------------------------------
-  // Get Notification
+  // Get Current User Notification
   // ---------------------------------------------------------------------------
 
   @ApiOperation({
-    summary: 'Get a notification',
+    summary: 'Get a current user notification',
     description:
-      'Returns a Notification aggregate identified by its public identity.',
+      'Returns a Notification belonging to the currently authenticated user.',
+  })
+  @ApiParam({
+    name: 'notificationPublicId',
+    type: String,
+    required: true,
+    description: 'Public identity of the Notification.',
+    example: 'NTF_550e8400-e29b-41d4-a716-446655440000',
+  })
+  @Get('me/:notificationPublicId')
+  @UseGuards(JwtAuthGuard)
+  public async getCurrentUserNotification(
+    @Param('notificationPublicId') notificationPublicId: string,
+    @CurrentIdentity() identity: AuthenticatedIdentity,
+  ): Promise<NotificationResponse> {
+    const notificationId = new NotificationPublicId(notificationPublicId);
+
+    const recipientPublicId = NotificationMemberPublicId.create(
+      identity.identityPublicId,
+    );
+
+    const query = new GetNotificationQuery(notificationId, recipientPublicId);
+
+    const notification = await this.getNotificationHandler.execute(query);
+
+    return NotificationResponseMapper.toResponse(notification);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Get Current User Notification — Default Detail Route
+  // ---------------------------------------------------------------------------
+  //
+  // The default detail route is recipient-scoped.
+  //
+  // The authenticated identity is the only source of recipient identity.
+  // Supplying a Notification public ID does not grant access to another
+  // recipient's Notification.
+  //
+  // The application query handler receives both the Notification identity and
+  // the authenticated recipient identity and owns the ownership/not-found
+  // decision.
+  //
+  // No notification:read permission or MEMBER role is required to read one's
+  // own Notification.
+  //
+  // ---------------------------------------------------------------------------
+
+  @ApiOperation({
+    summary: 'Get a current user notification',
+    description:
+      'Returns a Notification belonging to the currently authenticated user.',
   })
   @ApiParam({
     name: 'notificationPublicId',
@@ -613,12 +750,20 @@ export class NotificationsController {
     example: 'NTF_550e8400-e29b-41d4-a716-446655440000',
   })
   @Get(':notificationPublicId')
-  @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @RequirePermissions('notification:read')
+  @UseGuards(JwtAuthGuard)
   public async get(
     @Param('notificationPublicId') notificationPublicId: string,
+    @CurrentIdentity() identity: AuthenticatedIdentity,
   ): Promise<NotificationResponse> {
-    const notification = await this.resolveNotification(notificationPublicId);
+    const notificationId = new NotificationPublicId(notificationPublicId);
+
+    const recipientPublicId = NotificationMemberPublicId.create(
+      identity.identityPublicId,
+    );
+
+    const query = new GetNotificationQuery(notificationId, recipientPublicId);
+
+    const notification = await this.getNotificationHandler.execute(query);
 
     return NotificationResponseMapper.toResponse(notification);
   }
@@ -743,6 +888,47 @@ export class NotificationsController {
     );
 
     const notification = await this.sendNotificationHandler.execute(command);
+
+    return NotificationResponseMapper.toResponse(notification);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Read Current User Notification
+  // ---------------------------------------------------------------------------
+
+  @ApiOperation({
+    summary: 'Mark a current user notification as read',
+    description:
+      'Marks a Notification belonging to the currently authenticated user as READ.',
+  })
+  @ApiParam({
+    name: 'notificationPublicId',
+    type: String,
+    required: true,
+    description: 'Public identity of the Notification.',
+    example: 'NTF_550e8400-e29b-41d4-a716-446655440000',
+  })
+  @Post('me/:notificationPublicId/read')
+  @UseGuards(JwtAuthGuard)
+  public async readCurrentUserNotification(
+    @Param('notificationPublicId') notificationPublicId: string,
+    @CurrentIdentity() identity: AuthenticatedIdentity,
+  ): Promise<NotificationResponse> {
+    const notificationId = new NotificationPublicId(notificationPublicId);
+
+    const recipientPublicId = NotificationMemberPublicId.create(
+      identity.identityPublicId,
+    );
+
+    const command = new ReadNotificationCommand(
+      notificationId,
+      randomUUID(),
+      new Date(),
+      undefined,
+      recipientPublicId,
+    );
+
+    const notification = await this.readNotificationHandler.execute(command);
 
     return NotificationResponseMapper.toResponse(notification);
   }

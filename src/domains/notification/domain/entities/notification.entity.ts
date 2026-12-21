@@ -43,7 +43,8 @@
 // - manage notification lifecycle;
 // - enforce notification-level invariants;
 // - provide lifecycle-safe predicates;
-// - maintain notification audit timestamps.
+// - maintain notification audit timestamps;
+// - enforce acknowledgement invariants.
 //
 // -----------------------------------------------------------------------------
 //
@@ -99,6 +100,7 @@
 //    └──> CANCELLED
 //
 // READ, FAILED, and CANCELLED are terminal notification states.
+// Acknowledgement is a separate business action and does not replace READ.
 //
 // A notification cannot be sent again after it has been sent, read,
 // failed, or cancelled.
@@ -131,6 +133,9 @@
 // ├── failedAt
 // ├── cancelledAt
 // ├── failureReason
+// ├── requiresAcknowledgement
+// ├── acknowledgedAt
+// ├── acknowledgedByPublicId
 // ├── createdAt
 // └── updatedAt
 //
@@ -277,6 +282,23 @@ export interface NotificationProps {
   failureReason: string | undefined;
 
   /**
+   * Whether the recipient must explicitly acknowledge this notification.
+   */
+  requiresAcknowledgement: boolean;
+
+  /**
+   * Timestamp when the recipient acknowledged this notification.
+   */
+  acknowledgedAt: Date | undefined;
+
+  /**
+   * Public identity of the member who acknowledged this notification.
+   *
+   * For member-facing notifications, this must be the recipient.
+   */
+  acknowledgedByPublicId: NotificationMemberPublicId | undefined;
+
+  /**
    * Notification creation timestamp.
    */
   createdAt: Date;
@@ -332,6 +354,7 @@ export class NotificationEntity extends Entity<
     eventType: NotificationEventType | undefined = undefined,
     eventPublicId: NotificationEventPublicId | undefined = undefined,
     createdAt: Date = new Date(),
+    requiresAcknowledgement = false,
   ): NotificationEntity {
     NotificationEntity.ensureRecipientPublicId(recipientPublicId);
 
@@ -358,6 +381,10 @@ export class NotificationEntity extends Entity<
     NotificationEntity.ensureEventPair(eventType, eventPublicId);
 
     NotificationEntity.ensureValidDate(createdAt, 'creation date');
+
+    NotificationEntity.ensureAcknowledgementRequirement(
+      requiresAcknowledgement,
+    );
 
     const timestamp = NotificationEntity.cloneDate(createdAt);
 
@@ -392,6 +419,12 @@ export class NotificationEntity extends Entity<
         cancelledAt: undefined,
 
         failureReason: undefined,
+
+        requiresAcknowledgement,
+
+        acknowledgedAt: undefined,
+
+        acknowledgedByPublicId: undefined,
 
         createdAt: NotificationEntity.cloneDate(timestamp),
 
@@ -473,6 +506,19 @@ export class NotificationEntity extends Entity<
 
     NotificationEntity.ensureOptionalFailureReason(props.failureReason);
 
+    NotificationEntity.ensureAcknowledgementRequirement(
+      props.requiresAcknowledgement,
+    );
+
+    NotificationEntity.ensureOptionalDate(
+      props.acknowledgedAt,
+      'acknowledgement date',
+    );
+
+    NotificationEntity.ensureOptionalAcknowledgedBy(
+      props.acknowledgedByPublicId,
+    );
+
     NotificationEntity.ensureValidDate(props.createdAt, 'creation date');
 
     NotificationEntity.ensureValidDate(props.updatedAt, 'updated date');
@@ -523,6 +569,15 @@ export class NotificationEntity extends Entity<
           props.failureReason !== undefined
             ? NotificationEntity.normalizeFailureReason(props.failureReason)
             : undefined,
+
+        requiresAcknowledgement: props.requiresAcknowledgement,
+
+        acknowledgedAt:
+          props.acknowledgedAt !== undefined
+            ? NotificationEntity.cloneDate(props.acknowledgedAt)
+            : undefined,
+
+        acknowledgedByPublicId: props.acknowledgedByPublicId,
 
         createdAt: NotificationEntity.cloneDate(props.createdAt),
 
@@ -1003,6 +1058,100 @@ export class NotificationEntity extends Entity<
   }
 
   // ===========================================================================
+  // Acknowledgement
+  // ===========================================================================
+
+  /**
+   * Whether this notification requires explicit recipient acknowledgement.
+   */
+  public get requiresAcknowledgement(): boolean {
+    return this.props.requiresAcknowledgement;
+  }
+
+  /**
+   * Timestamp when the notification was acknowledged.
+   */
+  public get acknowledgedAt(): Date | undefined {
+    return this.props.acknowledgedAt !== undefined
+      ? NotificationEntity.cloneDate(this.props.acknowledgedAt)
+      : undefined;
+  }
+
+  /**
+   * Public identity of the member who acknowledged the notification.
+   */
+  public get acknowledgedByPublicId(): NotificationMemberPublicId | undefined {
+    return this.props.acknowledgedByPublicId;
+  }
+
+  /**
+   * Determines whether explicit acknowledgement has been recorded.
+   */
+  public isAcknowledged(): boolean {
+    return this.props.acknowledgedAt !== undefined;
+  }
+
+  /**
+   * Records acknowledgement by the notification recipient.
+   *
+   * Acknowledgement is independent of READ status. The notification must
+   * have been sent, and only the intended recipient may acknowledge it.
+   */
+  public acknowledge(
+    acknowledgedByPublicId: NotificationMemberPublicId,
+    acknowledgedAt: Date = new Date(),
+  ): void {
+    if (!this.props.requiresAcknowledgement) {
+      throw new NotificationInvalidStatusException(
+        'This notification does not require acknowledgement.',
+      );
+    }
+
+    if (!this.isSent() && !this.isRead()) {
+      throw new NotificationInvalidStatusException(
+        'Only a sent or read notification can be acknowledged.',
+      );
+    }
+
+    NotificationEntity.ensureRecipientPublicId(acknowledgedByPublicId);
+    NotificationEntity.ensureValidDate(acknowledgedAt, 'acknowledgement date');
+
+    if (!this.belongsToRecipient(acknowledgedByPublicId)) {
+      throw new NotificationException(
+        'Only the notification recipient can acknowledge this notification.',
+      );
+    }
+
+    if (this.props.acknowledgedAt !== undefined) {
+      // Idempotent acknowledgement by the same recipient.
+      if (
+        this.props.acknowledgedByPublicId?.equals(acknowledgedByPublicId) ===
+        true
+      ) {
+        return;
+      }
+
+      throw new NotificationInvalidStatusException(
+        'This notification has already been acknowledged.',
+      );
+    }
+
+    const sentAt = this.props.sentAt;
+
+    if (sentAt === undefined || acknowledgedAt.getTime() < sentAt.getTime()) {
+      throw new NotificationInvalidStatusException(
+        'Notification acknowledgement date cannot be before its sent date.',
+      );
+    }
+
+    this.props.acknowledgedAt = NotificationEntity.cloneDate(acknowledgedAt);
+    this.props.acknowledgedByPublicId = acknowledgedByPublicId;
+
+    this.touch(acknowledgedAt);
+    this.validateInvariants();
+  }
+
+  // ===========================================================================
   // Lifecycle — Fail
   // ===========================================================================
 
@@ -1218,6 +1367,19 @@ export class NotificationEntity extends Entity<
     );
 
     NotificationEntity.ensureOptionalFailureReason(this.props.failureReason);
+
+    NotificationEntity.ensureAcknowledgementRequirement(
+      this.props.requiresAcknowledgement,
+    );
+
+    NotificationEntity.ensureOptionalDate(
+      this.props.acknowledgedAt,
+      'acknowledgement date',
+    );
+
+    NotificationEntity.ensureOptionalAcknowledgedBy(
+      this.props.acknowledgedByPublicId,
+    );
 
     NotificationEntity.ensureValidDate(this.props.createdAt, 'creation date');
 
@@ -1478,6 +1640,8 @@ export class NotificationEntity extends Entity<
   // ===========================================================================
 
   private static ensureLifecycleTimestamps(props: NotificationProps): void {
+    NotificationEntity.ensureAcknowledgementConsistency(props);
+
     // -------------------------------------------------------------------------
     // sentAt
     // -------------------------------------------------------------------------
@@ -1683,6 +1847,82 @@ export class NotificationEntity extends Entity<
     throw new NotificationException(
       'Notification lifecycle status is invalid.',
     );
+  }
+
+  // ===========================================================================
+  // Acknowledgement Guards
+  // ===========================================================================
+
+  private static ensureAcknowledgementRequirement(
+    requiresAcknowledgement: boolean,
+  ): void {
+    if (typeof requiresAcknowledgement !== 'boolean') {
+      throw new NotificationException(
+        'Notification acknowledgement requirement must be a boolean.',
+      );
+    }
+  }
+
+  private static ensureOptionalAcknowledgedBy(
+    acknowledgedByPublicId: NotificationMemberPublicId | undefined,
+  ): void {
+    if (acknowledgedByPublicId === undefined) {
+      return;
+    }
+
+    if (
+      !(acknowledgedByPublicId instanceof Object) ||
+      typeof acknowledgedByPublicId.equals !== 'function'
+    ) {
+      throw new NotificationException(
+        'Notification acknowledgement actor must have a valid member public identity.',
+      );
+    }
+  }
+
+  private static ensureAcknowledgementConsistency(
+    props: NotificationProps,
+  ): void {
+    const hasAcknowledgedAt = props.acknowledgedAt !== undefined;
+    const hasAcknowledgedBy = props.acknowledgedByPublicId !== undefined;
+
+    if (hasAcknowledgedAt !== hasAcknowledgedBy) {
+      throw new NotificationException(
+        'Acknowledgement date and acknowledging member identity must be provided together.',
+      );
+    }
+
+    if (!props.requiresAcknowledgement && hasAcknowledgedAt) {
+      throw new NotificationException(
+        'A notification that does not require acknowledgement cannot be acknowledged.',
+      );
+    }
+
+    if (hasAcknowledgedAt) {
+      if (!props.status.isSent() && !props.status.isRead()) {
+        throw new NotificationException(
+          'Only a sent or read notification can be acknowledged.',
+        );
+      }
+
+      if (props.sentAt === undefined) {
+        throw new NotificationException(
+          'Acknowledgement requires a sent notification.',
+        );
+      }
+
+      if (props.acknowledgedAt!.getTime() < props.sentAt.getTime()) {
+        throw new NotificationException(
+          'Notification acknowledgement date cannot be before sent date.',
+        );
+      }
+
+      if (!props.acknowledgedByPublicId!.equals(props.recipientPublicId)) {
+        throw new NotificationException(
+          'Only the notification recipient can be recorded as acknowledging this notification.',
+        );
+      }
+    }
   }
 
   // ===========================================================================

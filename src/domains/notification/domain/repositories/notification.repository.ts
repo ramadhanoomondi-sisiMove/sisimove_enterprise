@@ -1,21 +1,17 @@
-// -----------------------------------------------------------------------------
-// Notification — Repository
-// -----------------------------------------------------------------------------
+import type { NotificationAggregate } from '../aggregates/notification.aggregate';
+import type { NotificationEntity } from '../entities/notification.entity';
+
+import type { NotificationPublicId } from '../value-objects/notification-public-id.vo';
+import type { NotificationStatus } from '../value-objects/notification-status.vo';
+import type { NotificationMemberPublicId } from '../value-objects/notification-member-public-id.vo';
+
+import type { UniqueEntityId } from '../../../../foundation/kernel/domain/unique-entity-id';
+
+// =============================================================================
+// Notification Repository
+// =============================================================================
 //
 // Repository contract for the Notification aggregate.
-//
-// Aggregate:
-//
-// NotificationAggregate
-// ├── NotificationEntity
-// └── NotificationDeliveryEntity[]
-//
-// NotificationEntity is the aggregate root entity.
-//
-// NotificationDeliveryEntity instances are child entities owned by the
-// Notification aggregate.
-//
-// -----------------------------------------------------------------------------
 //
 // Aggregate boundary:
 //
@@ -23,272 +19,81 @@
 // ├── NotificationEntity
 // └── NotificationDeliveryEntity[]
 //
-// The repository persists and rehydrates the COMPLETE aggregate boundary.
+// NotificationEntity is the aggregate root.
+// NotificationDeliveryEntity instances are child entities.
 //
-// A NotificationDeliveryEntity must never be persisted as an independent
+// The repository persists and rehydrates the complete aggregate boundary.
+// NotificationDeliveryEntity must never be persisted as an independent
 // aggregate.
 //
-// -----------------------------------------------------------------------------
+// Architectural responsibilities:
 //
-// Responsibilities:
+// - persist and retrieve Notification aggregates;
+// - retrieve Notification root entities;
+// - query by public and internal identity;
+// - query by recipient, status, source event and referenced resource;
+// - support persistence existence checks;
+// - preserve aggregate and delivery identities;
+// - preserve delivery ownership.
 //
-// - persist Notification aggregates;
-// - retrieve Notification aggregates;
-// - retrieve Notification entities;
-// - query notifications by public identity;
-// - query notifications by internal identity;
-// - query notifications by recipient public identity;
-// - query notifications by status;
-// - query notifications by recipient and status;
-// - query notifications by notification type;
-// - query notifications by priority;
-// - query notifications by source event;
-// - query notifications by referenced resource;
-// - retrieve notification deliveries through the Notification aggregate;
-// - support existence checks.
+// The repository does NOT:
 //
-// -----------------------------------------------------------------------------
+// - depend on Prisma or ORM-generated types;
+// - load or validate Identity aggregates;
+// - authorize operations;
+// - decide notification or delivery policy;
+// - implement aggregate lifecycle rules;
+// - communicate with external delivery providers;
+// - send or deliver notifications.
 //
-// This repository does NOT:
+// Cross-domain recipient references remain opaque:
 //
-// - depend on Prisma;
-// - depend on ORM models;
-// - expose Prisma-generated types;
-// - load Identity aggregates;
-// - validate recipient Identity existence;
-// - validate recipient Identity state;
-// - load Journey aggregates;
-// - load Booking aggregates;
-// - load Financial aggregates;
-// - load Support aggregates;
-// - perform authorization;
-// - decide whether notifications should be sent;
-// - decide whether notifications should be delivered;
-// - send notifications;
-// - deliver notifications;
-// - communicate with Push providers;
-// - communicate with Email providers;
-// - communicate with SMS providers;
-// - implement notification lifecycle rules;
-// - implement notification delivery lifecycle rules;
-// - implement notification preference rules.
+// NotificationMemberPublicId -> Identity.publicId
 //
-// Notification behavior belongs to:
-//
-// NotificationAggregate
-// NotificationEntity
-// NotificationDeliveryEntity
-//
-// Cross-domain validation belongs to the appropriate application/domain
-// workflow.
-//
-// -----------------------------------------------------------------------------
-//
-// Cross-domain recipient reference:
-//
-// NotificationEntity stores:
-//
-//     NotificationMemberPublicId
-//
-// This is an opaque public reference to:
-//
-//     Identity.publicId
-//
-// The repository may use recipientPublicId for persistence filtering, but it
-// must NEVER dereference the Identity aggregate.
-//
-// There is intentionally no Prisma relation between Notification and Identity.
-//
-// -----------------------------------------------------------------------------
+// There is intentionally no Identity aggregate relationship here.
 //
 // Internal aggregate relationship:
 //
-// NotificationDeliveryEntity stores:
+// NotificationDeliveryEntity.notificationId -> NotificationEntity.id
 //
-//     notificationId
-//
-// This references NotificationEntity.id.
-//
-// Unlike the Identity reference, this IS an internal Notification-domain
-// persistence relationship and is represented by a Prisma foreign key.
-//
-// The repository implementation must preserve this relationship when saving
-// and rehydrating the aggregate.
-//
-// -----------------------------------------------------------------------------
-//
-// Aggregate retrieval:
-//
-// Aggregate queries return:
-//
-// NotificationAggregate
-// ├── NotificationEntity
-// └── NotificationDeliveryEntity[]
-//
-// The repository implementation is responsible for reconstructing the complete
-// aggregate through:
-//
-//     NotificationAggregate.rehydrate(
-//       notification,
-//       deliveries,
-//     )
+// This relationship must be preserved during persistence and rehydration.
 //
 // Rehydration must not emit domain events.
 //
-// Persisted delivery entities must be reconstructed as children of the same
-// Notification aggregate.
+// Transaction ownership:
 //
-// -----------------------------------------------------------------------------
+// The contract does not prescribe a transaction implementation.
+// Infrastructure repositories must participate in the application's
+// transaction context and must not independently create transactions when
+// an ambient Unit of Work is active.
 //
-// Entity retrieval:
+// Idempotency:
 //
-// Entity queries return:
+// The optional idempotency key is persistence/application metadata.
+// It is not a Notification domain value object.
+// An ordinary save without an explicitly supplied key must preserve any
+// existing persisted idempotency key.
 //
-//     NotificationEntity
-//
-// Entity-only retrieval intentionally does not construct a
-// NotificationAggregate.
-//
-// This is useful for workflows that require only the Notification root.
-//
-// When notification delivery behavior or aggregate-level invariants are
-// required, the application layer should retrieve the complete aggregate.
-//
-// -----------------------------------------------------------------------------
-//
-// Delivery retrieval:
-//
-// Deliveries are part of the Notification aggregate boundary.
-//
-// Therefore the primary aggregate retrieval mechanism is:
-//
-//     NotificationAggregate
-//     ├── NotificationEntity
-//     └── NotificationDeliveryEntity[]
-//
-// The repository should not expose NotificationDeliveryEntity as an independent
-// aggregate.
-//
-// Delivery-specific infrastructure queries may be introduced separately only
-// when an application use case genuinely requires them.
-//
-// -----------------------------------------------------------------------------
-//
-// Query semantics:
-//
-// Recipient:
-//
-//     recipientPublicId
-//
-// Status:
-//
-//     NotificationStatus
-//
-// Type:
-//
-//     NotificationType
-//
-// Priority:
-//
-//     NotificationPriority
-//
-// Source event:
-//
-//     eventType
-//     eventPublicId
-//
-// Referenced resource:
-//
-//     referenceType
-//     referencePublicId
-//
-// These are persistence-oriented filters only.
-//
-// They do not represent business policy.
-//
-// -----------------------------------------------------------------------------
-//
-// Repository design:
-//
-// The repository exposes persistence-oriented queries.
-//
-// It does NOT expose policy predicates such as:
-//
-//     "should receive notification"
-//     "may receive notification"
-//     "is authorized"
-//     "notification is allowed"
-//     "delivery is allowed"
-//     "recipient is active"
-//     "recipient exists"
-//     "provider can deliver"
-//
-// Those decisions belong to the aggregate, domain policy, application service,
-// authorization boundary, or external delivery workflow.
-//
-// -----------------------------------------------------------------------------
-//
-// Persistence invariants:
-//
-// The repository implementation must preserve:
-//
-//     Notification.id
-//     Notification.publicId
-//
-// and for every delivery:
-//
-//     NotificationDelivery.id
-//     NotificationDelivery.publicId
-//     NotificationDelivery.notificationId
-//
-// The persistence model additionally enforces:
-//
-//     UNIQUE(Notification.publicId)
-//
-//     UNIQUE(NotificationDelivery.publicId)
-//
-//     UNIQUE(NotificationDelivery.notificationId, NotificationDelivery.channel)
-//
-// The aggregate independently enforces delivery identity and channel
-// uniqueness before persistence.
-//
-// -----------------------------------------------------------------------------
-
-// -----------------------------------------------------------------------------
-// Aggregate
-// -----------------------------------------------------------------------------
-
-import type { NotificationAggregate } from '../aggregates/notification.aggregate';
-
-// -----------------------------------------------------------------------------
-// Entity — Notification
-// -----------------------------------------------------------------------------
-
-import type { NotificationEntity } from '../entities/notification.entity';
-
-// -----------------------------------------------------------------------------
-// Value Objects — Notification
-// -----------------------------------------------------------------------------
-
-import type { NotificationPublicId } from '../value-objects/notification-public-id.vo';
-
-import type { NotificationStatus } from '../value-objects/notification-status.vo';
-
-// -----------------------------------------------------------------------------
-// Value Objects — Recipient
-// -----------------------------------------------------------------------------
-
-import type { NotificationMemberPublicId } from '../value-objects/notification-member-public-id.vo';
-
-// -----------------------------------------------------------------------------
-// Foundation
-// -----------------------------------------------------------------------------
-
-import type { UniqueEntityId } from '../../../../foundation/kernel/domain/unique-entity-id';
-
 // =============================================================================
-// Repository
-// =============================================================================
+
+/**
+ * Reliability boundary:
+ *
+ * - Notification acknowledgement state is owned by NotificationEntity.
+ * - Delivery retry state is owned by NotificationDeliveryEntity.
+ * - Both are persisted and rehydrated through NotificationAggregate.
+ * - Delivery children are never independently saved as aggregate roots.
+ *
+ * Idempotency implementation guidance:
+ *
+ * `createIfAbsent` must be protected by a database uniqueness constraint on
+ * the persisted idempotency key. A read-before-write check alone is not
+ * concurrency-safe. If a concurrent insert wins, the implementation should
+ * load and return the already-persisted aggregate for that key.
+ *
+ * These are implementation constraints for infrastructure adapters; this
+ * domain contract remains independent of Prisma and transaction technology.
+ */
 
 export interface NotificationRepository {
   // ===========================================================================
@@ -296,35 +101,56 @@ export interface NotificationRepository {
   // ===========================================================================
 
   /**
-   * Persists a complete Notification aggregate.
+   * Persists the complete Notification aggregate.
    *
-   * The implementation is responsible for persisting:
+   * The Notification root and all NotificationDelivery children must be
+   * persisted as one aggregate persistence operation.
    *
-   *     NotificationEntity
+   * @param aggregate Complete Notification aggregate.
+   * @param idempotencyKey Optional persistence-level idempotency key.
    *
-   * together with:
-   *
-   *     NotificationDeliveryEntity[]
-   *
-   * as one aggregate persistence operation.
-   *
-   * The implementation must preserve the aggregate boundary and delivery
-   * ownership relationship.
-   *
-   * Domain behavior remains inside the aggregate and entities.
+   * When omitted during an update, an existing persisted idempotency key
+   * must not be cleared.
    */
-  save(aggregate: NotificationAggregate): Promise<void>;
+  save(
+    aggregate: NotificationAggregate,
+    idempotencyKey?: string,
+  ): Promise<void>;
+
+  /**
+   * Persists a Notification aggregate only when the supplied idempotency key
+   * has not already been used.
+   *
+   * This operation must be atomic with respect to the idempotency key:
+   * concurrent calls using the same key must resolve to the same persisted
+   * Notification aggregate.
+   *
+   * If the key already exists, the existing complete aggregate is returned.
+   * If this call creates the Notification, the newly persisted aggregate is
+   * returned.
+   *
+   * The Notification root and all NotificationDelivery children must be
+   * persisted as one aggregate persistence operation.
+   *
+   * The implementation must participate in the ambient transaction context
+   * and must not independently create a transaction when an ambient Unit of
+   * Work is active.
+   *
+   * @param aggregate Complete Notification aggregate to persist if absent.
+   * @param idempotencyKey Required non-empty persistence-level idempotency key.
+   */
+  createIfAbsent(
+    aggregate: NotificationAggregate,
+    idempotencyKey: string,
+  ): Promise<NotificationAggregate>;
 
   /**
    * Physically removes a Notification aggregate from persistence.
    *
-   * Because NotificationDelivery records belong to the Notification through
-   * the Prisma cascade relationship, deleting the Notification persistence
-   * record also removes its persisted deliveries.
+   * Persisted delivery children are removed through the persistence
+   * relationship and configured cascade behavior.
    *
-   * This is a persistence operation only.
-   *
-   * It must not be interpreted as a domain cancellation.
+   * This operation is not a domain cancellation.
    */
   delete(aggregate: NotificationAggregate): Promise<void>;
 
@@ -335,12 +161,7 @@ export interface NotificationRepository {
   /**
    * Finds a complete Notification aggregate by public identity.
    *
-   * The returned aggregate contains:
-   *
-   *     NotificationEntity
-   *     NotificationDeliveryEntity[]
-   *
-   * or null when no matching Notification exists.
+   * Includes the Notification root and all delivery children.
    */
   findByPublicId(
     publicId: NotificationPublicId,
@@ -349,8 +170,7 @@ export interface NotificationRepository {
   /**
    * Finds a complete Notification aggregate by internal identity.
    *
-   * The returned aggregate contains its Notification root and all persisted
-   * NotificationDelivery children.
+   * Includes the Notification root and all delivery children.
    */
   findById(id: UniqueEntityId): Promise<NotificationAggregate | null>;
 
@@ -359,21 +179,18 @@ export interface NotificationRepository {
   // ===========================================================================
 
   /**
-   * Finds Notifications belonging to the supplied recipient.
+   * Finds complete Notification aggregates belonging to a recipient.
    *
    * recipientPublicId is an opaque reference to Identity.publicId.
-   *
-   * The repository performs persistence filtering only.
-   *
-   * It does not load, validate, or dereference Identity.
+   * The repository does not load or validate Identity.
    */
   findByRecipientPublicId(
     recipientPublicId: NotificationMemberPublicId,
   ): Promise<NotificationAggregate[]>;
 
   /**
-   * Finds Notifications belonging to the supplied recipient and having the
-   * supplied Notification status.
+   * Finds complete Notification aggregates belonging to a recipient
+   * and having the supplied Notification status.
    */
   findByRecipientPublicIdAndStatus(
     recipientPublicId: NotificationMemberPublicId,
@@ -396,39 +213,76 @@ export interface NotificationRepository {
   /**
    * Finds all Notification aggregates.
    *
-   * Every persisted Notification is reconstructed together with all of its
-   * NotificationDelivery children through:
-   *
-   *     NotificationAggregate.rehydrate(
-   *       notification,
-   *       deliveries,
-   *     )
+   * Every result includes its Notification root and all persisted
+   * NotificationDelivery children.
    *
    * Rehydration must not emit domain events.
    */
   findAll(): Promise<NotificationAggregate[]>;
 
   // ===========================================================================
+  // Aggregate Queries — Idempotency
+  // ===========================================================================
+
+  /**
+   * Finds a complete Notification aggregate by its idempotency key.
+   *
+   * Includes the Notification root and all delivery children.
+   *
+   * The idempotency key is persistence/application metadata and is not
+   * exposed as a domain value object.
+   */
+  findByIdempotencyKey(
+    idempotencyKey: string,
+  ): Promise<NotificationAggregate | null>;
+
+  // ===========================================================================
+  // Aggregate Queries — Source Event
+  // ===========================================================================
+
+  /**
+   * Finds Notification aggregates produced from the supplied source event.
+   *
+   * These values are opaque persistence filters.
+   * The repository does not load or interpret the source event.
+   */
+  findByEventTypeAndEventPublicId(
+    eventType: string,
+    eventPublicId: string,
+  ): Promise<NotificationAggregate[]>;
+
+  // ===========================================================================
+  // Aggregate Queries — Referenced Resource
+  // ===========================================================================
+
+  /**
+   * Finds Notification aggregates referencing the supplied resource.
+   *
+   * These values are opaque cross-domain references.
+   * The repository does not load or validate the referenced resource.
+   */
+  findByReferenceTypeAndReferencePublicId(
+    referenceType: string,
+    referencePublicId: string,
+  ): Promise<NotificationAggregate[]>;
+
+  // ===========================================================================
   // Entity Queries — Public Identity
   // ===========================================================================
 
   /**
-   * Finds the Notification aggregate root entity by public identity.
+   * Finds only the Notification aggregate root entity by public identity.
    *
-   * This query does not construct a NotificationAggregate.
-   *
-   * NotificationDeliveryEntity children are not returned by this method.
+   * Does not construct a NotificationAggregate or load delivery children.
    */
   findEntityByPublicId(
     publicId: NotificationPublicId,
   ): Promise<NotificationEntity | null>;
 
   /**
-   * Finds the Notification aggregate root entity by internal identity.
+   * Finds only the Notification aggregate root entity by internal identity.
    *
-   * This query does not construct a NotificationAggregate.
-   *
-   * NotificationDeliveryEntity children are not returned by this method.
+   * Does not construct a NotificationAggregate or load delivery children.
    */
   findEntityById(id: UniqueEntityId): Promise<NotificationEntity | null>;
 
@@ -437,19 +291,17 @@ export interface NotificationRepository {
   // ===========================================================================
 
   /**
-   * Finds Notification root entities belonging to the supplied recipient.
+   * Finds Notification root entities belonging to a recipient.
    *
    * recipientPublicId is an opaque Identity-domain reference.
-   *
-   * The repository does not load or validate Identity.
    */
   findEntitiesByRecipientPublicId(
     recipientPublicId: NotificationMemberPublicId,
   ): Promise<NotificationEntity[]>;
 
   /**
-   * Finds Notification root entities belonging to the supplied recipient and
-   * having the supplied Notification status.
+   * Finds Notification root entities belonging to a recipient
+   * and having the supplied Notification status.
    */
   findEntitiesByRecipientPublicIdAndStatus(
     recipientPublicId: NotificationMemberPublicId,
@@ -474,9 +326,7 @@ export interface NotificationRepository {
   /**
    * Finds all Notification root entities.
    *
-   * This method does not construct Notification aggregates.
-   *
-   * NotificationDeliveryEntity children are not included.
+   * Does not construct Notification aggregates or load delivery children.
    */
   findAllEntities(): Promise<NotificationEntity[]>;
 
@@ -487,18 +337,14 @@ export interface NotificationRepository {
   /**
    * Determines whether a Notification exists by public identity.
    *
-   * This is a persistence existence check.
-   *
-   * The aggregate is not loaded.
+   * Does not load the aggregate.
    */
   existsByPublicId(publicId: NotificationPublicId): Promise<boolean>;
 
   /**
    * Determines whether a Notification exists by internal identity.
    *
-   * This is a persistence existence check.
-   *
-   * The aggregate is not loaded.
+   * Does not load the aggregate.
    */
   existsById(id: UniqueEntityId): Promise<boolean>;
 
@@ -507,85 +353,24 @@ export interface NotificationRepository {
   // ===========================================================================
 
   /**
-   * Determines whether at least one Notification exists for the supplied
-   * recipient.
+   * Determines whether at least one Notification exists for the recipient.
    *
-   * The repository performs a persistence existence check only.
-   *
-   * It does not verify that the recipient exists in Identity.
+   * Does not load or validate Identity.
    */
   existsByRecipientPublicId(
     recipientPublicId: NotificationMemberPublicId,
   ): Promise<boolean>;
 
-  // ===========================================================================
-  // Existence — Recipient + Status
-  // ===========================================================================
-  // -----------------------------------------------------------------------------
-  // Aggregate Queries — Source Event
-  // -----------------------------------------------------------------------------
-
   /**
-   * Finds Notification aggregates produced from the supplied source event.
+   * Determines whether at least one Notification exists for the recipient
+   * with the supplied Notification status.
    *
-   * eventType identifies the type of source event.
-   *
-   * eventPublicId is the public identity of the source event.
-   *
-   * These values are persistence-oriented filters only.
-   *
-   * The repository does not:
-   *
-   * - load the source aggregate;
-   * - validate the source event;
-   * - interpret the source event;
-   * - determine whether a notification should exist.
-   *
-   * The returned aggregates contain:
-   *
-   *     NotificationEntity
-   *     NotificationDeliveryEntity[]
-   */
-  findByEventTypeAndEventPublicId(
-    eventType: string,
-    eventPublicId: string,
-  ): Promise<NotificationAggregate[]>;
-
-  // -----------------------------------------------------------------------------
-  // Aggregate Queries — Referenced Resource
-  // -----------------------------------------------------------------------------
-
-  /**
-   * Finds Notification aggregates referencing the supplied resource.
-   *
-   * referenceType identifies the type of referenced resource.
-   *
-   * referencePublicId is the public identity of the referenced resource.
-   *
-   * These values are opaque cross-domain references.
-   *
-   * The repository does not:
-   *
-   * - load the referenced aggregate;
-   * - validate the referenced resource;
-   * - dereference the resource;
-   * - apply notification policy.
-   *
-   * The returned aggregates contain:
-   *
-   *     NotificationEntity
-   *     NotificationDeliveryEntity[]
-   */
-  findByReferenceTypeAndReferencePublicId(
-    referenceType: string,
-    referencePublicId: string,
-  ): Promise<NotificationAggregate[]>;
-  /**
-   * Determines whether at least one Notification exists for the supplied
-   * recipient and status.
+   * Does not load or validate Identity.
    */
   existsByRecipientPublicIdAndStatus(
     recipientPublicId: NotificationMemberPublicId,
     status: NotificationStatus,
   ): Promise<boolean>;
 }
+
+export default NotificationRepository;

@@ -9,9 +9,9 @@
 // Responsibilities:
 // - Resolve authenticated TravellerProfile, Verification and Identity data.
 // - Resolve verification requests and project their presentation state.
-// - Resolve the public avatar Asset.
+// - Resolve the authenticated owner's avatar Asset content.
 // - Compose presentation-level navigation callbacks.
-// - Orchestrate profile-photo upload and avatar association.
+// - Navigate users to verification for profile-photo submission.
 // - Pass the composed data into ProfilePage.
 //
 // ProfilePage remains presentation-only.
@@ -20,20 +20,16 @@
 import {
   useCallback,
   useMemo,
-  useState,
   type ReactNode,
 } from 'react';
 
 import { useRouter } from 'next/navigation';
 
 import { Container } from '@/components/ui/container';
-import { AssetUploadDialog } from '@/components/assets/asset-upload-dialog';
-
 import { ProfilePage } from './profile-page';
 
 import {
   useCurrentTravellerProfile,
-  useTravellerProfileAvatar,
 } from '@/features/traveller-profile/hooks';
 
 import {
@@ -50,9 +46,8 @@ import type {
 } from '@/features/verification/models';
 
 import {
-  usePublicAsset,
-  type Asset,
-} from '@/features/assets';
+  useOwnerAssetContent,
+} from '@/features/assets/hooks';
 
 import { useCurrentIdentity } from '@/features/identity/hooks';
 import { AUTHENTICATED_ROUTES } from '@/foundation/routing';
@@ -339,20 +334,9 @@ export function ProfilePageContainer(): ReactNode {
 
   const avatarAssetPublicId = profile?.avatarAssetPublicId ?? null;
 
-  const { asset: avatarAsset } = usePublicAsset(
+  const { url: avatarUrl } = useOwnerAssetContent(
     avatarAssetPublicId,
   );
-
-  // ---------------------------------------------------------------------------
-  // Profile Photo Upload
-  // ---------------------------------------------------------------------------
-
-  const [isPhotoUploadOpen, setIsPhotoUploadOpen] = useState(false);
-
-  const {
-    changeAvatar,
-    clearError: clearAvatarChangeError,
-  } = useTravellerProfileAvatar();
 
   // ---------------------------------------------------------------------------
   // Verification Requirement Projection
@@ -404,30 +388,12 @@ export function ProfilePageContainer(): ReactNode {
   ]);
 
   // ---------------------------------------------------------------------------
-  // Profile Photo
+  // Profile Photo — Verification Navigation
   // ---------------------------------------------------------------------------
 
   const handleChangePhoto = useCallback((): void => {
-    clearAvatarChangeError();
-    setIsPhotoUploadOpen(true);
-  }, [clearAvatarChangeError]);
-
-  const handleProfilePhotoUploaded = useCallback(
-    async (asset: Asset): Promise<void> => {
-      if (profile === null || profile === undefined) {
-        throw new Error(
-          'Your traveller profile could not be loaded. Please try again.',
-        );
-      }
-
-      await changeAvatar(profile.publicId, {
-        avatarAssetPublicId: asset.publicId,
-      });
-
-      await refetchProfile();
-    },
-    [profile, changeAvatar, refetchProfile],
-  );
+    router.push(AUTHENTICATED_ROUTES.VERIFICATION);
+  }, [router]);
 
   // ---------------------------------------------------------------------------
   // Presentation Actions
@@ -527,10 +493,8 @@ const handleAccountSettings = useCallback((): void => {
         profile={profile}
         verification={verification}
         verificationRequirements={verificationRequirements}
-        avatarUrl={avatarAsset?.url ?? null}
-        avatarAlt={
-          avatarAsset?.alt ?? `@${profile.handle} profile photo`
-        }
+        avatarUrl={avatarUrl}
+        avatarAlt={`@${profile.handle} profile photo`}
         avatarFallback={profile.handle.charAt(0).toUpperCase()}
         visibilityDescription={
           profile.visibility === 'PUBLIC'
@@ -550,17 +514,6 @@ const handleAccountSettings = useCallback((): void => {
         onManageCorridors={handleManageCorridors}
         onEditPreferences={handleEditPreferences}
         onAccountSettings={handleAccountSettings}
-      />
-
-      <AssetUploadDialog
-        open={isPhotoUploadOpen}
-        onOpenChange={setIsPhotoUploadOpen}
-        category="PROFILE_PHOTO"
-        type="IMAGE"
-        title="Change profile photo"
-        description="Choose a clear photo that represents you on your traveller profile."
-        accept="image/*"
-        onUploaded={handleProfilePhotoUploaded}
       />
     </>
   );

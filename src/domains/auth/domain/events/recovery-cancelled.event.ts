@@ -1,55 +1,12 @@
 // -----------------------------------------------------------------------------
 // Recovery — Cancelled Domain Event
 // -----------------------------------------------------------------------------
-//
-// Raised when a Recovery aggregate is cancelled.
-//
-// The event records the Recovery lifecycle transition to CANCELLED together
-// with the cancellation timestamp.
-//
-// Security-sensitive recovery material is intentionally excluded from the
-// event payload.
-//
-// In particular:
-//
-// - raw recovery tokens are never published;
-// - recovery-token hashes are never published;
-// - passwords are never published;
-// - password hashes are never published;
-// - access tokens are never published;
-// - refresh tokens are never published;
-// - OTP values are never published;
-// - OTP hashes are never published;
-// - authentication credentials are never published;
-// - cryptographic secrets are never published;
-// - other security-sensitive material is never published.
-//
+
 // -----------------------------------------------------------------------------
-//
-// Aggregate:
-//
-// RecoveryAggregate
-// └── RecoveryEntity
-//
+// Foundation
 // -----------------------------------------------------------------------------
-//
-// Safe event data:
-//
-// - Recovery public identity;
-// - Identity public identity;
-// - Recovery type;
-// - Recovery status;
-// - cancelledAt timestamp.
-//
-// Aggregate internal identity remains in DomainEvent.metadata.
-//
-// -----------------------------------------------------------------------------
-//
-// Event name:
-//
-// RecoveryCancelled
-//
-// -----------------------------------------------------------------------------
+
+import type { EventMetadata } from '../../../../foundation/kernel/domain/domain-event';
 
 // -----------------------------------------------------------------------------
 // Recovery
@@ -79,9 +36,12 @@ export class RecoveryCancelledEvent extends RecoveryDomainEvent {
     public readonly identityPublicId: string,
     public readonly type: string,
     public readonly status: string,
-    public readonly cancelledAt: Date,
-    correlationId: string,
+    cancelledAt: Date,
+    correlationId?: string,
     causationId?: string,
+    eventVersion = 1,
+    eventSchemaVersion = '1.0.0',
+    restoredMetadata?: EventMetadata,
   ) {
     super(
       recoveryId,
@@ -89,9 +49,124 @@ export class RecoveryCancelledEvent extends RecoveryDomainEvent {
       'RecoveryCancelled',
       correlationId,
       causationId,
+      eventVersion,
+      eventSchemaVersion,
+      restoredMetadata,
     );
 
+    this.cancelledAt = new Date(cancelledAt.getTime());
+
     Object.freeze(this);
+  }
+
+  // ===========================================================================
+  // Properties
+  // ===========================================================================
+
+  public readonly cancelledAt: Date;
+
+  // ===========================================================================
+  // Rehydration
+  // ===========================================================================
+
+  /**
+   * Reconstructs a RecoveryCancelledEvent from persisted event metadata
+   * and payload.
+   *
+   * Original event metadata is preserved during reconstruction.
+   */
+  public static rehydrate(
+    metadata: EventMetadata,
+    payload: Record<string, unknown>,
+  ): RecoveryCancelledEvent {
+    if (!metadata || typeof metadata !== 'object') {
+      throw new Error('RecoveryCancelledEvent rehydration requires metadata.');
+    }
+
+    if (metadata.aggregateType !== 'Recovery') {
+      throw new Error(
+        'RecoveryCancelledEvent requires aggregate type Recovery.',
+      );
+    }
+
+    if (metadata.eventName !== 'RecoveryCancelled') {
+      throw new Error('RecoveryCancelledEvent received an invalid event name.');
+    }
+
+    if (
+      typeof metadata.aggregateId !== 'string' ||
+      metadata.aggregateId.trim().length === 0
+    ) {
+      throw new Error('RecoveryCancelledEvent requires a valid aggregate ID.');
+    }
+
+    if (
+      typeof metadata.eventVersion !== 'number' ||
+      !Number.isInteger(metadata.eventVersion) ||
+      metadata.eventVersion < 1
+    ) {
+      throw new Error('RecoveryCancelledEvent requires a valid event version.');
+    }
+
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new Error('RecoveryCancelledEvent requires a valid payload.');
+    }
+
+    const publicId = payload.publicId;
+    const identityPublicId = payload.identityPublicId;
+    const type = payload.type;
+    const status = payload.status;
+    const cancelledAt = payload.cancelledAt;
+
+    if (typeof publicId !== 'string' || publicId.trim().length === 0) {
+      throw new Error('RecoveryCancelledEvent payload requires publicId.');
+    }
+
+    if (
+      typeof identityPublicId !== 'string' ||
+      identityPublicId.trim().length === 0
+    ) {
+      throw new Error(
+        'RecoveryCancelledEvent payload requires identityPublicId.',
+      );
+    }
+
+    if (typeof type !== 'string' || type.trim().length === 0) {
+      throw new Error('RecoveryCancelledEvent payload requires a valid type.');
+    }
+
+    if (typeof status !== 'string' || status.trim().length === 0) {
+      throw new Error(
+        'RecoveryCancelledEvent payload requires a valid status.',
+      );
+    }
+
+    const restoredCancelledAt =
+      cancelledAt instanceof Date
+        ? new Date(cancelledAt.getTime())
+        : typeof cancelledAt === 'string' || typeof cancelledAt === 'number'
+          ? new Date(cancelledAt)
+          : null;
+
+    if (!restoredCancelledAt || Number.isNaN(restoredCancelledAt.getTime())) {
+      throw new Error(
+        'RecoveryCancelledEvent payload requires a valid cancelledAt date.',
+      );
+    }
+
+    return new RecoveryCancelledEvent(
+      metadata.aggregateId,
+      publicId,
+      identityPublicId,
+      type,
+      status,
+      restoredCancelledAt,
+      metadata.correlationId,
+      metadata.causationId,
+      metadata.eventVersion,
+      metadata.eventSchemaVersion,
+      metadata,
+    );
   }
 
   // ===========================================================================
@@ -114,7 +189,7 @@ export class RecoveryCancelledEvent extends RecoveryDomainEvent {
       identityPublicId: this.identityPublicId,
       type: this.type,
       status: this.status,
-      cancelledAt: this.cancelledAt,
+      cancelledAt: this.cancelledAt.toISOString(),
     };
   }
 }

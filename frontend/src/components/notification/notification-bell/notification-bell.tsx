@@ -1,3 +1,6 @@
+
+'use client';
+
 // -----------------------------------------------------------------------------
 // sisiMove — Notification Bell
 // -----------------------------------------------------------------------------
@@ -7,8 +10,10 @@
 // Responsibilities:
 // - load the authenticated user's notifications;
 // - derive unread state from backend-authoritative notification status;
+// - display the latest unread count;
+// - continuously animate the bell while unread notifications exist;
+// - play a short sound when a new unread notification arrives;
 // - expose an accessible notification navigation control;
-// - display a compact unread indicator;
 // - navigate the user to the notification centre.
 //
 // Important domain rule:
@@ -17,14 +22,11 @@
 //
 // PENDING is intentionally NOT considered unread.
 //
-// Notification lifecycle:
-//
-//     PENDING -> SENT -> READ
-//     PENDING -> FAILED
-//     PENDING -> CANCELLED
-//
-// The frontend must not invent an independent unread flag or interpret PENDING
-// as unread.
+// Audio behaviour:
+// - existing notifications do not trigger a sound on initial load;
+// - newly received unread notifications trigger a short chime;
+// - audio is enabled after the first user interaction with the page;
+// - no audio preference or notification lifecycle mutation is performed.
 //
 // Non-responsibilities:
 // - mutating notification state;
@@ -34,64 +36,31 @@
 // - resolving notification reference destinations;
 // - authentication or session management.
 //
-// Data ownership:
-//
-//     NotificationBell
-//         └── useNotifications()
-//
-// The bell owns its own query because it directly depends on notification
-// collection state. Consumers do not need to fetch notifications merely to
-// render authenticated navigation.
-//
-// Error behavior:
-//
-// The notification control remains navigable when the notification query
-// fails. Notification loading is auxiliary to navigation to the notification
-// centre, so a failed collection request must not disable or remove the
-// navigation control.
-//
 // -----------------------------------------------------------------------------
 
-'use client';
-
-import type { ComponentPropsWithoutRef } from 'react';
+import {
+  useEffect,
+  useRef,
+  type ComponentPropsWithoutRef,
+} from 'react';
 
 import Link from 'next/link';
 
 import { useNotifications } from '@/features/notification/hooks';
 import { isNotificationUnread } from '@/features/notification/models';
-import { cn } from '@/foundation/utils';
 import { AUTHENTICATED_ROUTES } from '@/foundation/routing';
+import { cn } from '@/foundation/utils';
 
 // -----------------------------------------------------------------------------
 // Types
 // -----------------------------------------------------------------------------
 
-/**
- * Props for the authenticated notification navigation control.
- *
- * The component renders a Next.js Link, therefore its public props are based
- * on link attributes rather than button attributes.
- *
- * Opening the notification centre is navigation, not a mutation.
- */
 export interface NotificationBellProps
   extends Omit<
     ComponentPropsWithoutRef<typeof Link>,
     'children' | 'href'
   > {
-  /**
-   * Optional visual label shown beside the bell icon.
-   *
-   * The authenticated application shell uses the compact icon-only form.
-   */
   readonly showLabel?: boolean;
-
-  /**
-   * Destination for the notification centre.
-   *
-   * Defaults to the canonical authenticated notification route.
-   */
   readonly href?: string;
 }
 
@@ -99,20 +68,22 @@ export interface NotificationBellProps
 // Icons
 // -----------------------------------------------------------------------------
 
-/**
- * Notification bell icon.
- *
- * Kept local because it is notification-specific presentation rather than a
- * general-purpose design-system icon primitive.
- */
-function BellIcon() {
+function BellIcon({
+  hasUnread,
+}: {
+  readonly hasUnread: boolean;
+}) {
   return (
     <svg
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
       strokeWidth="1.75"
-      className="h-5 w-5"
+      className={cn(
+        'h-5 w-5',
+        hasUnread && 'text-[var(--danger)]',
+        hasUnread && 'notification-bell-active',
+      )}
       aria-hidden="true"
     >
       <path
@@ -133,20 +104,14 @@ function BellIcon() {
 // Loading Indicator
 // -----------------------------------------------------------------------------
 
-/**
- * Lightweight loading indicator shown while the initial notification
- * collection is loading.
- *
- * Navigation remains available while loading.
- */
 function LoadingIndicator() {
   return (
     <span
       aria-hidden="true"
-      className={[
+      className={cn(
         'absolute',
-        'right-1',
-        'top-1',
+        'right-0',
+        'top-0',
         'h-2',
         'w-2',
         'animate-pulse',
@@ -154,40 +119,96 @@ function LoadingIndicator() {
         'bg-[var(--brand)]',
         'ring-2',
         'ring-[var(--surface)]',
-      ].join(' ')}
+      )}
     />
   );
 }
 
 // -----------------------------------------------------------------------------
-// Unread Indicator
+// Unread Count Badge
 // -----------------------------------------------------------------------------
 
-/**
- * Compact unread indicator.
- *
- * A dot is intentionally used instead of an unread count.
- *
- * The notification backend does not expose a dedicated unread-count
- * projection, and the authenticated shell should remain compact.
- */
-function UnreadIndicator() {
+interface UnreadCountBadgeProps {
+  readonly count: number;
+}
+
+function UnreadCountBadge({
+  count,
+}: UnreadCountBadgeProps) {
+  if (count <= 0) {
+    return null;
+  }
+
+  const displayedCount =
+    count > 99 ? '99+' : String(count);
+
   return (
     <span
       aria-hidden="true"
-      className={[
+      className={cn(
         'absolute',
-        'right-1',
-        'top-1',
-        'h-2',
-        'w-2',
+        '-right-2',
+        '-top-2',
+        'z-10',
+        'inline-flex',
+        'h-5',
+        'min-w-5',
+        'items-center',
+        'justify-center',
         'rounded-full',
-        'bg-[var(--brand)]',
+        'bg-[var(--danger)]',
+        'px-1.5',
+        'text-[11px]',
+        'font-bold',
+        'leading-none',
+        'text-white',
         'ring-2',
         'ring-[var(--surface)]',
-      ].join(' ')}
-    />
+        'shadow-sm',
+      )}
+    >
+      {displayedCount}
+    </span>
   );
+}
+
+// -----------------------------------------------------------------------------
+// Notification Sound
+// -----------------------------------------------------------------------------
+
+function playNotificationChime(
+  audioContext: AudioContext,
+) {
+  if (audioContext.state !== 'running') {
+    return;
+  }
+
+  const oscillator = audioContext.createOscillator();
+  const gain = audioContext.createGain();
+
+  const now = audioContext.currentTime;
+
+  oscillator.type = 'sine';
+
+  // A gentle two-tone notification chime.
+  oscillator.frequency.setValueAtTime(784, now);
+  oscillator.frequency.setValueAtTime(1046.5, now + 0.14);
+
+  gain.gain.setValueAtTime(0, now);
+  gain.gain.linearRampToValueAtTime(0.16, now + 0.025);
+  gain.gain.setValueAtTime(0.16, now + 0.14);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+
+  oscillator.connect(gain);
+  gain.connect(audioContext.destination);
+
+  oscillator.start(now);
+  oscillator.stop(now + 0.4);
+
+  oscillator.onended = () => {
+    oscillator.disconnect();
+    gain.disconnect();
+  };
 }
 
 // -----------------------------------------------------------------------------
@@ -204,13 +225,6 @@ export function NotificationBell({
   // ---------------------------------------------------------------------------
   // Notification Query
   // ---------------------------------------------------------------------------
-  //
-  // Notification state belongs to the notification feature.
-  //
-  // The authenticated shell does not fetch, cache, count, or otherwise manage
-  // notification state.
-  //
-  // ---------------------------------------------------------------------------
 
   const {
     data: notifications,
@@ -218,23 +232,123 @@ export function NotificationBell({
   } = useNotifications();
 
   // ---------------------------------------------------------------------------
-  // Unread State
-  // ---------------------------------------------------------------------------
-  //
-  // Backend-authoritative rule:
-  //
-  //     SENT = unread
-  //
-  // PENDING is intentionally excluded.
-  //
-  // No separate frontend unread state is introduced.
-  //
+  // Audio References
   // ---------------------------------------------------------------------------
 
-  const hasUnreadNotifications =
-    notifications?.some((notification) =>
+  const audioContextRef = useRef<AudioContext | null>(null);
+
+  // Keep track of notifications already observed by this component.
+  // This prevents sounds when the initial notification collection loads.
+  const seenNotificationIdsRef = useRef<Set<string> | null>(null);
+
+  // ---------------------------------------------------------------------------
+  // Enable Browser Audio After User Interaction
+  // ---------------------------------------------------------------------------
+
+  useEffect(() => {
+    const unlockAudio = () => {
+      if (!audioContextRef.current) {
+        const AudioContextConstructor = window.AudioContext;
+
+        if (!AudioContextConstructor) {
+          return;
+        }
+
+        audioContextRef.current = new AudioContextConstructor();
+      }
+
+      const audioContext = audioContextRef.current;
+
+      if (audioContext.state === 'suspended') {
+        void audioContext.resume().catch(() => {
+          // Browser audio restrictions are handled gracefully.
+        });
+      }
+
+      window.removeEventListener('pointerdown', unlockAudio);
+      window.removeEventListener('keydown', unlockAudio);
+    };
+
+    window.addEventListener('pointerdown', unlockAudio);
+    window.addEventListener('keydown', unlockAudio);
+
+    return () => {
+      window.removeEventListener('pointerdown', unlockAudio);
+      window.removeEventListener('keydown', unlockAudio);
+    };
+  }, []);
+
+  // ---------------------------------------------------------------------------
+  // Audio Context Cleanup
+  // ---------------------------------------------------------------------------
+
+  useEffect(() => {
+    return () => {
+      const audioContext = audioContextRef.current;
+
+      if (audioContext && audioContext.state !== 'closed') {
+        void audioContext.close().catch(() => {
+          // Ignore cleanup errors.
+        });
+
+        audioContextRef.current = null;
+      }
+    };
+  }, []);
+
+  // ---------------------------------------------------------------------------
+  // Detect Newly Received Unread Notifications
+  // ---------------------------------------------------------------------------
+
+  useEffect(() => {
+    if (isLoading || !notifications) {
+      return;
+    }
+
+    const currentNotifications = notifications;
+
+    const currentIds = currentNotifications.map(
+      (notification) => notification.publicId,
+    );
+
+    // Initial load: establish the baseline without playing a sound.
+    if (seenNotificationIdsRef.current === null) {
+      seenNotificationIdsRef.current = new Set(currentIds);
+      return;
+    }
+
+    const previouslySeenIds = seenNotificationIdsRef.current;
+
+    const hasNewUnreadNotification = currentNotifications.some(
+      (notification) =>
+        isNotificationUnread(notification.status) &&
+        !previouslySeenIds.has(notification.publicId),
+    );
+
+    // Retain previously observed IDs even if the query later returns a
+    // smaller or differently ordered collection.
+    for (const notificationId of currentIds) {
+      previouslySeenIds.add(notificationId);
+    }
+
+    if (
+      hasNewUnreadNotification &&
+      audioContextRef.current
+    ) {
+      playNotificationChime(audioContextRef.current);
+    }
+  }, [notifications, isLoading]);
+
+  // ---------------------------------------------------------------------------
+  // Unread State
+  // ---------------------------------------------------------------------------
+
+  const unreadCount =
+    notifications?.filter((notification) =>
       isNotificationUnread(notification.status),
-    ) ?? false;
+    ).length ?? 0;
+
+  const hasUnreadNotifications = unreadCount > 0;
 
   // ---------------------------------------------------------------------------
   // Accessible Label
@@ -243,7 +357,9 @@ export function NotificationBell({
   const accessibleLabel =
     ariaLabel ??
     (hasUnreadNotifications
-      ? 'Open notifications. You have unread notifications.'
+      ? `Open notifications. ${unreadCount} unread ${
+          unreadCount === 1 ? 'notification' : 'notifications'
+        }.`
       : 'Open notifications');
 
   // ---------------------------------------------------------------------------
@@ -282,19 +398,17 @@ export function NotificationBell({
       )}
     >
       <span className="relative inline-flex shrink-0">
-        <BellIcon />
+        <BellIcon
+          hasUnread={hasUnreadNotifications}
+        />
 
-        {/* --------------------------------------------------------------- */}
-        {/* Unread Indicator                                                */}
-        {/* --------------------------------------------------------------- */}
+        {hasUnreadNotifications && (
+          <UnreadCountBadge count={unreadCount} />
+        )}
 
-        {hasUnreadNotifications && <UnreadIndicator />}
-
-        {/* --------------------------------------------------------------- */}
-        {/* Initial Loading Indicator                                       */}
-        {/* --------------------------------------------------------------- */}
-
-        {!hasUnreadNotifications && isLoading && <LoadingIndicator />}
+        {!hasUnreadNotifications && isLoading && (
+          <LoadingIndicator />
+        )}
       </span>
 
       {showLabel && (
@@ -303,15 +417,17 @@ export function NotificationBell({
         </span>
       )}
 
-      {/* ----------------------------------------------------------------- */}
-      {/* Screen-reader Status                                             */}
-      {/* ----------------------------------------------------------------- */}
-
-      <span className="sr-only">
+      <span
+        className="sr-only"
+        aria-live="polite"
+        aria-atomic="true"
+      >
         {isLoading
           ? 'Loading notification status.'
           : hasUnreadNotifications
-            ? 'Unread notifications available.'
+            ? `${unreadCount} unread ${
+                unreadCount === 1 ? 'notification' : 'notifications'
+              } available.`
             : 'No unread notifications.'}
       </span>
     </Link>

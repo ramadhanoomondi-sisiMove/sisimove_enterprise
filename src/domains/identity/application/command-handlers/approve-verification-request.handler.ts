@@ -1,14 +1,59 @@
 // -----------------------------------------------------------------------------
 // Identity — Approve Verification Request Command Handler
 // -----------------------------------------------------------------------------
+//
+// Application orchestration for approving a Verification Request.
+//
+// Aggregate boundaries:
+//
+// VerificationAggregate
+// └── VerificationRequestEntity[]
+//
+// AssetAggregate
+//
+// Verification owns request approval and accepted verification evidence.
+// Asset owns Asset lifecycle and visibility.
+// The application handler coordinates the two aggregates.
+//
+// SECURITY RULE:
+//
+// Only an approved PROFILE_PHOTO Asset may be made PUBLIC by this workflow.
+//
+// GOVERNMENT_ID and DRIVER_LICENSE Assets contain sensitive evidence and must
+// remain private. Approving those requests must never publish their Assets.
+//
+// The handler:
+// - validates the command;
+// - loads the exact Verification aggregate;
+// - approves the request through VerificationAggregate;
+// - resolves and validates the referenced Asset;
+// - changes visibility only for PROFILE_PHOTO;
+// - saves both aggregates inside one UnitOfWork.
+//
+// The handler does not construct or mutate VerificationRequestEntity directly,
+// modify Identity or TravellerProfile, publish domain events, send
+// notifications, or perform storage operations.
+// -----------------------------------------------------------------------------
 
 import { Inject, Injectable } from '@nestjs/common';
 
 import type { CommandHandler } from '../../../../foundation/kernel/application/command-handler';
 
+import type { UnitOfWork } from '../../../../foundation/persistence/unit-of-work.interface';
+
+import UNIT_OF_WORK from '@foundation/persistence/unit-of-work.token';
+
+// -----------------------------------------------------------------------------
+// Identity — Application
+// -----------------------------------------------------------------------------
+
 import { IDENTITY_TOKENS } from '../identity.tokens';
 
 import type { ApproveVerificationRequestCommand } from '../commands/approve-verification-request.command';
+
+// -----------------------------------------------------------------------------
+// Identity — Domain
+// -----------------------------------------------------------------------------
 
 import type { VerificationRepository } from '../../domain/repositories/verification.repository';
 
@@ -16,18 +61,23 @@ import type { VerificationRequestEntity } from '../../domain/entities/verificati
 
 import { VerificationInvariantException } from '../../domain/exceptions/verification-invariant.exception';
 
+// -----------------------------------------------------------------------------
+// Assets — Application / Domain
+// -----------------------------------------------------------------------------
+
+import { ASSET_TOKENS } from '../../../assets/application/asset.tokens';
+
+import type { AssetRepository } from '../../../assets/domain/repositories/asset.repository';
+
+import {
+  AssetPublicId,
+  AssetVisibility,
+} from '../../../assets/domain/value-objects';
+
 // =============================================================================
 // Handler
 // =============================================================================
 
-/**
- * Approves a VerificationRequest belonging to a specific Verification
- * aggregate.
- *
- * The handler resolves the exact aggregate, delegates approval to the
- * aggregate, persists the complete aggregate, and returns the approved
- * request entity for REST response mapping.
- */
 @Injectable()
 export class ApproveVerificationRequestHandler implements CommandHandler<
   ApproveVerificationRequestCommand,
@@ -36,13 +86,25 @@ export class ApproveVerificationRequestHandler implements CommandHandler<
   public constructor(
     @Inject(IDENTITY_TOKENS.REPOSITORIES.VERIFICATION)
     private readonly verificationRepository: VerificationRepository,
+
+    @Inject(ASSET_TOKENS.REPOSITORIES.ASSET)
+    private readonly assetRepository: AssetRepository,
+
+    @Inject(UNIT_OF_WORK)
+    private readonly unitOfWork: UnitOfWork,
   ) {}
 
+  /**
+   * Approves one pending request and coordinates any permitted Asset
+   * visibility transition in the same UnitOfWork.
+   *
+   * The Verification aggregate remains the authority for approval rules.
+   */
   public async execute(
     command: ApproveVerificationRequestCommand,
   ): Promise<VerificationRequestEntity> {
     // -------------------------------------------------------------------------
-    // 1. Validate command
+    // 1. Validate command boundary
     // -------------------------------------------------------------------------
 
     if (command === undefined || command === null) {
@@ -53,69 +115,144 @@ export class ApproveVerificationRequestHandler implements CommandHandler<
 
     if (
       command.verificationPublicId === undefined ||
-      command.verificationPublicId === null
-    ) {
-      throw new VerificationInvariantException(
-        'Verification public ID is required.',
-      );
-    }
-
-    if (
+      command.verificationPublicId === null ||
       command.requestPublicId === undefined ||
-      command.requestPublicId === null
-    ) {
-      throw new VerificationInvariantException(
-        'Verification request public ID is required.',
-      );
-    }
-
-    if (
+      command.requestPublicId === null ||
       command.reviewedByPublicId === undefined ||
       command.reviewedByPublicId === null
     ) {
       throw new VerificationInvariantException(
-        'Verification request reviewer public ID is required.',
+        'Verification, request and reviewer public IDs are required.',
       );
     }
 
-    // -------------------------------------------------------------------------
-    // 2. Load the exact Verification aggregate
-    // -------------------------------------------------------------------------
-
-    const aggregate = await this.verificationRepository.findByPublicId(
-      command.verificationPublicId,
-    );
-
-    if (aggregate === null) {
+    if (
+      typeof command.correlationId !== 'string' ||
+      command.correlationId.trim().length === 0
+    ) {
       throw new VerificationInvariantException(
-        `Verification ${command.verificationPublicId.value} was not found.`,
+        'Verification approval correlation ID is required.',
+      );
+    }
+
+    if (
+      command.reviewedAt !== undefined &&
+      command.reviewedAt !== null &&
+      (!(command.reviewedAt instanceof Date) ||
+        Number.isNaN(command.reviewedAt.getTime()))
+    ) {
+      throw new VerificationInvariantException(
+        'Verification review timestamp must be a valid date.',
       );
     }
 
     // -------------------------------------------------------------------------
-    // 3. Approve through the aggregate boundary
+    // 2. Execute aggregate changes atomically
+    // -------------------------------------------------------------------------
+    //
+    // Both repositories must resolve the same ambient transaction-scoped
+    // Prisma client through PrismaTransactionContext.
     // -------------------------------------------------------------------------
 
-    aggregate.approveRequest(
-      command.requestPublicId,
-      command.reviewedByPublicId,
-      command.correlationId,
-      command.reviewedAt,
-    );
+    return this.unitOfWork.execute(async () => {
+      // -----------------------------------------------------------------------
+      // 3. Load the exact Verification aggregate
+      // -----------------------------------------------------------------------
 
-    // -------------------------------------------------------------------------
-    // 4. Resolve the approved request from the aggregate
-    // -------------------------------------------------------------------------
+      const verification = await this.verificationRepository.findByPublicId(
+        command.verificationPublicId,
+      );
 
-    const request = aggregate.getRequest(command.requestPublicId);
+      if (verification === null) {
+        throw new VerificationInvariantException(
+          `Verification ${command.verificationPublicId.value} was not found.`,
+        );
+      }
 
-    // -------------------------------------------------------------------------
-    // 5. Persist the aggregate before returning the response entity
-    // -------------------------------------------------------------------------
+      // -----------------------------------------------------------------------
+      // 4. Approve through the aggregate boundary
+      // -----------------------------------------------------------------------
+      //
+      // The aggregate validates request ownership and status, records
+      // approval evidence, updates Verification state, and records its
+      // domain events.
+      // -----------------------------------------------------------------------
 
-    await this.verificationRepository.save(aggregate);
+      verification.approveRequest(
+        command.requestPublicId,
+        command.reviewedByPublicId,
+        command.correlationId,
+        command.reviewedAt ?? new Date(),
+      );
 
-    return request;
+      // -----------------------------------------------------------------------
+      // 5. Resolve the request from the aggregate
+      // -----------------------------------------------------------------------
+
+      const request = verification.getRequest(command.requestPublicId);
+
+      // -----------------------------------------------------------------------
+      // 6. Resolve the Asset referenced by the approved request
+      // -----------------------------------------------------------------------
+
+      const assetPublicId = new AssetPublicId(request.assetPublicId.value);
+
+      const asset = await this.assetRepository.findByPublicId(assetPublicId);
+
+      if (asset === null) {
+        throw new VerificationInvariantException(
+          `Asset ${request.assetPublicId.value} associated with the verification request was not found.`,
+        );
+      }
+
+      // -----------------------------------------------------------------------
+      // 7. Validate Asset readiness and usability
+      // -----------------------------------------------------------------------
+      //
+      // Approval must not make an incomplete, unavailable, or unusable Asset
+      // eligible for the visibility transition.
+      // -----------------------------------------------------------------------
+
+      if (!asset.isReady() || !asset.isUsable()) {
+        throw new VerificationInvariantException(
+          `Asset ${request.assetPublicId.value} is not ready for verification approval.`,
+        );
+      }
+
+      // -----------------------------------------------------------------------
+      // 8. Apply the permitted Asset visibility transition
+      // -----------------------------------------------------------------------
+      //
+      // A profile photo is the only verification evidence that may become
+      // public after approval.
+      //
+      // Government ID and driving licence evidence must remain private.
+      // Do not make their Assets PUBLIC merely because their requests passed
+      // review.
+      // -----------------------------------------------------------------------
+
+      if (request.type.value === 'PROFILE_PHOTO') {
+        asset.changeVisibility(AssetVisibility.create('PUBLIC'));
+
+        await this.assetRepository.save(asset);
+      }
+
+      // -----------------------------------------------------------------------
+      // 9. Persist Verification aggregate
+      // -----------------------------------------------------------------------
+      //
+      // The Verification aggregate is persisted as one unit, including the
+      // approved request and all historical requests.
+      // -----------------------------------------------------------------------
+
+      await this.verificationRepository.save(verification);
+
+      // -----------------------------------------------------------------------
+      // 10. Return the approved aggregate-owned request
+      // -----------------------------------------------------------------------
+
+      return request;
+    });
   }
 }
 

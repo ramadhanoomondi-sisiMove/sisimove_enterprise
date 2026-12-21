@@ -21,7 +21,9 @@
 // - REST controllers;
 // - infrastructure repository providers;
 // - application command handlers;
-// - application query handlers.
+// - internal application operations;
+// - application query handlers;
+// - domain event rehydration registry.
 //
 // Domain behavior remains inside:
 //
@@ -57,38 +59,6 @@
 //
 // -----------------------------------------------------------------------------
 //
-// Infrastructure boundary:
-//
-// Notification Application
-//          │
-//          ▼
-//   NOTIFICATION_TOKENS
-//          │
-//          └── REPOSITORIES
-//                  │
-//                  ├── NOTIFICATION
-//                  │       │
-//                  │       ▼
-//                  │   PrismaNotificationRepository
-//                  │
-//                  └── NOTIFICATION_PREFERENCE
-//                          │
-//                          ▼
-//                  PrismaNotificationPreferenceRepository
-//
-// -----------------------------------------------------------------------------
-//
-// Prisma:
-//
-// PrismaModule provides PrismaService to the concrete Notification Prisma
-// repositories.
-//
-// The repositories remain hidden behind:
-//
-//     NOTIFICATION_TOKENS.REPOSITORIES.*
-//
-// -----------------------------------------------------------------------------
-//
 // Application command handlers:
 //
 // Notification:
@@ -114,6 +84,16 @@
 //
 // -----------------------------------------------------------------------------
 //
+// Internal application operations:
+//
+// - RecordNotificationDeliveryAttemptHandler
+//
+// This operation is registered privately within NotificationModule.
+// It is not exported through the public command-handler index or exposed
+// through the REST presentation layer.
+//
+// -----------------------------------------------------------------------------
+//
 // Application query handlers:
 //
 // Notification:
@@ -136,49 +116,6 @@
 // - GetNotificationPreferencesHandler
 //
 // -----------------------------------------------------------------------------
-//
-// Dependency direction:
-//
-// Presentation
-//      │
-//      ▼
-// Application
-//      │
-//      ├── Notification repository abstractions
-//      │
-//      ▼
-// Infrastructure DI
-//      │
-//      ├── PrismaNotificationRepository
-//      └── PrismaNotificationPreferenceRepository
-//
-// The application layer does not import concrete infrastructure
-// implementations.
-//
-// -----------------------------------------------------------------------------
-//
-// Module boundary:
-//
-// NotificationModule owns:
-//
-// - controller registration;
-// - repository registration;
-// - command-handler registration;
-// - query-handler registration.
-//
-// Concrete Prisma repositories remain private to NotificationModule.
-//
-// -----------------------------------------------------------------------------
-//
-// IMPORTANT:
-//
-// Handler registrations MUST use the exact tokens defined in:
-//
-//     application/notification.tokens.ts
-//
-// No additional or inferred tokens are introduced here.
-//
-// -----------------------------------------------------------------------------
 
 // -----------------------------------------------------------------------------
 // NestJS
@@ -191,6 +128,12 @@ import { Module } from '@nestjs/common';
 // -----------------------------------------------------------------------------
 
 import { PrismaModule } from '../../infrastructure/database/prisma/prisma.module';
+
+// -----------------------------------------------------------------------------
+// Infrastructure — Events
+// -----------------------------------------------------------------------------
+
+import { EventRehydratorRegistry } from '../../infrastructure/events/event-rehydrator.registry';
 
 // -----------------------------------------------------------------------------
 // Presentation — Controllers
@@ -214,7 +157,33 @@ import { NOTIFICATION_PROVIDERS } from './infrastructure/dependency-injection/no
 import { NOTIFICATION_TOKENS } from './application/notification.tokens';
 
 // -----------------------------------------------------------------------------
-// Application — Command Handlers
+// Domain — Event Registry
+// -----------------------------------------------------------------------------
+
+import { NotificationEventRegistry } from './domain/events/registry/notification-event.registry';
+
+// -----------------------------------------------------------------------------
+// Application — Subscribers
+// -----------------------------------------------------------------------------
+
+import { NotificationCreatedSubscriber } from './application/subscribers/notification-created.subscriber';
+
+import { AuthenticationActivatedSubscriber } from './application/subscribers/authentication-activated.subscriber';
+
+// -----------------------------------------------------------------------------
+// Application — Services
+// -----------------------------------------------------------------------------
+
+import { NotificationOrchestratorService } from './application/services/notification-orchestrator.service';
+
+// -----------------------------------------------------------------------------
+// Application — Internal Command Handler
+// -----------------------------------------------------------------------------
+
+import { RecordNotificationDeliveryAttemptHandler } from './application/command-handlers/record-notification-delivery-attempt.handler';
+
+// -----------------------------------------------------------------------------
+// Application — Public Command Handlers
 // -----------------------------------------------------------------------------
 
 import {
@@ -257,36 +226,18 @@ import {
   // ===========================================================================
   // Imports
   // ===========================================================================
-  //
-  // PrismaModule provides PrismaService to the concrete Notification Prisma
-  // repositories registered through NOTIFICATION_PROVIDERS.
-  //
-  // ---------------------------------------------------------------------------
 
   imports: [PrismaModule],
 
   // ===========================================================================
   // Controllers
   // ===========================================================================
-  //
-  // Notification REST transport boundary.
-  //
-  // Controllers contain no domain business rules.
-  //
-  // ---------------------------------------------------------------------------
 
   controllers: [NotificationsController, NotificationPreferencesController],
 
   // ===========================================================================
   // Providers
   // ===========================================================================
-  //
-  // Infrastructure repository bindings are supplied by
-  // NOTIFICATION_PROVIDERS.
-  //
-  // Application handlers are bound to their exact Notification DI tokens.
-  //
-  // ---------------------------------------------------------------------------
 
   providers: [
     // =========================================================================
@@ -296,7 +247,30 @@ import {
     ...NOTIFICATION_PROVIDERS,
 
     // =========================================================================
-    // Notification — Command Handlers
+    // Application — Event Subscribers
+    // =========================================================================
+
+    NotificationCreatedSubscriber,
+    AuthenticationActivatedSubscriber,
+
+    // =========================================================================
+    // Domain Events — Rehydration Registry
+    // =========================================================================
+
+    {
+      provide: NotificationEventRegistry,
+      useFactory: (registry: EventRehydratorRegistry) => {
+        const notificationEventRegistry = new NotificationEventRegistry();
+
+        registry.register(notificationEventRegistry);
+
+        return notificationEventRegistry;
+      },
+      inject: [EventRehydratorRegistry],
+    },
+
+    // =========================================================================
+    // Notification — Public Command Handlers
     // =========================================================================
 
     {
@@ -325,7 +299,7 @@ import {
     },
 
     // =========================================================================
-    // Notification Delivery — Command Handlers
+    // Notification Delivery — Public Command Handlers
     // =========================================================================
 
     {
@@ -357,7 +331,20 @@ import {
     },
 
     // =========================================================================
-    // Notification Preference — Command Handlers
+    // Notification Delivery — Internal Application Operations
+    // =========================================================================
+
+    // This handler is available for internal delivery workflows only.
+    //
+    // It is deliberately registered by its class rather than through the
+    // public command-handler token collection.
+    //
+    // It is not exported from NotificationModule.
+
+    RecordNotificationDeliveryAttemptHandler,
+
+    // =========================================================================
+    // Notification Preference — Public Command Handlers
     // =========================================================================
 
     {
@@ -439,17 +426,26 @@ import {
       provide: NOTIFICATION_TOKENS.QUERY_HANDLERS.GET_NOTIFICATION_PREFERENCES,
       useClass: GetNotificationPreferencesHandler,
     },
+
+    // =========================================================================
+    // Application Services
+    // =========================================================================
+
+    {
+      provide:
+        NOTIFICATION_TOKENS.APPLICATION_SERVICES.NOTIFICATION_ORCHESTRATOR,
+      useClass: NotificationOrchestratorService,
+    },
   ],
 
   // ===========================================================================
   // Exports
   // ===========================================================================
+
+  // Expose application-facing public tokens only.
   //
-  // Expose application-facing tokens only.
-  //
-  // Concrete Prisma repositories remain private to NotificationModule.
-  //
-  // ---------------------------------------------------------------------------
+  // Concrete Prisma repositories and internal application operations remain
+  // private to NotificationModule.
 
   exports: [
     // =========================================================================
@@ -461,7 +457,7 @@ import {
     NOTIFICATION_TOKENS.REPOSITORIES.NOTIFICATION_PREFERENCE,
 
     // =========================================================================
-    // Notification — Command Handlers
+    // Notification — Public Command Handlers
     // =========================================================================
 
     NOTIFICATION_TOKENS.COMMAND_HANDLERS.CREATE_NOTIFICATION,
@@ -475,7 +471,7 @@ import {
     NOTIFICATION_TOKENS.COMMAND_HANDLERS.CANCEL_NOTIFICATION,
 
     // =========================================================================
-    // Notification Delivery — Command Handlers
+    // Notification Delivery — Public Command Handlers
     // =========================================================================
 
     NOTIFICATION_TOKENS.COMMAND_HANDLERS.CREATE_NOTIFICATION_DELIVERY,
@@ -489,7 +485,7 @@ import {
     NOTIFICATION_TOKENS.COMMAND_HANDLERS.CANCEL_NOTIFICATION_DELIVERY,
 
     // =========================================================================
-    // Notification Preference — Command Handlers
+    // Notification Preference — Public Command Handlers
     // =========================================================================
 
     NOTIFICATION_TOKENS.COMMAND_HANDLERS.CREATE_NOTIFICATION_PREFERENCE,

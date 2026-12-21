@@ -12,142 +12,42 @@
 //     └── VerificationRequestEntity[]
 //
 // The handler:
-//
-// - validates the command;
+// - validates the command boundary;
 // - resolves the Verification aggregate through its owning Identity;
 // - invokes VerificationAggregate.createRequest();
 // - persists the complete Verification aggregate.
 //
-// IMPORTANT:
+// VerificationRequestEntity is an aggregate-owned child entity. It is never
+// constructed, mutated, or persisted independently by this handler.
 //
-// VerificationRequestEntity is NOT an aggregate root.
+// Creating a request also submits it. The aggregate records the corresponding
+// domain events; this handler does not publish events or send notifications.
 //
-// It is owned by VerificationAggregate and therefore:
+// Supported submission contexts are owned by VerificationAggregate:
+// - initial evidence submission while Verification is PENDING;
+// - DRIVER_LICENSE submission for an already verified MEMBER.
 //
-// - is never persisted independently;
-// - is never constructed directly by the handler;
-// - is never mutated directly by the handler.
+// The aggregate remains responsible for request type, lifecycle, uniqueness,
+// ownership, timestamp, and domain-event invariants.
 //
-// Creation of the request also represents submission.
+// This handler does not create Verification, construct entities, mutate
+// Identity or Asset, access storage, approve/reject/cancel requests, grant
+// verification, publish events, send notifications, or perform external
+// side effects.
 //
-// Consequently, this handler causes:
-//
-// - VerificationRequestCreatedEvent;
-// - VerificationRequestSubmittedEvent.
-//
-// Those events are recorded by VerificationAggregate.createRequest().
-//
-// -----------------------------------------------------------------------------
-//
-// The handler does NOT:
-//
-// - create a Verification aggregate;
-// - construct VerificationEntity;
-// - construct VerificationRequestEntity;
-// - call a separate submit operation;
-// - approve the request;
-// - reject the request;
-// - cancel the request;
-// - expire the request;
-// - grant MEMBER verification;
-// - grant DRIVER verification;
-// - modify Identity;
-// - access or mutate Asset storage;
-// - perform verification-provider operations;
-// - emit domain events directly;
-// - send notifications;
-// - perform external side effects.
-//
-// -----------------------------------------------------------------------------
-//
-// Application flow:
-//
-//     CreateVerificationRequestCommand
-//              │
-//              ▼
-// verificationRepository.findByIdentityPublicId()
-//              │
-//              ▼
-//      VerificationAggregate
-//              │
-//              ▼
-//      aggregate.createRequest()
-//              │
-//              ├── VerificationRequestCreatedEvent
-//              │
-//              └── VerificationRequestSubmittedEvent
-//              │
-//              ▼
-// verificationRepository.save()
-//              │
-//              ▼
-//      VerificationAggregate
-//
-// -----------------------------------------------------------------------------
-//
-// Request lifecycle:
-//
-// PENDING
-//   ├──> APPROVED
-//   ├──> REJECTED
-//   └──> CANCELLED
-//
-// Creation produces:
-//
-//     PENDING
-//
-// Request expiration is represented as:
-//
-//     PENDING -> CANCELLED
-//
-// -----------------------------------------------------------------------------
-//
-// Parent Verification lifecycle:
-//
-// A new VerificationRequest may only be created while the parent Verification
-// aggregate is PENDING.
-//
-// VerificationAggregate.createRequest() owns that invariant.
-//
-// -----------------------------------------------------------------------------
-
-// -----------------------------------------------------------------------------
-// NestJS
+// Transaction ownership belongs to the application UnitOfWork. This handler
+// deliberately does not create a Prisma transaction.
 // -----------------------------------------------------------------------------
 
 import { Inject, Injectable } from '@nestjs/common';
 
-// -----------------------------------------------------------------------------
-// Foundation
-// -----------------------------------------------------------------------------
-
 import type { CommandHandler } from '../../../../foundation/kernel/application/command-handler';
-
-// -----------------------------------------------------------------------------
-// Identity Tokens
-// -----------------------------------------------------------------------------
 
 import { IDENTITY_TOKENS } from '../identity.tokens';
 
-// -----------------------------------------------------------------------------
-// Command
-// -----------------------------------------------------------------------------
-
 import type { CreateVerificationRequestCommand } from '../commands/create-verification-request.command';
 
-// -----------------------------------------------------------------------------
-// Aggregate
-// -----------------------------------------------------------------------------
-
-// -----------------------------------------------------------------------------
-// Repository
-// -----------------------------------------------------------------------------
-
 import type { VerificationRepository } from '../../domain/repositories/verification.repository';
-
-// -----------------------------------------------------------------------------
-// Exceptions
-// -----------------------------------------------------------------------------
 
 import { VerificationInvariantException } from '../../domain/exceptions/verification-invariant.exception';
 
@@ -155,98 +55,79 @@ import { VerificationInvariantException } from '../../domain/exceptions/verifica
 // Handler
 // =============================================================================
 
-/**
- * Creates and submits a VerificationRequest inside an existing Verification
- * aggregate.
- *
- * The handler performs application-level orchestration only:
- *
- *     command
- *       ↓
- *     aggregate lookup
- *       ↓
- *     aggregate.createRequest()
- *       ↓
- *     aggregate persistence
- *
- * All request ownership, uniqueness, lifecycle, and event rules remain inside
- * VerificationAggregate.
- */
 @Injectable()
 export class CreateVerificationRequestHandler implements CommandHandler<CreateVerificationRequestCommand> {
-  // ===========================================================================
-  // Constructor
-  // ===========================================================================
-
   public constructor(
     @Inject(IDENTITY_TOKENS.REPOSITORIES.VERIFICATION)
     private readonly verificationRepository: VerificationRepository,
   ) {}
 
-  // ===========================================================================
-  // Execute
-  // ===========================================================================
-
   /**
-   * Executes the CreateVerificationRequestCommand.
+   * Creates and submits one VerificationRequest through its owning aggregate.
    *
-   * A successful execution adds one new PENDING VerificationRequest to the
-   * existing Verification aggregate.
-   *
-   * Request creation simultaneously represents submission.
+   * A successful execution persists the updated Verification aggregate,
+   * including the newly added request and all existing request history.
    */
   public async execute(
     command: CreateVerificationRequestCommand,
   ): Promise<void> {
     // -------------------------------------------------------------------------
-    // 1. Command guard
+    // 1. Validate command boundary
     // -------------------------------------------------------------------------
 
-    if (command === undefined) {
+    if (command === undefined || command === null) {
       throw new VerificationInvariantException(
         'Create verification request command is required.',
       );
     }
 
-    // -------------------------------------------------------------------------
-    // 2. Identity guard
-    // -------------------------------------------------------------------------
-
-    if (command.identityPublicId === undefined) {
+    if (
+      command.identityPublicId === undefined ||
+      command.identityPublicId === null
+    ) {
       throw new VerificationInvariantException(
         'Verification request identity public ID is required.',
       );
     }
 
-    // -------------------------------------------------------------------------
-    // 3. Request type guard
-    // -------------------------------------------------------------------------
-
-    if (command.type === undefined) {
+    if (command.type === undefined || command.type === null) {
       throw new VerificationInvariantException(
         'Verification request type is required.',
       );
     }
 
-    // -------------------------------------------------------------------------
-    // 4. Asset guard
-    // -------------------------------------------------------------------------
-
-    if (command.assetPublicId === undefined) {
+    if (command.assetPublicId === undefined || command.assetPublicId === null) {
       throw new VerificationInvariantException(
         'Verification request asset public ID is required.',
       );
     }
 
+    if (
+      typeof command.correlationId !== 'string' ||
+      command.correlationId.trim().length === 0
+    ) {
+      throw new VerificationInvariantException(
+        'Verification request correlation ID is required.',
+      );
+    }
+
+    if (
+      command.submittedAt !== undefined &&
+      command.submittedAt !== null &&
+      (!(command.submittedAt instanceof Date) ||
+        Number.isNaN(command.submittedAt.getTime()))
+    ) {
+      throw new VerificationInvariantException(
+        'Verification request submission timestamp must be a valid date.',
+      );
+    }
+
     // -------------------------------------------------------------------------
-    // 5. Load Verification aggregate
+    // 2. Load the complete Verification aggregate
     // -------------------------------------------------------------------------
     //
-    // The command identifies the Verification through the Identity that owns
-    // it.
-    //
-    // VerificationRepository rehydrates the complete aggregate, including
-    // existing VerificationRequestEntity children.
+    // The repository must rehydrate the aggregate root together with its
+    // aggregate-owned VerificationRequestEntity collection.
     // -------------------------------------------------------------------------
 
     const aggregate = await this.verificationRepository.findByIdentityPublicId(
@@ -260,23 +141,18 @@ export class CreateVerificationRequestHandler implements CommandHandler<CreateVe
     }
 
     // -------------------------------------------------------------------------
-    // 6. Create and submit VerificationRequest through the aggregate
+    // 3. Create and submit through the aggregate
     // -------------------------------------------------------------------------
     //
-    // VerificationAggregate.createRequest() owns:
+    // The aggregate owns:
+    // - lifecycle and supported submission-context rules;
+    // - request type and Asset reference validation;
+    // - one-pending-request-per-type invariant;
+    // - VerificationRequestEntity construction and ownership;
+    // - created/submitted domain-event recording;
+    // - aggregate audit timestamp and consistency validation.
     //
-    // - parent Verification lifecycle validation;
-    // - request type validation;
-    // - asset reference validation;
-    // - pending-request uniqueness by type;
-    // - VerificationRequestEntity construction;
-    // - aggregate ownership;
-    // - VerificationRequestCreatedEvent;
-    // - VerificationRequestSubmittedEvent;
-    // - aggregate audit timestamp;
-    // - aggregate consistency validation.
-    //
-    // No direct entity construction or mutation occurs in the handler.
+    // Do not construct or mutate VerificationRequestEntity here.
     // -------------------------------------------------------------------------
 
     aggregate.createRequest(
@@ -285,25 +161,22 @@ export class CreateVerificationRequestHandler implements CommandHandler<CreateVe
         assetPublicId: command.assetPublicId,
       },
       command.correlationId,
-      command.submittedAt,
+      command.submittedAt ?? new Date(),
     );
 
     // -------------------------------------------------------------------------
-    // 7. Persist aggregate
+    // 4. Persist the complete aggregate
     // -------------------------------------------------------------------------
     //
-    // VerificationAggregate is the unit of persistence.
+    // The repository persists the new child as part of VerificationAggregate
+    // and preserves all historical requests.
     //
-    // The newly created VerificationRequestEntity is persisted as part of the
-    // parent aggregate.
+    // When invoked inside the application's UnitOfWork, this save participates
+    // in the transaction already established by that UnitOfWork.
     // -------------------------------------------------------------------------
 
     await this.verificationRepository.save(aggregate);
   }
 }
-
-// -----------------------------------------------------------------------------
-// Default Export
-// -----------------------------------------------------------------------------
 
 export default CreateVerificationRequestHandler;

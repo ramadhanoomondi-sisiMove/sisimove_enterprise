@@ -64,3 +64,6 @@ export { CancelNotificationDeliveryCommand } from './cancel-notification-deliver
 export { CreateNotificationPreferenceCommand } from './create-notification-preference.command';
 
 export { UpdateNotificationPreferenceCommand } from './update-notification-preference.command';
+
+export { RecordNotificationDeliveryAttemptCommand } from './record-notification-delivery-attempt.command';
+

@@ -35,3 +35,4 @@ export { CancelNotificationDeliveryHandler } from './cancel-notification-deliver
 
 export { CreateNotificationPreferenceHandler } from './create-notification-preference.handler';
 export { UpdateNotificationPreferenceHandler } from './update-notification-preference.handler';
+export { RecordNotificationDeliveryAttemptHandler } from './record-notification-delivery-attempt.handler';

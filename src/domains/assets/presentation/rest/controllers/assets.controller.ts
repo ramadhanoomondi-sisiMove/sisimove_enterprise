@@ -490,6 +490,8 @@ import {
 // Application — Queries
 // -----------------------------------------------------------------------------
 
+import { GetOwnerAssetContentQuery } from '../../../application/queries/get-owner-asset-content.query';
+
 import {
   CheckAssetExistsQuery,
   GetAssetByObjectKeyQuery,
@@ -685,6 +687,12 @@ export class AssetsController {
       GetPrivateAssetContentQuery,
       AssetStorageObjectContent
     >,
+
+    @Inject(ASSET_TOKENS.QUERY_HANDLERS.GET_OWNER_ASSET_CONTENT)
+    private readonly getOwnerAssetContentHandler: QueryHandler<
+      GetOwnerAssetContentQuery,
+      AssetStorageObjectContent
+    >,
   ) {}
 
   // ===========================================================================
@@ -739,6 +747,36 @@ export class AssetsController {
     return aggregates.map((aggregate) =>
       AssetResponseMapper.toResponse(aggregate),
     );
+  }
+
+  // ---------------------------------------------------------------------------
+  // GET /assets/owner/:assetPublicId/content
+  // ---------------------------------------------------------------------------
+
+  @ApiBearerAuth('access-token')
+  @ApiOperation({
+    summary: 'Retrieve content of my asset',
+    description:
+      'Streams an Asset owned by the authenticated Identity. Private Assets are supported.',
+  })
+  @Get('owner/:assetPublicId/content')
+  @UseGuards(JwtAuthGuard)
+  public async getOwnerContent(
+    @Param('assetPublicId') assetPublicId: string,
+    @CurrentIdentity() identity: AuthenticatedIdentity,
+  ): Promise<StreamableFile> {
+    const query = new GetOwnerAssetContentQuery(
+      new AssetPublicId(assetPublicId),
+      new AssetIdentityPublicId(identity.identityPublicId),
+    );
+
+    const content = await this.getOwnerAssetContentHandler.execute(query);
+
+    return new StreamableFile(content.content, {
+      type: content.mimeType.value,
+      length: content.sizeBytes.value,
+      disposition: 'inline',
+    });
   }
 
   // ---------------------------------------------------------------------------

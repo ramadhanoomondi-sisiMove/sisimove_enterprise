@@ -1,114 +1,134 @@
-// -----------------------------------------------------------------------------
-// sisiMove — useMarkNotificationRead
-// -----------------------------------------------------------------------------
-//
-// React Query mutation boundary for the Notification READ lifecycle command.
-//
-// Backend transition:
-//
-//     SENT → READ
-//
-// Responsibilities:
-//
-// - execute the backend read command;
-// - expose mutation state;
-// - reconcile the affected Notification cache;
-// - reconcile the Notification collection cache.
-//
-// Non-responsibilities:
-//
-// - deciding whether a Notification may be read;
-// - setting readAt locally;
-// - changing Notification status locally;
-// - authorization;
-// - authentication;
-// - rendering;
-// - navigation.
-//
-// The backend aggregate remains authoritative for the lifecycle transition.
-//
-// Cache strategy:
-//
-// The mutation receives the authoritative updated Notification response from
-// the backend and writes that result into the detail cache.
-//
-// The Notification collection cache is then invalidated so any collection
-// projection is refreshed from the backend.
-//
-// We deliberately do not optimistically change SENT → READ locally.
-// -----------------------------------------------------------------------------
 
-import {
-  useMutation,
-  useQueryClient,
-} from '@tanstack/react-query';
+ // -----------------------------------------------------------------------------
+ // sisiMove — useMarkNotificationRead
+ // -----------------------------------------------------------------------------
+ //
+ // React Query mutation boundary for the Notification READ lifecycle command.
+ //
+ // Backend transition:
+ //
+ //     SENT → READ
+ //
+ // Responsibilities:
+ //
+ // - execute the backend read command;
+ // - expose mutation state;
+ // - prevent duplicate simultaneous read requests;
+ // - reconcile the affected Notification detail cache;
+ // - reconcile the Notification collection cache;
+ // - preserve backend-authoritative lifecycle state.
+ //
+ // Non-responsibilities:
+ //
+ // - deciding whether a Notification may be read;
+ // - setting readAt locally;
+ // - changing Notification status locally;
+ // - authorization;
+ // - authentication;
+ // - rendering;
+ // - navigation.
+ //
+ // The backend aggregate remains authoritative for the lifecycle transition.
+ //
+ // Cache strategy:
+ //
+ // 1. Send the read command to the backend.
+ // 2. Receive the authoritative updated Notification response.
+ // 3. Map the response into the frontend Notification model.
+ // 4. Update the affected detail cache.
+ // 5. Invalidate the Notification collection cache.
+ // 6. Allow NotificationBell to recalculate unread count from the refreshed
+ //    backend-authoritative collection.
+ //
+ // We deliberately do not optimistically change SENT → READ locally.
+ //
+ // -----------------------------------------------------------------------------
 
-import {
-  markNotificationRead,
-} from '../../api/notifications';
+ import {
+   useMutation,
+   useQueryClient,
+ } from '@tanstack/react-query';
 
-import {
-  mapNotification,
-} from '../../mappers';
+ import {
+   markNotificationRead,
+ } from '../../api/notifications';
 
-import {
-  NOTIFICATIONS_QUERY_KEY,
-  notificationQueryKey,
-} from '../queries';
+ import {
+   mapNotification,
+ } from '../../mappers';
 
-// =============================================================================
-// Hook
-// =============================================================================
+ import {
+   NOTIFICATIONS_QUERY_KEY,
+   notificationQueryKey,
+ } from '../queries';
 
-/**
- * Marks a Notification as read.
- *
- * The backend returns the authoritative Notification response after applying
- * the lifecycle transition.
- */
-export function useMarkNotificationRead() {
-  const queryClient =
-    useQueryClient();
+ // =============================================================================
+ // Hook
+ // =============================================================================
 
-  return useMutation({
-    mutationFn: async (
-      notificationPublicId: string,
-    ) => {
-      if (!notificationPublicId) {
-        throw new Error(
-          'Notification public identifier is required.',
-        );
-      }
+ /**
+  * Marks a Notification as read.
+  *
+  * The backend returns the authoritative Notification response after applying
+  * the lifecycle transition.
+  *
+  * The resulting response is used to reconcile the detail cache, while the
+  * collection cache is invalidated to refresh the authenticated notification
+  * inbox and header unread count.
+  */
+ export function useMarkNotificationRead() {
+   const queryClient = useQueryClient();
 
-      const response =
-        await markNotificationRead(
-          notificationPublicId,
-        );
+   return useMutation({
+     mutationFn: async (
+       notificationPublicId: string,
+     ) => {
+       if (!notificationPublicId) {
+         throw new Error(
+           'Notification public identifier is required.',
+         );
+       }
 
-      return mapNotification(response);
-    },
+       const response = await markNotificationRead(
+         notificationPublicId,
+       );
 
-    onSuccess: async (notification) => {
-      /**
-       * The detail cache can immediately use the authoritative response
-       * returned by the backend.
-       */
-      queryClient.setQueryData(
-        notificationQueryKey(
-          notification.publicId,
-        ),
-        notification,
-      );
+       return mapNotification(response);
+     },
 
-      /**
-       * The collection may contain the same Notification and its unread
-       * presentation may therefore have changed.
-       *
-       * Refetch the collection rather than manually reconstructing it.
-       */
-      await queryClient.invalidateQueries({
-        queryKey: NOTIFICATIONS_QUERY_KEY,
-      });
-    },
-  });
-}
+     onSuccess: async (notification) => {
+       // ---------------------------------------------------------------------
+       // Update Notification Detail Cache
+       // ---------------------------------------------------------------------
+       //
+       // Use the authoritative backend response.
+       //
+       // No local lifecycle transition is performed.
+       //
+       // ---------------------------------------------------------------------
+
+       queryClient.setQueryData(
+         notificationQueryKey(
+           notification.publicId,
+         ),
+         notification,
+       );
+
+       // ---------------------------------------------------------------------
+       // Invalidate Notification Collection Cache
+       // ---------------------------------------------------------------------
+       //
+       // The collection may contain the same Notification.
+       //
+       // Refetching ensures the header unread count is derived from the
+       // authoritative collection response.
+       //
+       // ---------------------------------------------------------------------
+
+       await queryClient.invalidateQueries({
+         queryKey: NOTIFICATIONS_QUERY_KEY,
+         exact: true,
+       });
+     },
+   });
+ }

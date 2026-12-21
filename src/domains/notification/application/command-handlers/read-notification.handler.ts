@@ -13,6 +13,7 @@
 // Responsibilities:
 //
 // - retrieve the Notification aggregate;
+// - verify recipient ownership when a recipient scope is supplied;
 // - delegate the Notification read transition to the aggregate;
 // - persist the updated aggregate;
 // - return the updated aggregate.
@@ -22,11 +23,12 @@
 // - access Prisma directly;
 // - perform persistence mapping;
 // - implement Notification lifecycle rules;
-// - determine whether the Notification may be read;
+// - determine Notification lifecycle eligibility;
 // - manipulate NotificationEntity state directly;
 // - manipulate NotificationDeliveryEntity state;
 // - create domain events directly.
 //
+// Notification ownership is checked at the application boundary.
 // Notification lifecycle behavior remains inside NotificationAggregate and
 // NotificationEntity.
 //
@@ -112,6 +114,35 @@ export class ReadNotificationHandler implements CommandHandler<
     // -------------------------------------------------------------------------
 
     if (aggregate === null) {
+      throw new NotificationException(
+        `Notification '${command.notificationPublicId.value}' was not found.`,
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Verify recipient ownership
+    // -------------------------------------------------------------------------
+    //
+    // When recipientPublicId is supplied, this command is operating within
+    // the authenticated recipient's Notification scope.
+    //
+    // The aggregate exposes the ownership check without requiring this
+    // handler to access NotificationEntity directly.
+    //
+    // Return the same not-found response for a missing Notification and
+    // a Notification belonging to another recipient. This avoids exposing
+    // another member's Notification existence.
+    //
+    // When recipientPublicId is omitted, ownership is not checked here.
+    // Such calls must be restricted to trusted internal or authorized
+    // administrative workflows.
+    //
+    // -------------------------------------------------------------------------
+
+    if (
+      command.recipientPublicId !== undefined &&
+      !aggregate.belongsToRecipient(command.recipientPublicId.value)
+    ) {
       throw new NotificationException(
         `Notification '${command.notificationPublicId.value}' was not found.`,
       );

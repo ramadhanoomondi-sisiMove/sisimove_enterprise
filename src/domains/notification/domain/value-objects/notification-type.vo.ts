@@ -21,6 +21,8 @@ export type NotificationTypeValue =
   | 'VERIFICATION'
   | 'MESSAGE'
   | 'SUPPORT'
+  | 'SECURITY'
+  | 'OPERATIONS'
   | 'SYSTEM';
 
 // -----------------------------------------------------------------------------
@@ -48,7 +50,9 @@ interface NotificationTypeProps {
  * - VERIFICATION — Identity or account verification activity.
  * - MESSAGE      — Messaging activity.
  * - SUPPORT      — Support-related activity.
- * - SYSTEM       — Platform or system activity.
+ * - SECURITY     — Account security and access activity.
+ * - OPERATIONS   — Platform operational activity.
+ * - SYSTEM       — General platform or system activity.
  *
  * This value object validates and narrows external string input into
  * the supported Notification type domain value.
@@ -74,6 +78,10 @@ export class NotificationType extends ValueObject<NotificationTypeProps> {
 
   public static readonly SUPPORT: NotificationTypeValue = 'SUPPORT';
 
+  public static readonly SECURITY: NotificationTypeValue = 'SECURITY';
+
+  public static readonly OPERATIONS: NotificationTypeValue = 'OPERATIONS';
+
   public static readonly SYSTEM: NotificationTypeValue = 'SYSTEM';
 
   private static readonly VALID_VALUES: ReadonlySet<NotificationTypeValue> =
@@ -86,6 +94,8 @@ export class NotificationType extends ValueObject<NotificationTypeProps> {
       NotificationType.VERIFICATION,
       NotificationType.MESSAGE,
       NotificationType.SUPPORT,
+      NotificationType.SECURITY,
+      NotificationType.OPERATIONS,
       NotificationType.SYSTEM,
     ]);
 
@@ -101,81 +111,60 @@ export class NotificationType extends ValueObject<NotificationTypeProps> {
   // Factory
   // ---------------------------------------------------------------------------
 
-  /**
-   * Creates a Notification type from arbitrary input.
-   */
   public static create(value: string): NotificationType {
     const normalized = NotificationType.validate(value);
 
     return new NotificationType(normalized);
   }
 
-  /**
-   * Creates a Notification type from an already validated domain value.
-   */
   public static fromValue(value: NotificationTypeValue): NotificationType {
     return new NotificationType(value);
   }
 
-  /**
-   * Creates a Journey notification type.
-   */
+  // ---------------------------------------------------------------------------
+  // Named Factories
+  // ---------------------------------------------------------------------------
+
   public static journey(): NotificationType {
     return new NotificationType(NotificationType.JOURNEY);
   }
 
-  /**
-   * Creates a Booking notification type.
-   */
   public static booking(): NotificationType {
     return new NotificationType(NotificationType.BOOKING);
   }
 
-  /**
-   * Creates a Payment notification type.
-   */
   public static payment(): NotificationType {
     return new NotificationType(NotificationType.PAYMENT);
   }
 
-  /**
-   * Creates a Wallet notification type.
-   */
   public static wallet(): NotificationType {
     return new NotificationType(NotificationType.WALLET);
   }
 
-  /**
-   * Creates a Trust notification type.
-   */
   public static trust(): NotificationType {
     return new NotificationType(NotificationType.TRUST);
   }
 
-  /**
-   * Creates a Verification notification type.
-   */
   public static verification(): NotificationType {
     return new NotificationType(NotificationType.VERIFICATION);
   }
 
-  /**
-   * Creates a Message notification type.
-   */
   public static message(): NotificationType {
     return new NotificationType(NotificationType.MESSAGE);
   }
 
-  /**
-   * Creates a Support notification type.
-   */
   public static support(): NotificationType {
     return new NotificationType(NotificationType.SUPPORT);
   }
 
-  /**
-   * Creates a System notification type.
-   */
+  public static security(): NotificationType {
+    return new NotificationType(NotificationType.SECURITY);
+  }
+
+  public static operations(): NotificationType {
+    return new NotificationType(NotificationType.OPERATIONS);
+  }
+
   public static system(): NotificationType {
     return new NotificationType(NotificationType.SYSTEM);
   }
@@ -234,6 +223,14 @@ export class NotificationType extends ValueObject<NotificationTypeProps> {
 
   public isSupport(): boolean {
     return this.props.value === NotificationType.SUPPORT;
+  }
+
+  public isSecurity(): boolean {
+    return this.props.value === NotificationType.SECURITY;
+  }
+
+  public isOperations(): boolean {
+    return this.props.value === NotificationType.OPERATIONS;
   }
 
   public isSystem(): boolean {

@@ -1,46 +1,12 @@
 // -----------------------------------------------------------------------------
 // Device — Trusted Domain Event
 // -----------------------------------------------------------------------------
-//
-// Raised when a Device aggregate is marked as trusted.
-//
-// The event records the trust-state transition for a Device associated with an
-// Identity.
-//
-// Security-sensitive authentication material is intentionally excluded from
-// the event payload.
-//
-// In particular:
-//
-// - device secrets are never published;
-// - authentication credentials are never published;
-// - refresh tokens are never published;
-// - refresh-token hashes are never published;
-// - access tokens are never published;
-// - OTP values are never published;
-// - OTP hashes are never published;
-// - recovery tokens are never published;
-// - recovery-token hashes are never published.
-//
+
 // -----------------------------------------------------------------------------
-//
-// Aggregate:
-//
-// DeviceAggregate
-// └── DeviceEntity
-//
+// Foundation
 // -----------------------------------------------------------------------------
-//
-// Safe event data:
-//
-// - Device public identity;
-// - Identity public identity;
-// - Device trust state;
-// - trustedAt timestamp.
-//
-// Aggregate internal identity remains in DomainEvent.metadata.
-//
-// -----------------------------------------------------------------------------
+
+import type { EventMetadata } from '../../../../foundation/kernel/domain/domain-event';
 
 // -----------------------------------------------------------------------------
 // Device
@@ -69,13 +35,123 @@ export class DeviceTrustedEvent extends DeviceDomainEvent {
     public readonly publicId: string,
     public readonly identityPublicId: string,
     public readonly trusted: boolean,
-    public readonly trustedAt: Date,
-    correlationId: string,
+    trustedAt: Date,
+    correlationId?: string,
     causationId?: string,
+    eventVersion = 1,
+    eventSchemaVersion = '1.0.0',
+    restoredMetadata?: EventMetadata,
   ) {
-    super(deviceId, 'Device', 'DeviceTrusted', correlationId, causationId);
+    super(
+      deviceId,
+      'Device',
+      'DeviceTrusted',
+      correlationId,
+      causationId,
+      eventVersion,
+      eventSchemaVersion,
+      restoredMetadata,
+    );
+
+    this.trustedAt = new Date(trustedAt.getTime());
 
     Object.freeze(this);
+  }
+
+  // ===========================================================================
+  // Properties
+  // ===========================================================================
+
+  public readonly trustedAt: Date;
+
+  // ===========================================================================
+  // Rehydration
+  // ===========================================================================
+
+  /**
+   * Reconstructs a DeviceTrustedEvent from persisted event metadata
+   * and payload.
+   *
+   * The original event metadata is preserved during reconstruction.
+   */
+  public static rehydrate(
+    metadata: EventMetadata,
+    payload: Record<string, unknown>,
+  ): DeviceTrustedEvent {
+    if (!metadata || typeof metadata !== 'object') {
+      throw new Error('DeviceTrustedEvent rehydration requires metadata.');
+    }
+
+    if (metadata.aggregateType !== 'Device') {
+      throw new Error('DeviceTrustedEvent requires aggregate type Device.');
+    }
+
+    if (metadata.eventName !== 'DeviceTrusted') {
+      throw new Error('DeviceTrustedEvent received an invalid event name.');
+    }
+
+    if (
+      typeof metadata.aggregateId !== 'string' ||
+      metadata.aggregateId.trim().length === 0
+    ) {
+      throw new Error('DeviceTrustedEvent requires a valid aggregate ID.');
+    }
+
+    if (!Number.isInteger(metadata.eventVersion) || metadata.eventVersion < 1) {
+      throw new Error('DeviceTrustedEvent requires a valid event version.');
+    }
+
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new Error('DeviceTrustedEvent requires a valid payload.');
+    }
+
+    const publicId = payload.publicId;
+    const identityPublicId = payload.identityPublicId;
+    const trusted = payload.trusted;
+    const trustedAt = payload.trustedAt;
+
+    if (typeof publicId !== 'string' || publicId.trim().length === 0) {
+      throw new Error('DeviceTrustedEvent payload requires publicId.');
+    }
+
+    if (
+      typeof identityPublicId !== 'string' ||
+      identityPublicId.trim().length === 0
+    ) {
+      throw new Error('DeviceTrustedEvent payload requires identityPublicId.');
+    }
+
+    if (typeof trusted !== 'boolean') {
+      throw new Error(
+        'DeviceTrustedEvent payload requires a valid trusted boolean.',
+      );
+    }
+
+    const restoredTrustedAt =
+      trustedAt instanceof Date
+        ? new Date(trustedAt.getTime())
+        : typeof trustedAt === 'string' || typeof trustedAt === 'number'
+          ? new Date(trustedAt)
+          : null;
+
+    if (!restoredTrustedAt || Number.isNaN(restoredTrustedAt.getTime())) {
+      throw new Error(
+        'DeviceTrustedEvent payload requires a valid trustedAt date.',
+      );
+    }
+
+    return new DeviceTrustedEvent(
+      metadata.aggregateId,
+      publicId,
+      identityPublicId,
+      trusted,
+      restoredTrustedAt,
+      metadata.correlationId,
+      metadata.causationId,
+      metadata.eventVersion,
+      metadata.eventSchemaVersion,
+      metadata,
+    );
   }
 
   // ===========================================================================
@@ -96,7 +172,7 @@ export class DeviceTrustedEvent extends DeviceDomainEvent {
       publicId: this.publicId,
       identityPublicId: this.identityPublicId,
       trusted: this.trusted,
-      trustedAt: this.trustedAt,
+      trustedAt: this.trustedAt.toISOString(),
     };
   }
 }

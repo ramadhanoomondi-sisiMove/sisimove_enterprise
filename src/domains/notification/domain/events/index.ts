@@ -28,6 +28,7 @@ export { NotificationDomainEvent } from './notification-domain.event';
 export { NotificationCreatedEvent } from './notification-created.event';
 export { NotificationSentEvent } from './notification-sent.event';
 export { NotificationReadEvent } from './notification-read.event';
+export { NotificationAcknowledgedEvent } from './notification-acknowledged.event';
 export { NotificationFailedEvent } from './notification-failed.event';
 export { NotificationCancelledEvent } from './notification-cancelled.event';
 
@@ -36,6 +37,8 @@ export { NotificationCancelledEvent } from './notification-cancelled.event';
 // -----------------------------------------------------------------------------
 
 export { NotificationDeliveryCreatedEvent } from './notification-delivery-created.event';
+export { NotificationDeliveryAttemptRecordedEvent } from './notification-delivery-attempt-recorded.event';
+export { NotificationDeliveryRetryScheduledEvent } from './notification-delivery-retry-scheduled.event';
 export { NotificationDeliverySentEvent } from './notification-delivery-sent.event';
 export { NotificationDeliveryDeliveredEvent } from './notification-delivery-delivered.event';
 export { NotificationDeliveryFailedEvent } from './notification-delivery-failed.event';

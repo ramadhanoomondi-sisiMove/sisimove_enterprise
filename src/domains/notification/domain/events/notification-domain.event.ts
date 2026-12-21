@@ -23,6 +23,7 @@
 // - represent events emitted by Notification aggregate roots;
 // - preserve aggregate identity through DomainEvent metadata;
 // - preserve correlation and causation metadata;
+// - preserve original metadata during event rehydration;
 // - provide a common payload extension point;
 // - maintain event version and schema-version metadata;
 // - establish the Notification event boundary;
@@ -30,73 +31,9 @@
 //
 // -----------------------------------------------------------------------------
 //
-// This base event does NOT:
-//
-// - represent persistence models;
-// - access Prisma;
-// - access repositories;
-// - communicate with external systems;
-// - load cross-domain aggregates;
-// - validate authorization;
-// - send notifications;
-// - deliver notifications;
-// - communicate with Push providers;
-// - communicate with Email providers;
-// - communicate with SMS providers.
-//
-// Those responsibilities belong to the appropriate application and
-// infrastructure boundaries.
-//
-// -----------------------------------------------------------------------------
-//
-// Event payload:
-//
-// DomainEvent provides the common event metadata:
-//
-// - eventId
-// - eventName
-// - eventVersion
-// - aggregateId
-// - aggregateType
-// - correlationId
-// - causationId
-// - eventTimestamp
-// - producerPlatform
-// - eventSchemaVersion
-//
-// Aggregate identity remains in DomainEvent.metadata and should not normally
-// be duplicated in the event payload.
-//
-// Concrete Notification events extend getBasePayload() with only the safe,
-// domain-relevant data required by their event contract.
-//
-// -----------------------------------------------------------------------------
-//
-// Notification identifiers:
-//
-// Notification events may expose safe public/domain identifiers such as:
-//
-// - notification publicId;
-// - recipient publicId;
-// - notification type;
-// - notification priority;
-// - notification status;
-// - notification title;
-// - notification body;
-// - reference type;
-// - reference public ID;
-// - event type;
-// - event public ID.
-//
-// Internal UniqueEntityId values remain in DomainEvent.metadata.aggregateId.
-//
-// -----------------------------------------------------------------------------
-//
 // Persistence boundary:
 //
-// NotificationDomainEvent is a domain-layer abstraction.
-//
-// It must not contain:
+// NotificationDomainEvent must not contain:
 //
 // - Prisma models;
 // - Prisma enums;
@@ -114,7 +51,10 @@
 // Foundation
 // -----------------------------------------------------------------------------
 
-import { DomainEvent } from '../../../../foundation/kernel/domain/domain-event';
+import {
+  DomainEvent,
+  type EventMetadata,
+} from '../../../../foundation/kernel/domain/domain-event';
 
 // =============================================================================
 // Notification Domain Event
@@ -138,6 +78,7 @@ export abstract class NotificationDomainEvent extends DomainEvent {
     causationId?: string,
     eventVersion = 1,
     eventSchemaVersion = '1.0.0',
+    restoredMetadata?: EventMetadata,
   ) {
     super(
       aggregateId,
@@ -147,6 +88,8 @@ export abstract class NotificationDomainEvent extends DomainEvent {
       causationId,
       eventVersion,
       eventSchemaVersion,
+      'SisiMove Enterprise',
+      restoredMetadata,
     );
   }
 

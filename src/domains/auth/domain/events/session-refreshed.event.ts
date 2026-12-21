@@ -42,12 +42,77 @@
 // Aggregate internal identity remains in DomainEvent.metadata.
 //
 // -----------------------------------------------------------------------------
+//
+// Rehydration:
+//
+// - Restores persisted SessionRefreshedEvent instances.
+// - Preserves original event metadata.
+// - Supports Date objects and serialized ISO date strings.
+//
+// -----------------------------------------------------------------------------
+
+// -----------------------------------------------------------------------------
+// Foundation
+// -----------------------------------------------------------------------------
+
+import type { EventMetadata } from '../../../../foundation/kernel/domain/domain-event';
 
 // -----------------------------------------------------------------------------
 // Session
 // -----------------------------------------------------------------------------
 
 import { SessionDomainEvent } from './session-domain.event';
+
+// -----------------------------------------------------------------------------
+// Payload Types
+// -----------------------------------------------------------------------------
+
+type SessionRefreshedPayload = Record<string, unknown>;
+
+// -----------------------------------------------------------------------------
+// Helpers
+// -----------------------------------------------------------------------------
+
+function requireString(value: unknown, field: string): string {
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    throw new Error(
+      `Invalid SessionRefreshedEvent payload: ${field} must be a non-empty string`,
+    );
+  }
+
+  return value;
+}
+
+function requireDate(value: unknown, field: string): Date {
+  const date =
+    value instanceof Date
+      ? new Date(value.getTime())
+      : typeof value === 'string'
+        ? new Date(value)
+        : null;
+
+  if (date === null || Number.isNaN(date.getTime())) {
+    throw new Error(
+      `Invalid SessionRefreshedEvent payload: ${field} must be a valid date`,
+    );
+  }
+
+  return date;
+}
+
+function optionalString(value: unknown, field: string): string | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    throw new Error(
+      `Invalid SessionRefreshedEvent payload: ${field} must be a non-empty string or undefined`,
+    );
+  }
+
+  return value;
+}
 
 // -----------------------------------------------------------------------------
 // Event
@@ -72,12 +137,92 @@ export class SessionRefreshedEvent extends SessionDomainEvent {
     public readonly lastActivityAt: Date,
     public readonly expiresAt: Date,
     public readonly replacedBySessionPublicId: string | undefined,
-    correlationId: string,
+    correlationId?: string,
     causationId?: string,
+    restoredMetadata?: EventMetadata,
   ) {
-    super(sessionId, 'Session', 'SessionRefreshed', correlationId, causationId);
+    super(
+      sessionId,
+      'Session',
+      'SessionRefreshed',
+      correlationId,
+      causationId,
+      1,
+      '1.0.0',
+      restoredMetadata,
+    );
 
     Object.freeze(this);
+  }
+
+  // ===========================================================================
+  // Rehydration
+  // ===========================================================================
+
+  /**
+   * Reconstructs a persisted SessionRefreshedEvent.
+   *
+   * Original metadata is preserved, including:
+   *
+   * - eventId;
+   * - eventTimestamp;
+   * - correlationId;
+   * - causationId;
+   * - eventVersion;
+   * - eventSchemaVersion;
+   * - producerPlatform.
+   */
+  public static rehydrate(
+    metadata: EventMetadata,
+    payload: SessionRefreshedPayload,
+  ): SessionRefreshedEvent {
+    if (
+      metadata.aggregateType !== 'Session' ||
+      metadata.eventName !== 'SessionRefreshed'
+    ) {
+      throw new Error(
+        'Cannot rehydrate SessionRefreshedEvent: event metadata identity mismatch',
+      );
+    }
+
+    const sessionId = requireString(
+      metadata.aggregateId,
+      'metadata.aggregateId',
+    );
+
+    const publicId = requireString(payload.publicId, 'publicId');
+
+    const identityPublicId = requireString(
+      payload.identityPublicId,
+      'identityPublicId',
+    );
+
+    const status = requireString(payload.status, 'status');
+
+    const lastActivityAt = requireDate(
+      payload.lastActivityAt,
+      'lastActivityAt',
+    );
+
+    const expiresAt = requireDate(payload.expiresAt, 'expiresAt');
+
+    const replacedBySessionPublicId = optionalString(
+      payload.replacedBySessionPublicId,
+      'replacedBySessionPublicId',
+    );
+
+    return new SessionRefreshedEvent(
+      sessionId,
+      publicId,
+      identityPublicId,
+      status,
+      lastActivityAt,
+      expiresAt,
+      replacedBySessionPublicId,
+      metadata.correlationId,
+      metadata.causationId,
+      metadata,
+    );
   }
 
   // ===========================================================================

@@ -39,14 +39,57 @@
 // - performs authorization.
 //
 // -----------------------------------------------------------------------------
+// TRANSACTION PARTICIPATION:
 //
-// Infrastructure DI:
+// This repository does NOT create its own Prisma transactions.
 //
-// PrismaService is the application's NestJS-managed Prisma dependency.
+// PrismaTransactionContext determines which Prisma client is currently
+// available:
 //
-// The repository must NOT inject PrismaClient directly. PrismaService owns
-// the configured Prisma client lifecycle and is the dependency exposed to
-// infrastructure repositories.
+//     UnitOfWork
+//         │
+//         ▼
+//     PrismaUnitOfWork
+//         │
+//         ▼
+//     Prisma $transaction(tx)
+//         │
+//         ▼
+//     PrismaTransactionContext
+//         │
+//         ▼
+//     PrismaSessionRepository
+//
+// When called inside a UnitOfWork, all operations use the transaction-scoped
+// Prisma client.
+//
+// When called outside a UnitOfWork, the context falls back to PrismaService.
+//
+// The repository therefore remains a transaction participant, never a
+// transaction owner.
+//
+// -----------------------------------------------------------------------------
+//
+// CROSS-AGGREGATE OWNERSHIP:
+//
+// Session
+//    │
+//    ├── identityPublicId
+//    ├── devicePublicId
+//    ├── tokenFamilyPublicId
+//    └── replacedBySessionPublicId
+//
+// All cross-aggregate references remain opaque identifiers.
+//
+// -----------------------------------------------------------------------------
+//
+// PERSISTENCE GRAPH:
+//
+// Session
+// └── SessionEntity
+//
+// Session is a single-entity aggregate, so persistence is represented by
+// the Session record itself.
 //
 // -----------------------------------------------------------------------------
 
@@ -62,7 +105,14 @@ import { Injectable } from '@nestjs/common';
 
 import type { Session as PrismaSession } from '@prisma/client';
 
-import { PrismaService } from '../../../../../../infrastructure/database/prisma/prisma.service';
+// -----------------------------------------------------------------------------
+// Transaction Context
+// -----------------------------------------------------------------------------
+
+import {
+  PrismaTransactionContext,
+  type PrismaClientLike,
+} from '../../../../../../infrastructure/database/prisma/prisma-transaction.context';
 
 // -----------------------------------------------------------------------------
 // Aggregate
@@ -135,28 +185,50 @@ import type { UniqueEntityId } from '../../../../../../foundation/kernel/domain/
  *
  * Cross-aggregate public identifiers remain opaque.
  *
- * NestJS owns the repository lifecycle and injects the application's
- * PrismaService instance.
+ * The repository is deliberately transaction-context aware.
+ *
+ * It does not create transactions itself because Session operations can
+ * participate in larger application workflows such as authentication.
  */
 @Injectable()
 export class PrismaSessionRepository implements SessionRepository {
   // ===========================================================================
-
   // Constructor
-
   // ===========================================================================
 
   /**
-   * Creates a Prisma-backed Session repository.
+   * Resolves the Prisma client through the ambient transaction context.
    *
-   * PrismaService is the application's NestJS-managed Prisma dependency.
+   * Inside UnitOfWork:
+   *
+   *     Prisma.TransactionClient
+   *
+   * Outside UnitOfWork:
+   *
+   *     PrismaService
    */
-  public constructor(private readonly prisma: PrismaService) {}
+  public constructor(
+    private readonly transactionContext: PrismaTransactionContext,
+  ) {}
 
   // ===========================================================================
+  // Current Prisma Client
+  // ===========================================================================
 
+  /**
+   * Returns the Prisma client appropriate for the current execution context.
+   *
+   * This is the critical transaction boundary for this repository.
+   *
+   * The repository does not need to know whether the current operation is
+   * running inside or outside a UnitOfWork.
+   */
+  private get prisma(): PrismaClientLike {
+    return this.transactionContext.getClient();
+  }
+
+  // ===========================================================================
   // Persistence
-
   // ===========================================================================
 
   /**
@@ -164,6 +236,11 @@ export class PrismaSessionRepository implements SessionRepository {
    *
    * Session is a single-entity aggregate, therefore persistence is represented
    * by one Session upsert.
+   *
+   * No repository-owned transaction is created.
+   *
+   * When called inside PrismaUnitOfWork, this operation participates in the
+   * caller's active Prisma transaction.
    */
   public async save(aggregate: SessionAggregate): Promise<void> {
     if (aggregate === undefined) {
@@ -204,10 +281,16 @@ export class PrismaSessionRepository implements SessionRepository {
     });
   }
 
+  // ===========================================================================
+  // Deletion
+  // ===========================================================================
+
   /**
    * Deletes a Session aggregate.
    *
    * Deletion policy belongs to the application/domain workflow.
+   *
+   * No repository-owned transaction is created.
    */
   public async delete(aggregate: SessionAggregate): Promise<void> {
     if (aggregate === undefined) {
@@ -222,9 +305,7 @@ export class PrismaSessionRepository implements SessionRepository {
   }
 
   // ===========================================================================
-
   // Aggregate Queries
-
   // ===========================================================================
 
   /**
@@ -270,6 +351,7 @@ export class PrismaSessionRepository implements SessionRepository {
 
     return SessionPrismaMapper.toDomain(record);
   }
+
   /**
    * Finds all Session aggregates across the platform.
    *
@@ -288,6 +370,7 @@ export class PrismaSessionRepository implements SessionRepository {
 
     return records.map((record) => SessionPrismaMapper.toDomain(record));
   }
+
   /**
    * Finds all Sessions belonging to an Identity.
    *
@@ -368,9 +451,7 @@ export class PrismaSessionRepository implements SessionRepository {
   }
 
   // ===========================================================================
-
   // Entity Queries
-
   // ===========================================================================
 
   /**
@@ -453,9 +534,7 @@ export class PrismaSessionRepository implements SessionRepository {
   }
 
   // ===========================================================================
-
   // Status Queries
-
   // ===========================================================================
 
   /**
@@ -546,9 +625,7 @@ export class PrismaSessionRepository implements SessionRepository {
   }
 
   // ===========================================================================
-
   // Usability Queries
-
   // ===========================================================================
 
   /**
@@ -670,9 +747,7 @@ export class PrismaSessionRepository implements SessionRepository {
   }
 
   // ===========================================================================
-
   // Expiry Queries
-
   // ===========================================================================
 
   /**
@@ -765,9 +840,7 @@ export class PrismaSessionRepository implements SessionRepository {
   }
 
   // ===========================================================================
-
   // Revocation Queries
-
   // ===========================================================================
 
   /**
@@ -857,9 +930,7 @@ export class PrismaSessionRepository implements SessionRepository {
   }
 
   // ===========================================================================
-
   // Refresh Token
-
   // ===========================================================================
 
   /**
@@ -951,9 +1022,7 @@ export class PrismaSessionRepository implements SessionRepository {
   }
 
   // ===========================================================================
-
   // Token Family
-
   // ===========================================================================
 
   /**
@@ -1054,9 +1123,7 @@ export class PrismaSessionRepository implements SessionRepository {
   }
 
   // ===========================================================================
-
   // Token Rotation Lineage
-
   // ===========================================================================
 
   /**
@@ -1150,9 +1217,7 @@ export class PrismaSessionRepository implements SessionRepository {
   }
 
   // ===========================================================================
-
   // Device Queries
-
   // ===========================================================================
 
   /**
@@ -1252,9 +1317,7 @@ export class PrismaSessionRepository implements SessionRepository {
   }
 
   // ===========================================================================
-
   // Audit Queries
-
   // ===========================================================================
 
   /**
@@ -1386,9 +1449,7 @@ export class PrismaSessionRepository implements SessionRepository {
   }
 
   // ===========================================================================
-
   // Existence
-
   // ===========================================================================
 
   /**
@@ -1695,9 +1756,7 @@ export class PrismaSessionRepository implements SessionRepository {
   }
 
   // ===========================================================================
-
   // Private Helpers
-
   // ===========================================================================
 
   /**

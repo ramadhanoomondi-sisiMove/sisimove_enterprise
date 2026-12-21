@@ -1,217 +1,162 @@
 
-/* -----------------------------------------------------------------------------
- * sisiMove — Admin Notifications API
- * -----------------------------------------------------------------------------
- *
- * Handles Notification aggregate HTTP operations.
- *
- * Responsibilities:
- * - Execute authenticated notification requests.
- * - Map backend responses into frontend models.
- * - Keep HTTP transport separate from feature hooks and components.
- *
- * Notification Delivery operations are handled by their dedicated API adapter.
- *
- * -------------------------------------------------------------------------- */
-
-import {
-  authenticatedApiClient,
-} from '@/features/authentication/http/authenticated-api-client';
-
-import {
-  ADMIN_NOTIFICATION_ENDPOINTS,
-} from './admin-notifications.endpoints';
-
-import {
-  AdminNotificationMapper,
-  type AdminNotificationApiResponse,
-} from '../mappers/admin-notification.mapper';
-
-import type {
-  AdminNotification,
-} from '../models/admin-notification.model';
-
-import type {
-  AdminCreateNotificationRequest,
-  AdminFailNotificationRequest,
-} from '../models/admin-notification-operations.model';
-
 // -----------------------------------------------------------------------------
-// API
+// SisiMove — Admin Notifications API Endpoints
+// -----------------------------------------------------------------------------
+//
+// Centralized endpoint definitions for:
+// - Administrative notification management
+// - Notification deliveries
+// - Notification preferences
+//
+// Important:
+// - GET /notifications is reserved for the authenticated user's inbox.
+// - GET /notifications/all retrieves notifications for administration.
+// - Delivery endpoints are always nested under their parent notification.
+//
 // -----------------------------------------------------------------------------
 
-export class AdminNotificationsApi {
-  // ---------------------------------------------------------------------------
-  // Queries
-  // ---------------------------------------------------------------------------
+const NOTIFICATIONS_BASE = '/notifications';
 
+const NOTIFICATION_PREFERENCES_BASE = '/notification-preferences';
+
+// -----------------------------------------------------------------------------
+// Administrative Notifications
+// -----------------------------------------------------------------------------
+
+export const ADMIN_NOTIFICATION_ENDPOINTS = {
   /**
-   * GET /notifications
+   * GET /notifications/all
+   *
+   * Retrieves all notifications for administrative purposes.
    */
-  public async getAll(): Promise<AdminNotification[]> {
-    const response =
-      await authenticatedApiClient.get<AdminNotificationApiResponse[]>(
-        ADMIN_NOTIFICATION_ENDPOINTS.list,
-      );
-
-    return AdminNotificationMapper.toModelList(response);
-  }
+  list: `${NOTIFICATIONS_BASE}/all`,
 
   /**
    * GET /notifications/by-recipient/:recipientPublicId
    */
-  public async getByRecipient(
-    recipientPublicId: string,
-  ): Promise<AdminNotification[]> {
-    const response =
-      await authenticatedApiClient.get<AdminNotificationApiResponse[]>(
-        ADMIN_NOTIFICATION_ENDPOINTS.byRecipient(recipientPublicId),
-      );
-
-    return AdminNotificationMapper.toModelList(response);
-  }
+  byRecipient: (recipientPublicId: string) =>
+    `${NOTIFICATIONS_BASE}/by-recipient/${encodeURIComponent(recipientPublicId)}`,
 
   /**
    * GET /notifications/by-event/:eventType/:eventPublicId
    */
-  public async getByEvent(
-    eventType: string,
-    eventPublicId: string,
-  ): Promise<AdminNotification[]> {
-    const response =
-      await authenticatedApiClient.get<AdminNotificationApiResponse[]>(
-        ADMIN_NOTIFICATION_ENDPOINTS.byEvent(
-          eventType,
-          eventPublicId,
-        ),
-      );
-
-    return AdminNotificationMapper.toModelList(response);
-  }
+  byEvent: (eventType: string, eventPublicId: string) =>
+    `${NOTIFICATIONS_BASE}/by-event/${encodeURIComponent(eventType)}/${encodeURIComponent(eventPublicId)}`,
 
   /**
    * GET /notifications/by-reference/:referenceType/:referencePublicId
    */
-  public async getByReference(
-    referenceType: string,
-    referencePublicId: string,
-  ): Promise<AdminNotification[]> {
-    const response =
-      await authenticatedApiClient.get<AdminNotificationApiResponse[]>(
-        ADMIN_NOTIFICATION_ENDPOINTS.byReference(
-          referenceType,
-          referencePublicId,
-        ),
-      );
-
-    return AdminNotificationMapper.toModelList(response);
-  }
+  byReference: (referenceType: string, referencePublicId: string) =>
+    `${NOTIFICATIONS_BASE}/by-reference/${encodeURIComponent(referenceType)}/${encodeURIComponent(referencePublicId)}`,
 
   /**
    * GET /notifications/:notificationPublicId
    */
-  public async getByPublicId(
-    notificationPublicId: string,
-  ): Promise<AdminNotification> {
-    const response =
-      await authenticatedApiClient.get<AdminNotificationApiResponse>(
-        ADMIN_NOTIFICATION_ENDPOINTS.detail(notificationPublicId),
-      );
-
-    return AdminNotificationMapper.toModel(response);
-  }
-
-  // ---------------------------------------------------------------------------
-  // Commands
-  // ---------------------------------------------------------------------------
+  detail: (notificationPublicId: string) =>
+    `${NOTIFICATIONS_BASE}/${encodeURIComponent(notificationPublicId)}`,
 
   /**
    * POST /notifications
    */
-  public async create(
-    request: AdminCreateNotificationRequest,
-  ): Promise<AdminNotification> {
-    const response =
-      await authenticatedApiClient.post<AdminNotificationApiResponse>(
-        ADMIN_NOTIFICATION_ENDPOINTS.create,
-        request,
-      );
-
-    return AdminNotificationMapper.toModel(response);
-  }
+  create: NOTIFICATIONS_BASE,
 
   /**
    * POST /notifications/:notificationPublicId/send
-   *
-   * Backend action does not require a request DTO.
    */
-  public async send(
-    notificationPublicId: string,
-  ): Promise<AdminNotification> {
-    const response =
-      await authenticatedApiClient.post<AdminNotificationApiResponse>(
-        ADMIN_NOTIFICATION_ENDPOINTS.send(notificationPublicId),
-        undefined,
-      );
-
-    return AdminNotificationMapper.toModel(response);
-  }
+  send: (notificationPublicId: string) =>
+    `${NOTIFICATIONS_BASE}/${encodeURIComponent(notificationPublicId)}/send`,
 
   /**
    * POST /notifications/:notificationPublicId/read
-   *
-   * Backend action does not require a request DTO.
    */
-  public async markAsRead(
-    notificationPublicId: string,
-  ): Promise<AdminNotification> {
-    const response =
-      await authenticatedApiClient.post<AdminNotificationApiResponse>(
-        ADMIN_NOTIFICATION_ENDPOINTS.read(notificationPublicId),
-        undefined,
-      );
-
-    return AdminNotificationMapper.toModel(response);
-  }
+  read: (notificationPublicId: string) =>
+    `${NOTIFICATIONS_BASE}/${encodeURIComponent(notificationPublicId)}/read`,
 
   /**
    * POST /notifications/:notificationPublicId/fail
    */
-  public async fail(
-    notificationPublicId: string,
-    request: AdminFailNotificationRequest,
-  ): Promise<AdminNotification> {
-    const response =
-      await authenticatedApiClient.post<AdminNotificationApiResponse>(
-        ADMIN_NOTIFICATION_ENDPOINTS.fail(notificationPublicId),
-        request,
-      );
-
-    return AdminNotificationMapper.toModel(response);
-  }
+  fail: (notificationPublicId: string) =>
+    `${NOTIFICATIONS_BASE}/${encodeURIComponent(notificationPublicId)}/fail`,
 
   /**
    * POST /notifications/:notificationPublicId/cancel
-   *
-   * Backend action does not require a request DTO.
    */
-  public async cancel(
-    notificationPublicId: string,
-  ): Promise<AdminNotification> {
-    const response =
-      await authenticatedApiClient.post<AdminNotificationApiResponse>(
-        ADMIN_NOTIFICATION_ENDPOINTS.cancel(notificationPublicId),
-        undefined,
-      );
-
-    return AdminNotificationMapper.toModel(response);
-  }
-}
+  cancel: (notificationPublicId: string) =>
+    `${NOTIFICATIONS_BASE}/${encodeURIComponent(notificationPublicId)}/cancel`,
+} as const;
 
 // -----------------------------------------------------------------------------
-// Shared instance
+// Notification Deliveries
 // -----------------------------------------------------------------------------
 
-export const adminNotificationsApi = new AdminNotificationsApi();
+export const ADMIN_NOTIFICATION_DELIVERY_ENDPOINTS = {
+  /**
+   * GET /notifications/:notificationPublicId/deliveries
+   */
+  list: (notificationPublicId: string) =>
+    `${NOTIFICATIONS_BASE}/${encodeURIComponent(notificationPublicId)}/deliveries`,
 
-export default adminNotificationsApi;
+  /**
+   * POST /notifications/:notificationPublicId/deliveries
+   */
+  create: (notificationPublicId: string) =>
+    `${NOTIFICATIONS_BASE}/${encodeURIComponent(notificationPublicId)}/deliveries`,
+
+  /**
+   * POST /notifications/:notificationPublicId/deliveries/:deliveryPublicId/send
+   */
+  send: (notificationPublicId: string, deliveryPublicId: string) =>
+    `${NOTIFICATIONS_BASE}/${encodeURIComponent(notificationPublicId)}/deliveries/${encodeURIComponent(deliveryPublicId)}/send`,
+
+  /**
+   * POST /notifications/:notificationPublicId/deliveries/:deliveryPublicId/deliver
+   */
+  deliver: (notificationPublicId: string, deliveryPublicId: string) =>
+    `${NOTIFICATIONS_BASE}/${encodeURIComponent(notificationPublicId)}/deliveries/${encodeURIComponent(deliveryPublicId)}/deliver`,
+
+  /**
+   * POST /notifications/:notificationPublicId/deliveries/:deliveryPublicId/fail
+   */
+  fail: (notificationPublicId: string, deliveryPublicId: string) =>
+    `${NOTIFICATIONS_BASE}/${encodeURIComponent(notificationPublicId)}/deliveries/${encodeURIComponent(deliveryPublicId)}/fail`,
+
+  /**
+   * POST /notifications/:notificationPublicId/deliveries/:deliveryPublicId/cancel
+   */
+  cancel: (notificationPublicId: string, deliveryPublicId: string) =>
+    `${NOTIFICATIONS_BASE}/${encodeURIComponent(notificationPublicId)}/deliveries/${encodeURIComponent(deliveryPublicId)}/cancel`,
+} as const;
+
+// -----------------------------------------------------------------------------
+// Notification Preferences
+// -----------------------------------------------------------------------------
+
+export const ADMIN_NOTIFICATION_PREFERENCE_ENDPOINTS = {
+  /**
+   * GET /notification-preferences
+   */
+  list: NOTIFICATION_PREFERENCES_BASE,
+
+  /**
+   * GET /notification-preferences/by-member/:memberPublicId
+   */
+  byMember: (memberPublicId: string) =>
+    `${NOTIFICATION_PREFERENCES_BASE}/by-member/${encodeURIComponent(memberPublicId)}`,
+
+  /**
+   * GET /notification-preferences/:preferencePublicId
+   */
+  detail: (preferencePublicId: string) =>
+    `${NOTIFICATION_PREFERENCES_BASE}/${encodeURIComponent(preferencePublicId)}`,
+
+  /**
+   * POST /notification-preferences
+   */
+  create: NOTIFICATION_PREFERENCES_BASE,
+
+  /**
+   * PATCH /notification-preferences/:preferencePublicId
+   */
+  update: (preferencePublicId: string) =>
+    `${NOTIFICATION_PREFERENCES_BASE}/${encodeURIComponent(preferencePublicId)}`,
+} as const;

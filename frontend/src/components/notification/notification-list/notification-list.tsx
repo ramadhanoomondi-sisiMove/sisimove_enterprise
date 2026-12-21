@@ -1,3 +1,4 @@
+
 'use client';
 
 // -----------------------------------------------------------------------------
@@ -10,7 +11,7 @@
 // - render the supplied notification collection;
 // - render the empty state when the collection contains no notifications;
 // - delegate individual notification rendering to NotificationItem;
-// - provide a stable collection-level layout.
+// - provide a responsive collection-level layout.
 //
 // Non-responsibilities:
 // - notification fetching;
@@ -34,8 +35,8 @@
 
 import type { HTMLAttributes } from 'react';
 
-import { Card } from '@/components/ui';
 import type { Notification } from '@/features/notification/models';
+import { cn } from '@/foundation/utils';
 
 import { NotificationEmptyState } from '../notification-empty';
 import { NotificationItem } from '../notification-item';
@@ -68,16 +69,22 @@ function NotificationCollection({
   }
 
   return (
-    <Card padding="none">
-      <div className="divide-y divide-[var(--border-subtle)]">
-        {notifications.map((notification) => (
-          <NotificationItem
-            key={notification.publicId}
-            notification={notification}
-          />
-        ))}
-      </div>
-    </Card>
+    <div
+      className={cn(
+        'w-full',
+        'min-w-0',
+        'divide-y',
+        'divide-[var(--border-subtle)]',
+      )}
+    >
+      {notifications.map((notification) => (
+        <NotificationItem
+          key={notification.publicId}
+          notification={notification}
+          className="w-full min-w-0"
+        />
+      ))}
+    </div>
   );
 }
 
@@ -92,7 +99,11 @@ export function NotificationList({
 }: NotificationListProps) {
   return (
     <div
-      className={className}
+      className={cn(
+        'w-full',
+        'min-w-0',
+        className,
+      )}
       {...props}
     >
       <NotificationCollection
@@ -101,4 +112,3 @@ export function NotificationList({
     </div>
   );
 }
-

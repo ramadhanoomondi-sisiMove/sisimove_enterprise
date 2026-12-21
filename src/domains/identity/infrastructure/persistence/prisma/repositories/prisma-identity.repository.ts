@@ -683,6 +683,41 @@ export class PrismaIdentityRepository implements IdentityRepository {
     return record === null ? null : this.toAggregate(record);
   }
 
+  /**
+   * Acquires a PostgreSQL row-level lock for an Identity.
+   *
+   * This operation MUST execute inside an active UnitOfWork transaction.
+   *
+   * The lock serializes concurrent workflows operating on the same Identity,
+   * allowing callers to safely coordinate first-login decisions.
+   *
+   * The lock remains held until the surrounding transaction commits or rolls
+   * back.
+   *
+   * This method:
+   * - locks only the Identity root record;
+   * - uses the public identifier to locate the record;
+   * - does not modify persisted state;
+   * - does not rehydrate or mutate the aggregate;
+   * - does not emit domain events;
+   * - returns false when the Identity does not exist.
+   *
+   * The caller must re-read the Identity after acquiring the lock and perform
+   * all subsequent decisions within the same transaction.
+   */
+  public async lockByPublicId(publicId: IdentityPublicId): Promise<boolean> {
+    const transactionClient = this.transactionContext.getTransactionClient();
+
+    const records = await transactionClient.$queryRaw<Array<{ id: string }>>`
+      SELECT "id"
+      FROM "identities"
+      WHERE "publicId" = ${publicId.value}
+      FOR UPDATE
+    `;
+
+    return records.length > 0;
+  }
+
   // ===========================================================================
   // Delete
   // ===========================================================================

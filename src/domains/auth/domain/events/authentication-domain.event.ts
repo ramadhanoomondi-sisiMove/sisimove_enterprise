@@ -6,6 +6,8 @@
 // Foundation
 // -----------------------------------------------------------------------------
 
+import type { EventMetadata } from '../../../../foundation/kernel/domain/domain-event';
+
 import { DomainEvent } from '../../../../foundation/kernel/domain/domain-event';
 
 // -----------------------------------------------------------------------------
@@ -37,10 +39,11 @@ export abstract class AuthenticationDomainEvent extends DomainEvent {
     aggregateId: string,
     aggregateType: string,
     eventName: string,
-    correlationId: string,
+    correlationId?: string,
     causationId?: string,
     eventVersion = 1,
     eventSchemaVersion = '1.0.0',
+    restoredMetadata?: EventMetadata,
   ) {
     super(
       aggregateId,
@@ -50,6 +53,8 @@ export abstract class AuthenticationDomainEvent extends DomainEvent {
       causationId,
       eventVersion,
       eventSchemaVersion,
+      'SisiMove Enterprise',
+      restoredMetadata,
     );
   }
 

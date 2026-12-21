@@ -54,7 +54,6 @@ export type IdentityDirectorySortDirection = 'asc' | 'desc';
  * `createdFrom` and `createdTo` are inclusive date boundaries.
  * `rolePublicId`, when supplied, filters by a currently active role assignment.
  */
-
 export interface IdentityDirectoryCriteria {
   readonly page: number;
   readonly pageSize: number;
@@ -117,6 +116,28 @@ export interface IdentityRepository {
    * Finds a complete aggregate by its public identifier.
    */
   findByPublicId(publicId: IdentityPublicId): Promise<IdentityAggregate | null>;
+
+  /**
+   * Acquires a persistence-level lock for the Identity identified by its
+   * public identifier.
+   *
+   * This operation must execute inside an active UnitOfWork transaction.
+   * The lock must remain held until that transaction commits or rolls back.
+   *
+   * Implementations must:
+   * - lock the existing Identity record;
+   * - serialize concurrent operations that acquire the same Identity lock;
+   * - return false when the Identity does not exist;
+   * - avoid modifying the Identity aggregate;
+   * - avoid emitting domain events.
+   *
+   * Callers must perform subsequent reads and decisions within the same
+   * transaction so they observe the state protected by the lock.
+   *
+   * Infrastructure implementations must reject calls made outside an
+   * active transaction rather than silently executing an ineffective lock.
+   */
+  lockByPublicId(publicId: IdentityPublicId): Promise<boolean>;
 
   /**
    * Searches the Identity directory using database-side filtering, pagination,

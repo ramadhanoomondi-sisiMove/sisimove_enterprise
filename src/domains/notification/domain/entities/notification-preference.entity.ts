@@ -58,6 +58,8 @@
 // ├── messageEnabled
 // ├── supportEnabled
 // ├── systemEnabled
+// ├── securityEnabled
+// ├── operationsEnabled
 // ├── createdAt
 // └── updatedAt
 //
@@ -74,6 +76,12 @@
 // MESSAGE
 // SUPPORT
 // SYSTEM
+// SECURITY
+// OPERATIONS
+//
+// SECURITY and OPERATIONS are preference categories only. Mandatory security,
+// safety, and transactional alerts must be enforced by application policy and
+// cannot be suppressed by these preferences.
 //
 // The category names intentionally correspond to NotificationType values.
 //
@@ -147,6 +155,16 @@ export interface NotificationPreferenceProps {
   systemEnabled: boolean;
 
   /**
+   * Whether Security notifications are enabled.
+   */
+  securityEnabled: boolean;
+
+  /**
+   * Whether Operations notifications are enabled.
+   */
+  operationsEnabled: boolean;
+
+  /**
    * Preference creation timestamp.
    */
   createdAt: Date;
@@ -213,6 +231,8 @@ export class NotificationPreferenceEntity extends Entity<
         messageEnabled: true,
         supportEnabled: true,
         systemEnabled: true,
+        securityEnabled: true,
+        operationsEnabled: true,
 
         createdAt: NotificationPreferenceEntity.cloneDate(timestamp),
 
@@ -304,6 +324,16 @@ export class NotificationPreferenceEntity extends Entity<
       'systemEnabled',
     );
 
+    NotificationPreferenceEntity.ensureBoolean(
+      props.securityEnabled,
+      'securityEnabled',
+    );
+
+    NotificationPreferenceEntity.ensureBoolean(
+      props.operationsEnabled,
+      'operationsEnabled',
+    );
+
     NotificationPreferenceEntity.ensureValidDate(
       props.createdAt,
       'creation date',
@@ -327,6 +357,8 @@ export class NotificationPreferenceEntity extends Entity<
         messageEnabled: props.messageEnabled,
         supportEnabled: props.supportEnabled,
         systemEnabled: props.systemEnabled,
+        securityEnabled: props.securityEnabled,
+        operationsEnabled: props.operationsEnabled,
 
         createdAt: NotificationPreferenceEntity.cloneDate(props.createdAt),
 
@@ -670,6 +702,46 @@ export class NotificationPreferenceEntity extends Entity<
   }
 
   // ===========================================================================
+  // Security
+  // ===========================================================================
+
+  public isSecurityEnabled(): boolean {
+    return this.props.securityEnabled;
+  }
+
+  public enableSecurity(): void {
+    this.setPreference('securityEnabled', true);
+  }
+
+  public disableSecurity(): void {
+    this.setPreference('securityEnabled', false);
+  }
+
+  public setSecurityEnabled(enabled: boolean): void {
+    this.setPreference('securityEnabled', enabled);
+  }
+
+  // ===========================================================================
+  // Operations
+  // ===========================================================================
+
+  public isOperationsEnabled(): boolean {
+    return this.props.operationsEnabled;
+  }
+
+  public enableOperations(): void {
+    this.setPreference('operationsEnabled', true);
+  }
+
+  public disableOperations(): void {
+    this.setPreference('operationsEnabled', false);
+  }
+
+  public setOperationsEnabled(enabled: boolean): void {
+    this.setPreference('operationsEnabled', enabled);
+  }
+
+  // ===========================================================================
   // Bulk Operations
   // ===========================================================================
 
@@ -686,6 +758,8 @@ export class NotificationPreferenceEntity extends Entity<
     this.props.messageEnabled = true;
     this.props.supportEnabled = true;
     this.props.systemEnabled = true;
+    this.props.securityEnabled = true;
+    this.props.operationsEnabled = true;
 
     this.touch();
 
@@ -705,6 +779,8 @@ export class NotificationPreferenceEntity extends Entity<
     this.props.messageEnabled = false;
     this.props.supportEnabled = false;
     this.props.systemEnabled = false;
+    this.props.securityEnabled = false;
+    this.props.operationsEnabled = false;
 
     this.touch();
 
@@ -728,7 +804,9 @@ export class NotificationPreferenceEntity extends Entity<
       this.props.verificationEnabled &&
       this.props.messageEnabled &&
       this.props.supportEnabled &&
-      this.props.systemEnabled
+      this.props.systemEnabled &&
+      this.props.securityEnabled &&
+      this.props.operationsEnabled
     );
   }
 
@@ -745,7 +823,9 @@ export class NotificationPreferenceEntity extends Entity<
       !this.props.verificationEnabled &&
       !this.props.messageEnabled &&
       !this.props.supportEnabled &&
-      !this.props.systemEnabled
+      !this.props.systemEnabled &&
+      !this.props.securityEnabled &&
+      !this.props.operationsEnabled
     );
   }
 
@@ -762,7 +842,9 @@ export class NotificationPreferenceEntity extends Entity<
       this.props.verificationEnabled ||
       this.props.messageEnabled ||
       this.props.supportEnabled ||
-      this.props.systemEnabled
+      this.props.systemEnabled ||
+      this.props.securityEnabled ||
+      this.props.operationsEnabled
     );
   }
 
@@ -808,6 +890,14 @@ export class NotificationPreferenceEntity extends Entity<
       count += 1;
     }
 
+    if (this.props.securityEnabled) {
+      count += 1;
+    }
+
+    if (this.props.operationsEnabled) {
+      count += 1;
+    }
+
     return count;
   }
 
@@ -815,7 +905,7 @@ export class NotificationPreferenceEntity extends Entity<
    * Returns the number of disabled notification categories.
    */
   public disabledPreferenceCount(): number {
-    return 9 - this.enabledPreferenceCount();
+    return 11 - this.enabledPreferenceCount();
   }
 
   // ===========================================================================
@@ -881,7 +971,9 @@ export class NotificationPreferenceEntity extends Entity<
       | 'verificationEnabled'
       | 'messageEnabled'
       | 'supportEnabled'
-      | 'systemEnabled',
+      | 'systemEnabled'
+      | 'securityEnabled'
+      | 'operationsEnabled',
     enabled: boolean,
   ): void {
     NotificationPreferenceEntity.ensureBoolean(enabled, preference);
@@ -952,6 +1044,16 @@ export class NotificationPreferenceEntity extends Entity<
     NotificationPreferenceEntity.ensureBoolean(
       this.props.systemEnabled,
       'systemEnabled',
+    );
+
+    NotificationPreferenceEntity.ensureBoolean(
+      this.props.securityEnabled,
+      'securityEnabled',
+    );
+
+    NotificationPreferenceEntity.ensureBoolean(
+      this.props.operationsEnabled,
+      'operationsEnabled',
     );
 
     NotificationPreferenceEntity.ensureValidDate(

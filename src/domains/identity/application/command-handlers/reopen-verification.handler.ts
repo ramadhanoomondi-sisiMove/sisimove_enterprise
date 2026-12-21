@@ -1,16 +1,13 @@
-/**
- * sisiMove — Reopen Verification Command Handler
- *
- * Reopens an existing Verification aggregate, persists the transition,
- * reloads the saved aggregate, and returns it for the REST response.
- *
- * Historical VerificationRequest entities remain owned by the aggregate.
- * Lifecycle rules remain inside VerificationAggregate.
- */
+// -----------------------------------------------------------------------------
+// Identity — Reopen Verification Command Handler
+// -----------------------------------------------------------------------------
 
 import { Inject, Injectable } from '@nestjs/common';
 
 import type { CommandHandler } from '../../../../foundation/kernel/application/command-handler';
+
+import type { UnitOfWork } from '../../../../foundation/persistence/unit-of-work.interface';
+import { UNIT_OF_WORK } from '../../../../foundation/persistence/unit-of-work.token';
 
 import { IDENTITY_TOKENS } from '../identity.tokens';
 
@@ -26,6 +23,21 @@ import { VerificationInvariantException } from '../../domain/exceptions/verifica
 // Handler
 // =============================================================================
 
+/**
+ * Reopens an existing Verification aggregate, persists the transition,
+ * reloads the saved aggregate, and returns it for the REST response.
+ *
+ * Application orchestration:
+ *
+ * UnitOfWork
+ * ├── Load Verification aggregate
+ * ├── VerificationAggregate.reopen()
+ * ├── VerificationRepository.save()
+ * └── Reload Verification aggregate
+ *
+ * Historical VerificationRequest entities remain owned by the aggregate.
+ * Lifecycle rules remain inside VerificationAggregate.
+ */
 @Injectable()
 export class ReopenVerificationHandler implements CommandHandler<
   ReopenVerificationCommand,
@@ -34,32 +46,37 @@ export class ReopenVerificationHandler implements CommandHandler<
   public constructor(
     @Inject(IDENTITY_TOKENS.REPOSITORIES.VERIFICATION)
     private readonly verificationRepository: VerificationRepository,
+
+    @Inject(UNIT_OF_WORK)
+    private readonly unitOfWork: UnitOfWork,
   ) {}
 
-  /**
-   * Reopens an existing REJECTED or EXPIRED verification.
-   *
-   * The aggregate enforces lifecycle eligibility and preserves its
-   * historical verification requests.
-   */
+  // ---------------------------------------------------------------------------
+  // Execute
+  // ---------------------------------------------------------------------------
+
   public async execute(
     command: ReopenVerificationCommand,
   ): Promise<VerificationAggregate> {
-    // 1. Validate command.
+    // -------------------------------------------------------------------------
+    // 1. Validate command
+    // -------------------------------------------------------------------------
+
     if (command === undefined || command === null) {
       throw new VerificationInvariantException(
         'Reopen verification command is required.',
       );
     }
 
-    // 2. Validate verification public ID.
-    if (command.verificationPublicId === undefined) {
+    if (
+      command.verificationPublicId === undefined ||
+      command.verificationPublicId === null
+    ) {
       throw new VerificationInvariantException(
         'Verification public ID is required.',
       );
     }
 
-    // 3. Validate correlation ID.
     if (
       typeof command.correlationId !== 'string' ||
       command.correlationId.trim().length === 0
@@ -69,47 +86,76 @@ export class ReopenVerificationHandler implements CommandHandler<
       );
     }
 
-    // 4. Load the existing aggregate.
-    const aggregate = await this.verificationRepository.findByPublicId(
-      command.verificationPublicId,
-    );
+    // -------------------------------------------------------------------------
+    // 2. Execute the reopening workflow atomically
+    // -------------------------------------------------------------------------
 
-    if (aggregate === null) {
-      throw new VerificationInvariantException(
-        `Verification ${command.verificationPublicId.value} was not found.`,
+    return this.unitOfWork.execute(async () => {
+      // -----------------------------------------------------------------------
+      // 2.1 Load the existing aggregate
+      // -----------------------------------------------------------------------
+
+      const aggregate = await this.verificationRepository.findByPublicId(
+        command.verificationPublicId,
       );
-    }
 
-    // Keep the aggregate identity for the post-save integrity check.
-    const verificationPublicId = aggregate.publicId;
+      if (aggregate === null) {
+        throw new VerificationInvariantException(
+          `Verification ${command.verificationPublicId.value} was not found.`,
+        );
+      }
 
-    // 5. Apply the lifecycle transition through the aggregate.
-    // The domain decides whether the current status can be reopened.
-    aggregate.reopen(command.correlationId, command.reopenedAt);
+      // Preserve aggregate identity for the post-save integrity check.
+      const verificationPublicId = aggregate.publicId;
 
-    // 6. Persist the complete aggregate.
-    await this.verificationRepository.save(aggregate);
+      // -----------------------------------------------------------------------
+      // 2.2 Apply lifecycle transition through the aggregate
+      // -----------------------------------------------------------------------
 
-    // 7. Reload the persisted aggregate for the REST response.
-    const savedAggregate =
-      await this.verificationRepository.findByPublicId(verificationPublicId);
+      // The domain determines whether the current verification status
+      // is eligible for reopening.
+      aggregate.reopen(command.correlationId, command.reopenedAt);
 
-    if (savedAggregate === null) {
-      throw new VerificationInvariantException(
-        'Verification could not be reloaded after reopening.',
-      );
-    }
+      // -----------------------------------------------------------------------
+      // 2.3 Persist the complete aggregate
+      // -----------------------------------------------------------------------
 
-    // 8. Ensure the reloaded aggregate is the expected verification.
-    if (!savedAggregate.publicId.equals(verificationPublicId)) {
-      throw new VerificationInvariantException(
-        'The reloaded verification does not match the reopened verification.',
-      );
-    }
+      await this.verificationRepository.save(aggregate);
 
-    // 9. Return the aggregate expected by VerificationResponseMapper.
-    return savedAggregate;
+      // -----------------------------------------------------------------------
+      // 2.4 Reload persisted aggregate
+      // -----------------------------------------------------------------------
+
+      const savedAggregate =
+        await this.verificationRepository.findByPublicId(verificationPublicId);
+
+      if (savedAggregate === null) {
+        throw new VerificationInvariantException(
+          'Verification could not be reloaded after reopening.',
+        );
+      }
+
+      // -----------------------------------------------------------------------
+      // 2.5 Verify aggregate identity
+      // -----------------------------------------------------------------------
+
+      if (!savedAggregate.publicId.equals(verificationPublicId)) {
+        throw new VerificationInvariantException(
+          'The reloaded verification does not match the reopened verification.',
+        );
+      }
+
+      // -----------------------------------------------------------------------
+      // 2.6 Return the persisted aggregate
+      // -----------------------------------------------------------------------
+
+      return savedAggregate;
+    });
   }
 }
+
+// -----------------------------------------------------------------------------
+// Default Export
+// -----------------------------------------------------------------------------
 
 export default ReopenVerificationHandler;

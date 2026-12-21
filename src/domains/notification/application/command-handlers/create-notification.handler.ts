@@ -4,42 +4,7 @@
 //
 // Application command handler for creating a Notification aggregate.
 //
-// Aggregate:
-//
-// NotificationAggregate
-// ├── NotificationEntity
-// └── NotificationDeliveryEntity[]
-//
-// Responsibilities:
-//
-// - create the Notification entity;
-// - create the Notification aggregate;
-// - record the Notification-created domain event;
-// - persist the complete Notification aggregate;
-// - return the created aggregate.
-//
-// This handler does NOT:
-//
-// - access Prisma directly;
-// - perform persistence mapping;
-// - validate Identity existence;
-// - validate Identity state;
-// - validate Journey existence;
-// - validate Booking existence;
-// - validate Financial existence;
-// - validate Support existence;
-// - authorize the caller;
-// - create Notification deliveries;
-// - send notifications;
-// - deliver notifications;
-// - communicate with notification providers;
-// - implement Notification lifecycle rules.
-//
-// Cross-domain references remain opaque to Notification.
-//
-// Entity construction belongs to the Notification entity.
-// Aggregate construction belongs to the Notification aggregate.
-// Persistence belongs to the Notification repository.
+// Diagnostic logging has been added to trace the complete creation lifecycle.
 //
 // -----------------------------------------------------------------------------
 
@@ -50,10 +15,26 @@
 import { Inject, Injectable } from '@nestjs/common';
 
 // -----------------------------------------------------------------------------
-// Foundation
+// Foundation — Command Handler
 // -----------------------------------------------------------------------------
 
 import type { CommandHandler } from '../../../../foundation/kernel/application/command-handler';
+
+// -----------------------------------------------------------------------------
+// Foundation — Unit of Work
+// -----------------------------------------------------------------------------
+
+import { UNIT_OF_WORK } from '../../../../foundation/persistence/unit-of-work.token';
+
+import type { UnitOfWork } from '../../../../foundation/persistence/unit-of-work.interface';
+
+// -----------------------------------------------------------------------------
+// Foundation — Event Publisher
+// -----------------------------------------------------------------------------
+
+import { EVENT_PUBLISHER } from '../../../../foundation/events/event-publisher.token';
+
+import type { EventPublisher } from '../../../../foundation/events/event-publisher.interface';
 
 // -----------------------------------------------------------------------------
 // Notification — Application
@@ -86,6 +67,12 @@ import { NotificationEntity } from '../../domain/entities/notification.entity';
 import type { NotificationRepository } from '../../domain/repositories/notification.repository';
 
 // =============================================================================
+// Constants
+// =============================================================================
+
+const LOG_PREFIX = '[CreateNotificationHandler]';
+
+// =============================================================================
 // Handler
 // =============================================================================
 
@@ -101,6 +88,12 @@ export class CreateNotificationHandler implements CommandHandler<
   public constructor(
     @Inject(NOTIFICATION_TOKENS.REPOSITORIES.NOTIFICATION)
     private readonly notificationRepository: NotificationRepository,
+
+    @Inject(UNIT_OF_WORK)
+    private readonly unitOfWork: UnitOfWork,
+
+    @Inject(EVENT_PUBLISHER)
+    private readonly eventPublisher: EventPublisher,
   ) {}
 
   // ===========================================================================
@@ -110,102 +103,203 @@ export class CreateNotificationHandler implements CommandHandler<
   public async execute(
     command: CreateNotificationCommand,
   ): Promise<NotificationAggregate> {
-    // -------------------------------------------------------------------------
-    // Create Notification entity
-    // -------------------------------------------------------------------------
-    //
-    // The command already carries the domain-owned Notification value objects.
-    //
-    // Therefore:
-    //
-    // - recipientPublicId remains NotificationMemberPublicId;
-    // - type remains NotificationType;
-    // - priority remains NotificationPriority;
-    // - title remains NotificationTitle;
-    // - body remains NotificationBody;
-    // - referenceType remains NotificationReferenceType | undefined.
-    //
-    // Cross-domain public identities remain opaque strings.
-    //
-    // No external aggregate is loaded or validated here.
-    //
-    // -------------------------------------------------------------------------
+    console.info(`${LOG_PREFIX} Command execution started.`);
 
-    const notification = NotificationEntity.create(
-      command.recipientPublicId,
-      command.type,
-      command.priority,
-      command.title,
-      command.body,
-      command.referenceType,
-      command.referencePublicId,
-      command.eventType,
-      command.eventPublicId,
-      command.createdAt,
-    );
+    try {
+      // -----------------------------------------------------------------------
+      // 1. Validate Command
+      // -----------------------------------------------------------------------
 
-    // -------------------------------------------------------------------------
-    // Create Notification aggregate
-    // -------------------------------------------------------------------------
-    //
-    // Notification creation starts with the Notification root entity only.
-    //
-    // Deliveries are created through their own application command and are
-    // subsequently added to the Notification aggregate.
-    //
-    // Initial aggregate state:
-    //
-    // NotificationAggregate
-    // ├── NotificationEntity
-    // └── []
-    //
-    // -------------------------------------------------------------------------
+      if (command === undefined || command === null) {
+        throw new Error('Create Notification command is required.');
+      }
 
-    const aggregate = NotificationAggregate.create(notification);
+      console.info(`${LOG_PREFIX} Command received.`, {
+        recipientPublicId: command.recipientPublicId.value,
+        type: command.type.value,
+        correlationId: command.correlationId,
+        causationId: command.causationId,
+        hasIdempotencyKey:
+          typeof command.idempotencyKey === 'string' &&
+          command.idempotencyKey.trim().length > 0,
+      });
 
-    // -------------------------------------------------------------------------
-    // Record Notification-created domain event
-    // -------------------------------------------------------------------------
-    //
-    // Aggregate construction does not implicitly record domain events.
-    //
-    // The application command provides the message correlation metadata used
-    // by the aggregate when recording the creation event.
-    //
-    // -------------------------------------------------------------------------
+      // -----------------------------------------------------------------------
+      // 2. Establish Unit of Work
+      // -----------------------------------------------------------------------
 
-    aggregate.recordCreated(command.correlationId, command.causationId);
+      console.info(`${LOG_PREFIX} Entering UnitOfWork.execute().`);
 
-    // -------------------------------------------------------------------------
-    // Persist Notification aggregate
-    // -------------------------------------------------------------------------
-    //
-    // Persistence is delegated entirely to the Notification repository.
-    //
-    // The handler does not:
-    //
-    // - access Prisma;
-    // - map domain objects to persistence models;
-    // - persist NotificationEntity directly;
-    // - persist deliveries independently;
-    // - publish domain events directly.
-    //
-    // The repository owns persistence of the aggregate boundary.
-    //
-    // -------------------------------------------------------------------------
+      const result: NotificationAggregate =
+        await this.unitOfWork.execute<NotificationAggregate>(async () => {
+          console.info(`${LOG_PREFIX} UnitOfWork callback entered.`);
 
-    await this.notificationRepository.save(aggregate);
+          // ---------------------------------------------------------------------
+          // 3. Normalize Optional Idempotency Key
+          // ---------------------------------------------------------------------
 
-    // -------------------------------------------------------------------------
-    // Return created aggregate
-    // -------------------------------------------------------------------------
+          const idempotencyKey =
+            typeof command.idempotencyKey === 'string'
+              ? command.idempotencyKey.trim() || undefined
+              : undefined;
 
-    return aggregate;
+          console.info(`${LOG_PREFIX} Idempotency metadata normalized.`, {
+            hasIdempotencyKey: idempotencyKey !== undefined,
+          });
+
+          // ---------------------------------------------------------------------
+          // 4. Create Notification Entity
+          // ---------------------------------------------------------------------
+
+          console.info(`${LOG_PREFIX} Creating NotificationEntity...`);
+
+          const notification = NotificationEntity.create(
+            command.recipientPublicId,
+            command.type,
+            command.priority,
+            command.title,
+            command.body,
+            command.referenceType,
+            command.referencePublicId,
+            command.eventType,
+            command.eventPublicId,
+            command.createdAt,
+          );
+
+          console.info(`${LOG_PREFIX} NotificationEntity created.`, {
+            notificationPublicId: notification.publicId.value,
+          });
+
+          // ---------------------------------------------------------------------
+          // 5. Create Notification Aggregate
+          // ---------------------------------------------------------------------
+
+          console.info(`${LOG_PREFIX} Creating NotificationAggregate...`);
+
+          const aggregate = NotificationAggregate.create(notification);
+
+          console.info(`${LOG_PREFIX} NotificationAggregate created.`);
+
+          // ---------------------------------------------------------------------
+          // 6. Record Notification-Created Domain Event
+          // ---------------------------------------------------------------------
+
+          console.info(`${LOG_PREFIX} Recording NotificationCreatedEvent...`);
+
+          aggregate.recordCreated(command.correlationId, command.causationId);
+
+          console.info(`${LOG_PREFIX} recordCreated() completed.`);
+
+          // ---------------------------------------------------------------------
+          // 7. Persist Notification Aggregate
+          // ---------------------------------------------------------------------
+
+          console.info(`${LOG_PREFIX} Persisting Notification aggregate...`, {
+            persistenceMode:
+              idempotencyKey !== undefined ? 'CREATE_IF_ABSENT' : 'SAVE',
+          });
+
+          let persistedAggregate: NotificationAggregate;
+
+          if (idempotencyKey !== undefined) {
+            persistedAggregate =
+              await this.notificationRepository.createIfAbsent(
+                aggregate,
+                idempotencyKey,
+              );
+          } else {
+            await this.notificationRepository.save(aggregate);
+
+            persistedAggregate = aggregate;
+          }
+
+          console.info(`${LOG_PREFIX} Notification persistence completed.`, {
+            notificationPublicId: persistedAggregate.publicId.value,
+            status: persistedAggregate.status.value,
+          });
+
+          // ---------------------------------------------------------------------
+          // 8. Retrieve Recorded Domain Events
+          // ---------------------------------------------------------------------
+
+          console.info(`${LOG_PREFIX} Pulling pending domain events...`);
+
+          const domainEvents = persistedAggregate.pullDomainEvents();
+
+          console.info(`${LOG_PREFIX} Domain events retrieved.`, {
+            count: domainEvents.length,
+            eventTypes: domainEvents.map((event) => event.constructor.name),
+          });
+
+          // ---------------------------------------------------------------------
+          // 9. Publish Domain Events Through Transactional Outbox
+          // ---------------------------------------------------------------------
+
+          if (domainEvents.length > 0) {
+            console.info(`${LOG_PREFIX} Publishing domain events...`, {
+              notificationPublicId: persistedAggregate.publicId.value,
+              count: domainEvents.length,
+            });
+
+            await this.eventPublisher.publishAll(domainEvents);
+
+            console.info(
+              `${LOG_PREFIX} EventPublisher.publishAll() completed.`,
+              {
+                notificationPublicId: persistedAggregate.publicId.value,
+                count: domainEvents.length,
+              },
+            );
+          } else {
+            console.warn(
+              `${LOG_PREFIX} No pending domain events found. Event publication skipped.`,
+              {
+                notificationPublicId: persistedAggregate.publicId.value,
+              },
+            );
+          }
+
+          // ---------------------------------------------------------------------
+          // 10. Return Persisted Aggregate
+          // ---------------------------------------------------------------------
+
+          console.info(`${LOG_PREFIX} UnitOfWork callback completed.`, {
+            notificationPublicId: persistedAggregate.publicId.value,
+          });
+
+          return persistedAggregate;
+        });
+
+      console.info(
+        `${LOG_PREFIX} UnitOfWork.execute() completed successfully.`,
+        {
+          notificationPublicId: result.publicId.value,
+          status: result.status.value,
+        },
+      );
+
+      console.info(`${LOG_PREFIX} Command execution completed successfully.`);
+
+      return result;
+    } catch (error: unknown) {
+      console.error(`${LOG_PREFIX} Command execution failed.`, {
+        error:
+          error instanceof Error
+            ? {
+                name: error.name,
+                message: error.message,
+                stack: error.stack,
+              }
+            : error,
+      });
+
+      throw error;
+    }
   }
 }
 
-// -----------------------------------------------------------------------------
+// =============================================================================
 // Default Export
-// -----------------------------------------------------------------------------
+// =============================================================================
 
 export default CreateNotificationHandler;

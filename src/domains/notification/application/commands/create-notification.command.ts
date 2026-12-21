@@ -17,7 +17,8 @@
 // - optionally carry a Notification reference public identity;
 // - optionally carry a Notification event type;
 // - optionally carry a Notification event public identity;
-// - carry correlation/causation metadata.
+// - carry correlation/causation metadata;
+// - optionally carry an idempotency key.
 //
 // This command does NOT:
 //
@@ -36,6 +37,9 @@
 // Cross-domain references remain opaque to Notification. Their identities are
 // represented by Notification-specific value objects rather than external
 // domain entities or aggregates.
+//
+// Idempotency is application workflow metadata. It is carried by the command
+// but is not part of the Notification domain entity.
 //
 // -----------------------------------------------------------------------------
 
@@ -58,16 +62,31 @@ export class CreateNotificationCommand implements Command {
     public readonly priority: NotificationPriority,
     public readonly title: NotificationTitle,
     public readonly body: NotificationBody,
+
     public readonly referenceType:
       NotificationReferenceType | undefined = undefined,
+
     public readonly referencePublicId:
       NotificationReferencePublicId | undefined = undefined,
+
     public readonly eventType: NotificationEventType | undefined = undefined,
+
     public readonly eventPublicId:
       NotificationEventPublicId | undefined = undefined,
+
     public readonly correlationId: string,
+
     public readonly createdAt: Date | undefined = undefined,
+
     public readonly causationId?: string,
+
+    /**
+     * Optional application-level idempotency key.
+     *
+     * Example:
+     * WELCOME:<identityPublicId>
+     */
+    public readonly idempotencyKey?: string,
   ) {}
 }
 

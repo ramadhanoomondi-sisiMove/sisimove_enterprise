@@ -6,6 +6,9 @@ import { Inject, Injectable } from '@nestjs/common';
 
 import type { CommandHandler } from '../../../../foundation/kernel/application/command-handler';
 
+import type { UnitOfWork } from '../../../../foundation/persistence/unit-of-work.interface';
+import { UNIT_OF_WORK } from '../../../../foundation/persistence/unit-of-work.token';
+
 import { IDENTITY_TOKENS } from '../identity.tokens';
 
 import type { RejectVerificationRequestCommand } from '../commands/reject-verification-request.command';
@@ -23,7 +26,16 @@ import { VerificationInvariantException } from '../../domain/exceptions/verifica
 /**
  * Rejects a VerificationRequest belonging to a specific Verification
  * aggregate, persists the transition, reloads the aggregate, and returns
- * the updated VerificationRequestEntity for the REST response.
+ * the updated VerificationRequestEntity.
+ *
+ * Application orchestration:
+ *
+ * UnitOfWork
+ * ├── Load Verification aggregate
+ * ├── Resolve target VerificationRequest
+ * ├── VerificationAggregate.rejectRequest()
+ * ├── VerificationRepository.save()
+ * └── Reload Verification aggregate and request
  *
  * VerificationAggregate remains responsible for request ownership,
  * lifecycle rules, reviewer validation, and domain events.
@@ -36,21 +48,21 @@ export class RejectVerificationRequestHandler implements CommandHandler<
   public constructor(
     @Inject(IDENTITY_TOKENS.REPOSITORIES.VERIFICATION)
     private readonly verificationRepository: VerificationRepository,
+
+    @Inject(UNIT_OF_WORK)
+    private readonly unitOfWork: UnitOfWork,
   ) {}
 
-  /**
-   * Executes the request rejection command.
-   *
-   * Loads the exact aggregate, rejects and persists the request, reloads
-   * the saved aggregate, verifies its identity, and returns the updated
-   * request entity.
-   */
+  // ---------------------------------------------------------------------------
+  // Execute
+  // ---------------------------------------------------------------------------
+
   public async execute(
     command: RejectVerificationRequestCommand,
   ): Promise<VerificationRequestEntity> {
-    // -----------------------------------------------------------------------
+    // -------------------------------------------------------------------------
     // 1. Validate command
-    // -----------------------------------------------------------------------
+    // -------------------------------------------------------------------------
 
     if (command === undefined || command === null) {
       throw new VerificationInvariantException(
@@ -103,92 +115,105 @@ export class RejectVerificationRequestHandler implements CommandHandler<
       );
     }
 
-    // -----------------------------------------------------------------------
-    // 2. Load the exact Verification aggregate
-    // -----------------------------------------------------------------------
+    // -------------------------------------------------------------------------
+    // 2. Execute rejection workflow atomically
+    // -------------------------------------------------------------------------
 
-    const aggregate = await this.verificationRepository.findByPublicId(
-      command.verificationPublicId,
-    );
+    return this.unitOfWork.execute(async () => {
+      // -----------------------------------------------------------------------
+      // 2.1 Load the exact Verification aggregate
+      // -----------------------------------------------------------------------
 
-    if (aggregate === null) {
-      throw new VerificationInvariantException(
-        `Verification ${command.verificationPublicId.value} was not found.`,
+      const aggregate = await this.verificationRepository.findByPublicId(
+        command.verificationPublicId,
       );
-    }
 
-    // Preserve identifiers to validate the reloaded aggregate and request.
-    const verificationPublicId = aggregate.publicId;
-    const requestPublicId = command.requestPublicId;
+      if (aggregate === null) {
+        throw new VerificationInvariantException(
+          `Verification ${command.verificationPublicId.value} was not found.`,
+        );
+      }
 
-    // Confirm the target request exists before changing its lifecycle.
-    const existingRequest = aggregate.getRequest(requestPublicId);
+      // Preserve identifiers for validating the reloaded aggregate.
+      const verificationPublicId = aggregate.publicId;
+      const requestPublicId = command.requestPublicId;
 
-    if (existingRequest === null || existingRequest === undefined) {
-      throw new VerificationInvariantException(
-        `Verification request ${requestPublicId.value} was not found in verification ${verificationPublicId.value}.`,
+      // -----------------------------------------------------------------------
+      // 2.2 Confirm the request belongs to this aggregate
+      // -----------------------------------------------------------------------
+
+      const existingRequest = aggregate.getRequest(requestPublicId);
+
+      if (existingRequest === null || existingRequest === undefined) {
+        throw new VerificationInvariantException(
+          `Verification request ${requestPublicId.value} was not found in verification ${verificationPublicId.value}.`,
+        );
+      }
+
+      // -----------------------------------------------------------------------
+      // 2.3 Apply rejection through VerificationAggregate
+      // -----------------------------------------------------------------------
+
+      aggregate.rejectRequest(
+        requestPublicId,
+        command.reviewedByPublicId,
+        command.reason,
+        command.correlationId,
+        command.reviewedAt,
       );
-    }
 
-    // -----------------------------------------------------------------------
-    // 3. Apply request rejection through the aggregate
-    // -----------------------------------------------------------------------
+      // -----------------------------------------------------------------------
+      // 2.4 Persist the complete aggregate
+      // -----------------------------------------------------------------------
 
-    aggregate.rejectRequest(
-      requestPublicId,
-      command.reviewedByPublicId,
-      command.reason,
-      command.correlationId,
-      command.reviewedAt,
-    );
+      await this.verificationRepository.save(aggregate);
 
-    // -----------------------------------------------------------------------
-    // 4. Persist the complete aggregate
-    // -----------------------------------------------------------------------
+      // -----------------------------------------------------------------------
+      // 2.5 Reload the persisted aggregate
+      // -----------------------------------------------------------------------
 
-    await this.verificationRepository.save(aggregate);
+      const savedAggregate =
+        await this.verificationRepository.findByPublicId(verificationPublicId);
 
-    // -----------------------------------------------------------------------
-    // 5. Reload the persisted aggregate
-    // -----------------------------------------------------------------------
+      if (savedAggregate === null) {
+        throw new VerificationInvariantException(
+          'Verification could not be reloaded after request rejection.',
+        );
+      }
 
-    const savedAggregate =
-      await this.verificationRepository.findByPublicId(verificationPublicId);
+      // -----------------------------------------------------------------------
+      // 2.6 Verify aggregate identity
+      // -----------------------------------------------------------------------
 
-    if (savedAggregate === null) {
-      throw new VerificationInvariantException(
-        'Verification could not be reloaded after request rejection.',
-      );
-    }
+      if (!savedAggregate.publicId.equals(verificationPublicId)) {
+        throw new VerificationInvariantException(
+          'The reloaded verification does not match the rejected request verification.',
+        );
+      }
 
-    // -----------------------------------------------------------------------
-    // 6. Verify the reloaded aggregate is the same aggregate
-    // -----------------------------------------------------------------------
+      // -----------------------------------------------------------------------
+      // 2.7 Resolve the updated request
+      // -----------------------------------------------------------------------
 
-    if (!savedAggregate.publicId.equals(verificationPublicId)) {
-      throw new VerificationInvariantException(
-        'The reloaded verification does not match the rejected request verification.',
-      );
-    }
+      const savedRequest = savedAggregate.getRequest(requestPublicId);
 
-    // -----------------------------------------------------------------------
-    // 7. Resolve the updated request from the saved aggregate
-    // -----------------------------------------------------------------------
+      if (savedRequest === null || savedRequest === undefined) {
+        throw new VerificationInvariantException(
+          'The rejected verification request could not be reloaded.',
+        );
+      }
 
-    const savedRequest = savedAggregate.getRequest(requestPublicId);
+      // -----------------------------------------------------------------------
+      // 2.8 Return the persisted request
+      // -----------------------------------------------------------------------
 
-    if (savedRequest === null || savedRequest === undefined) {
-      throw new VerificationInvariantException(
-        'The rejected verification request could not be reloaded.',
-      );
-    }
-
-    // -----------------------------------------------------------------------
-    // 8. Return the persisted request for response mapping
-    // -----------------------------------------------------------------------
-
-    return savedRequest;
+      return savedRequest;
+    });
   }
 }
+
+// -----------------------------------------------------------------------------
+// Default Export
+// -----------------------------------------------------------------------------
 
 export default RejectVerificationRequestHandler;

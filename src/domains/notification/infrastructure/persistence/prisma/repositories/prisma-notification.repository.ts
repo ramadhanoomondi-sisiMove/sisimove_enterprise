@@ -27,6 +27,7 @@
 // - query Notifications by status;
 // - query Notifications by source event;
 // - query Notifications by reference;
+// - query Notifications by idempotency key;
 // - determine Notification existence;
 // - persist Notification deliveries as aggregate children;
 // - preserve aggregate identity;
@@ -63,11 +64,18 @@
 // Persistence strategy:
 //
 // save()
-// ├── upsert Notification
+// ├── map aggregate and persistence metadata
+// ├── compare-and-swap Notification root revision
 // ├── remove stale NotificationDelivery records
 // └── upsert current NotificationDelivery records
 //
-// All aggregate persistence occurs inside one Prisma transaction.
+// createIfAbsent()
+// ├── atomically claim the idempotency key
+// ├── return existing aggregate when key already exists
+// ├── persist children when a new root is created
+// └── return original aggregate to preserve pending domain events
+//
+// All aggregate persistence occurs inside the caller's ambient transaction.
 //
 // -----------------------------------------------------------------------------
 
@@ -90,7 +98,10 @@ import type {
 // Infrastructure
 // -----------------------------------------------------------------------------
 
-import { PrismaService } from '../../../../../../infrastructure/database/prisma/prisma.service';
+import {
+  PrismaTransactionContext,
+  type PrismaClientLike,
+} from '../../../../../../infrastructure/database/prisma/prisma-transaction.context';
 
 // -----------------------------------------------------------------------------
 // Repository Contract
@@ -145,16 +156,33 @@ type NotificationAggregateRecord = Prisma.NotificationGetPayload<{
 // =============================================================================
 // Persistence Delivery
 // =============================================================================
-//
+
 // Infrastructure-only persistence representation.
 //
 // This type is intentionally derived from the mapper rather than duplicated
 // manually in the repository.
-//
 
 type NotificationPersistenceDelivery = ReturnType<
   typeof NotificationPrismaMapper.deliveryToPersistence
 >;
+
+// =============================================================================
+// Concurrency Exception
+// =============================================================================
+
+/**
+ * Raised when an aggregate snapshot is older than the persisted revision.
+ * The caller should reload the aggregate before retrying its command.
+ */
+export class NotificationConcurrencyConflictError extends Error {
+  public constructor(notificationId: string) {
+    super(
+      `Notification aggregate ${notificationId} was modified by another operation. Reload it before retrying.`,
+    );
+
+    this.name = 'NotificationConcurrencyConflictError';
+  }
+}
 
 // =============================================================================
 // Repository
@@ -166,7 +194,21 @@ export class PrismaNotificationRepository implements NotificationRepository {
   // Constructor
   // ===========================================================================
 
-  constructor(private readonly prisma: PrismaService) {}
+  public constructor(
+    private readonly transactionContext: PrismaTransactionContext,
+  ) {}
+
+  /**
+   * Resolves the Prisma client for the current execution context.
+   *
+   * Inside a Unit of Work this is the transaction-scoped client.
+   * Outside a Unit of Work it falls back to the root PrismaService.
+   *
+   * This repository participates in transactions; it does not own them.
+   */
+  private get prisma(): PrismaClientLike {
+    return this.transactionContext.getClient();
+  }
 
   // ===========================================================================
   // Save
@@ -177,96 +219,233 @@ export class PrismaNotificationRepository implements NotificationRepository {
    *
    * The aggregate is the authoritative source for its delivery collection.
    *
-   * Root persistence and child persistence occur inside the same transaction.
+   * The optional idempotency key is persistence metadata. It is deliberately
+   * not added to the Notification domain entity.
+   *
+   * Root and child persistence use the same ambient Prisma client.
+   * When invoked inside a Unit of Work, both participate in its transaction.
+   * This repository does not create a transaction of its own.
    */
-  public async save(aggregate: NotificationAggregate): Promise<void> {
+  public async save(
+    aggregate: NotificationAggregate,
+    idempotencyKey?: string,
+  ): Promise<void> {
     this.ensureAggregate(
       aggregate,
       'Notification aggregate is required for persistence.',
     );
 
-    const persistence = NotificationPrismaMapper.toPersistence(aggregate);
-
-    await this.prisma.$transaction(async (transaction) => {
-      // -----------------------------------------------------------------------
-      // Persist aggregate root.
-      // -----------------------------------------------------------------------
-
-      await transaction.notification.upsert({
-        where: {
-          id: persistence.notification.id,
-        },
-
-        create: {
-          id: persistence.notification.id,
-          publicId: persistence.notification.publicId,
-
-          recipientPublicId: persistence.notification.recipientPublicId,
-
-          type: persistence.notification.type,
-          priority: persistence.notification.priority,
-          status: persistence.notification.status,
-
-          title: persistence.notification.title,
-          body: persistence.notification.body,
-
-          referenceType: persistence.notification.referenceType,
-          referencePublicId: persistence.notification.referencePublicId,
-
-          eventType: persistence.notification.eventType,
-          eventPublicId: persistence.notification.eventPublicId,
-
-          sentAt: persistence.notification.sentAt,
-          readAt: persistence.notification.readAt,
-          failedAt: persistence.notification.failedAt,
-          cancelledAt: persistence.notification.cancelledAt,
-
-          failureReason: persistence.notification.failureReason,
-
-          createdAt: persistence.notification.createdAt,
-          updatedAt: persistence.notification.updatedAt,
-        },
-
-        update: {
-          publicId: persistence.notification.publicId,
-
-          recipientPublicId: persistence.notification.recipientPublicId,
-
-          type: persistence.notification.type,
-          priority: persistence.notification.priority,
-          status: persistence.notification.status,
-
-          title: persistence.notification.title,
-          body: persistence.notification.body,
-
-          referenceType: persistence.notification.referenceType,
-          referencePublicId: persistence.notification.referencePublicId,
-
-          eventType: persistence.notification.eventType,
-          eventPublicId: persistence.notification.eventPublicId,
-
-          sentAt: persistence.notification.sentAt,
-          readAt: persistence.notification.readAt,
-          failedAt: persistence.notification.failedAt,
-          cancelledAt: persistence.notification.cancelledAt,
-
-          failureReason: persistence.notification.failureReason,
-
-          createdAt: persistence.notification.createdAt,
-          updatedAt: persistence.notification.updatedAt,
-        },
-      });
-
-      // -----------------------------------------------------------------------
-      // Persist aggregate children.
-      // -----------------------------------------------------------------------
-
-      await this.persistDeliveries(
-        transaction,
-        persistence.deliveries,
-        persistence.notification.id,
+    if (
+      idempotencyKey !== undefined &&
+      (typeof idempotencyKey !== 'string' || idempotencyKey.trim().length === 0)
+    ) {
+      throw new Error(
+        'Notification idempotency key must be a non-empty string.',
       );
+    }
+
+    const persistence = NotificationPrismaMapper.toPersistence(
+      aggregate,
+      idempotencyKey !== undefined ? { idempotencyKey } : {},
+    );
+
+    const prisma = this.prisma;
+    const notification = persistence.notification;
+
+    // -------------------------------------------------------------------------
+    // Compare-and-swap aggregate root.
+    // -------------------------------------------------------------------------
+    //
+    // The persisted root revision must match the revision from which this
+    // aggregate was rehydrated. The revision is advanced before child writes,
+    // so concurrent delivery collection changes cannot overwrite one another.
+    //
+    // The aggregate snapshot remains immutable and must be reloaded before its
+    // next save after a successful update.
+    //
+    // -------------------------------------------------------------------------
+
+    const {
+      id,
+      version,
+      idempotencyKey: persistedIdempotencyKey,
+      ...rootFields
+    } = notification;
+
+    const updated = await prisma.notification.updateMany({
+      where: {
+        id,
+        version,
+      },
+
+      data: {
+        ...rootFields,
+
+        ...(idempotencyKey !== undefined
+          ? { idempotencyKey: persistedIdempotencyKey }
+          : {}),
+
+        version: {
+          increment: 1,
+        },
+      },
     });
+
+    if (updated.count === 0) {
+      // Only a fresh aggregate snapshot (revision 1) may create a root.
+      if (version !== 1) {
+        throw new NotificationConcurrencyConflictError(id);
+      }
+
+      try {
+        await prisma.notification.create({
+          data: notification,
+        });
+      } catch (error: unknown) {
+        // A concurrent creator may have inserted this identity after the
+        // conditional update returned zero. Never overwrite that aggregate.
+        if (this.isUniqueConstraintViolation(error)) {
+          throw new NotificationConcurrencyConflictError(id);
+        }
+
+        throw error;
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Persist aggregate children after securing the root revision.
+    // -------------------------------------------------------------------------
+    //
+    // Root and child writes must share the caller's ambient UnitOfWork
+    // transaction. This repository deliberately does not create its own.
+    //
+    // -------------------------------------------------------------------------
+
+    await this.persistDeliveries(
+      prisma,
+      persistence.deliveries,
+      notification.id,
+    );
+  }
+
+  // ===========================================================================
+  // Create If Absent — Idempotency
+  // ===========================================================================
+
+  /**
+   * Atomically creates a Notification aggregate for an idempotency key.
+   *
+   * The database unique constraint on Notification.idempotencyKey is used
+   * as the concurrency boundary. Prisma's unique-key upsert ensures that
+   * concurrent requests using the same key resolve to one Notification root.
+   *
+   * When the key already exists, the existing aggregate is returned without
+   * changing its lifecycle state or delivery children.
+   *
+   * When this call creates the root, its delivery children are persisted
+   * through the same ambient Prisma client.
+   *
+   * IMPORTANT:
+   *
+   * When a new Notification is created, this method returns the original
+   * supplied aggregate rather than rehydrating it from Prisma.
+   *
+   * The original aggregate may contain pending domain events recorded by
+   * the application command handler. Those events are transient aggregate
+   * state and are not reconstructed by ordinary persistence rehydration.
+   *
+   * Returning the original aggregate allows the application command handler
+   * to pull and publish its pending domain events through the EventPublisher.
+   *
+   * This method does not create or own a transaction. Callers that require
+   * atomic root-and-child persistence must invoke it inside the ambient
+   * Unit of Work, consistent with the repository transaction contract.
+   */
+  public async createIfAbsent(
+    aggregate: NotificationAggregate,
+    idempotencyKey: string,
+  ): Promise<NotificationAggregate> {
+    this.ensureAggregate(
+      aggregate,
+      'Notification aggregate is required for idempotent creation.',
+    );
+
+    this.ensureString(idempotencyKey, 'Notification idempotency key');
+
+    const normalizedIdempotencyKey = idempotencyKey.trim();
+
+    const persistence = NotificationPrismaMapper.toPersistence(aggregate, {
+      idempotencyKey: normalizedIdempotencyKey,
+    });
+
+    const prisma = this.prisma;
+
+    // -------------------------------------------------------------------------
+    // Atomically claim the unique idempotency key.
+    // -------------------------------------------------------------------------
+
+    const record = await prisma.notification.upsert({
+      where: {
+        idempotencyKey: normalizedIdempotencyKey,
+      },
+
+      create: persistence.notification,
+
+      // An existing record is deliberately left unchanged. In particular,
+      // its aggregate identity, lifecycle state and timestamps are preserved.
+      update: {},
+
+      include: {
+        deliveries: true,
+      },
+    });
+
+    // -------------------------------------------------------------------------
+    // Existing idempotency key.
+    // -------------------------------------------------------------------------
+    //
+    // The database returned an aggregate that was created by an earlier
+    // execution. It must be rehydrated from persistence.
+    //
+    // The incoming aggregate's pending domain events must NOT be published
+    // because this request did not create a new Notification.
+    //
+    // -------------------------------------------------------------------------
+
+    if (record.id !== persistence.notification.id) {
+      return this.toAggregate(record);
+    }
+
+    // -------------------------------------------------------------------------
+    // Newly created root: persist its aggregate children.
+    // -------------------------------------------------------------------------
+    //
+    // The supplied aggregate is already the authoritative in-memory
+    // aggregate and contains its pending domain events.
+    //
+    // Persistence must not replace it with a rehydrated aggregate because
+    // domain events are transient aggregate state and are not persisted
+    // as part of the Notification entity.
+    //
+    // Returning the original aggregate preserves:
+    //
+    // - aggregate identity;
+    // - aggregate lifecycle state;
+    // - delivery children;
+    // - pending domain events.
+    //
+    // The application command handler can subsequently pull and publish
+    // those events through the transactional EventPublisher.
+    //
+    // -------------------------------------------------------------------------
+
+    await this.persistDeliveries(
+      prisma,
+      persistence.deliveries,
+      persistence.notification.id,
+    );
+
+    return aggregate;
   }
 
   // ===========================================================================
@@ -285,11 +464,43 @@ export class PrismaNotificationRepository implements NotificationRepository {
       'Notification aggregate is required for deletion.',
     );
 
-    await this.prisma.notification.delete({
+    const deleted = await this.prisma.notification.deleteMany({
       where: {
         id: aggregate.id.toString(),
+        version: aggregate.version,
       },
     });
+
+    if (deleted.count === 0) {
+      throw new NotificationConcurrencyConflictError(aggregate.id.toString());
+    }
+  }
+
+  // ===========================================================================
+  // Aggregate Queries — Idempotency
+  // ===========================================================================
+
+  /**
+   * Finds a complete Notification aggregate by its idempotency key.
+   *
+   * The aggregate includes its Notification root and all delivery children.
+   */
+  public async findByIdempotencyKey(
+    idempotencyKey: string,
+  ): Promise<NotificationAggregate | null> {
+    this.ensureString(idempotencyKey, 'Notification idempotency key');
+
+    const record = await this.prisma.notification.findUnique({
+      where: {
+        idempotencyKey,
+      },
+
+      include: {
+        deliveries: true,
+      },
+    });
+
+    return record === null ? null : this.toAggregate(record);
   }
 
   // ===========================================================================
@@ -870,7 +1081,7 @@ export class PrismaNotificationRepository implements NotificationRepository {
    * All operations execute within the same transaction as the aggregate root.
    */
   private async persistDeliveries(
-    transaction: Prisma.TransactionClient,
+    transaction: PrismaClientLike,
     deliveries: NotificationPersistenceDelivery[],
     notificationId: string,
   ): Promise<void> {
@@ -980,6 +1191,18 @@ export class PrismaNotificationRepository implements NotificationRepository {
     if (value === undefined || value === null || typeof value !== 'object') {
       throw new Error(message);
     }
+  }
+
+  /**
+   * Identifies Prisma unique-constraint errors without coupling this repository
+   * to a concrete Prisma error class at runtime.
+   */
+  private isUniqueConstraintViolation(error: unknown): boolean {
+    if (typeof error !== 'object' || error === null || !('code' in error)) {
+      return false;
+    }
+
+    return (error as { code?: unknown }).code === 'P2002';
   }
 
   /**

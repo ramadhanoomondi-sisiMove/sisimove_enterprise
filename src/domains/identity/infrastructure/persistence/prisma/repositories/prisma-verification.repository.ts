@@ -527,6 +527,7 @@ export class PrismaVerificationRepository implements VerificationRepository {
       select: {
         id: true,
         publicId: true,
+        identityId: true,
       },
     });
 
@@ -551,6 +552,12 @@ export class PrismaVerificationRepository implements VerificationRepository {
       persistence.verification.publicId,
       persistence.verification.identityPublicId,
     );
+
+    if (identityId !== verification.identityId) {
+      throw new VerificationInvariantException(
+        `Cannot save Verification "${persistence.verification.publicId}": its owning Identity cannot be changed.`,
+      );
+    }
 
     // -------------------------------------------------------------------------
     // Verification.reviewedById is optional.
@@ -611,29 +618,34 @@ export class PrismaVerificationRepository implements VerificationRepository {
     });
 
     // -------------------------------------------------------------------------
-    // Reconcile aggregate-owned VerificationRequest children.
+    // Preserve and synchronize aggregate-owned VerificationRequest children.
     // -------------------------------------------------------------------------
 
-    const persistedRequestIds = persistence.requests.map(
-      (request) => request.id,
+    // -------------------------------------------------------------------------
+    // Protect aggregate-owned request history.
+    // -------------------------------------------------------------------------
+
+    // Requests are historical evidence records. A save must never delete a
+    // persisted request merely because it is missing from the in-memory
+    // aggregate. Detect that inconsistency and fail instead.
+
+    const persistedRequests = await this.prisma.verificationRequest.findMany({
+      where: { verificationId: verification.id },
+      select: { id: true, publicId: true },
+    });
+
+    const aggregateRequestIds = new Set(
+      persistence.requests.map((request) => request.id),
     );
 
-    if (persistedRequestIds.length === 0) {
-      await this.prisma.verificationRequest.deleteMany({
-        where: {
-          verificationId: verification.id,
-        },
-      });
-    } else {
-      await this.prisma.verificationRequest.deleteMany({
-        where: {
-          verificationId: verification.id,
+    const missingFromAggregate = persistedRequests.find(
+      (request) => !aggregateRequestIds.has(request.id),
+    );
 
-          id: {
-            notIn: persistedRequestIds,
-          },
-        },
-      });
+    if (missingFromAggregate !== undefined) {
+      throw new VerificationInvariantException(
+        `Cannot save Verification "${persistence.verification.publicId}": persisted request "${missingFromAggregate.publicId}" is missing from the aggregate. Request history cannot be removed.`,
+      );
     }
 
     // -------------------------------------------------------------------------
@@ -888,25 +900,27 @@ export class PrismaVerificationRepository implements VerificationRepository {
   ): Promise<VerificationAggregate | null> {
     this.assertVerificationRequestAssetPublicId(assetPublicId);
 
-    const record = await this.prisma.verification.findFirst({
+    const records = await this.prisma.verification.findMany({
       where: {
         requests: {
           some: {
-            asset: {
-              publicId: assetPublicId.value,
-            },
+            asset: { publicId: assetPublicId.value },
           },
         },
       },
-
       include: verificationAggregateInclude,
-
-      orderBy: {
-        createdAt: 'desc',
-      },
+      orderBy: { createdAt: 'desc' },
+      take: 2,
     });
 
-    return record === null ? null : this.toAggregate(record);
+    if (records.length > 1) {
+      throw new VerificationInvariantException(
+        `Asset "${assetPublicId.value}" is referenced by requests belonging to multiple Verification aggregates.`,
+      );
+    }
+
+    const record = records[0];
+    return record === undefined ? null : this.toAggregate(record);
   }
 
   public async existsByRequestAssetPublicId(
@@ -1054,13 +1068,24 @@ export class PrismaVerificationRepository implements VerificationRepository {
         id: true,
         publicId: true,
         verificationId: true,
+        type: true,
+        assetId: true,
+        submittedAt: true,
       },
     });
 
-    if (existing !== null && existing.verificationId !== verificationId) {
-      throw new VerificationInvariantException(
-        `Verification request "${request.publicId}" belongs to a different Verification aggregate.`,
-      );
+    if (existing !== null) {
+      if (existing.publicId !== request.publicId) {
+        throw new VerificationInvariantException(
+          `Cannot persist VerificationRequest "${request.publicId}": persistence ID "${request.id}" belongs to public request "${existing.publicId}".`,
+        );
+      }
+
+      if (existing.verificationId !== verificationId) {
+        throw new VerificationInvariantException(
+          `Verification request "${request.publicId}" belongs to a different Verification aggregate.`,
+        );
+      }
     }
 
     const assetId = await this.resolveAssetId(
@@ -1068,6 +1093,20 @@ export class PrismaVerificationRepository implements VerificationRepository {
       request.publicId,
       request.assetPublicId,
     );
+
+    if (existing !== null) {
+      const requestedType = this.toPrismaVerificationRequestType(request.type);
+
+      if (
+        existing.type !== requestedType ||
+        existing.assetId !== assetId ||
+        existing.submittedAt.getTime() !== request.submittedAt.getTime()
+      ) {
+        throw new VerificationInvariantException(
+          `Cannot update VerificationRequest "${request.publicId}": request type, evidence Asset, submission time, and aggregate ownership are immutable.`,
+        );
+      }
+    }
 
     const reviewedById = await this.resolveOptionalIdentityId(
       prisma,
@@ -1110,17 +1149,8 @@ export class PrismaVerificationRepository implements VerificationRepository {
       },
 
       update: {
-        publicId: request.publicId,
-
-        verificationId,
-
-        type: this.toPrismaVerificationRequestType(request.type),
-
+        // Immutable identity/evidence fields were validated above.
         status: this.toPrismaVerificationRequestStatus(request.status),
-
-        assetId,
-
-        submittedAt: request.submittedAt,
 
         reviewedAt: request.reviewedAt,
 
@@ -1339,9 +1369,10 @@ export class PrismaVerificationRepository implements VerificationRepository {
 
   private toPrismaMetadata(
     metadata: Record<string, unknown> | null,
-  ): Prisma.InputJsonValue | typeof Prisma.JsonNull {
+  ): Prisma.InputJsonValue | typeof Prisma.DbNull {
     if (metadata === null) {
-      return Prisma.JsonNull;
+      // Json? absence is SQL NULL, not a JSON document containing null.
+      return Prisma.DbNull;
     }
 
     return JSON.parse(JSON.stringify(metadata)) as Prisma.InputJsonValue;

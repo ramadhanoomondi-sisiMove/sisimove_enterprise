@@ -16,6 +16,7 @@
 // - VerificationRequestEntity is persisted only through VerificationAggregate.
 // - Cross-aggregate references remain opaque public identifiers.
 // - Repository implementations must preserve aggregate invariants.
+// - Aggregate persistence participates in the application Unit of Work.
 //
 // -----------------------------------------------------------------------------
 //
@@ -169,6 +170,11 @@ import type { VerificationStatus } from '../value-objects/verification-status.vo
  *
  * VerificationRequestEntity instances are aggregate-owned children and are
  * persisted atomically with their owning VerificationAggregate.
+ *
+ * Repository implementations are responsible for mapping between persistence
+ * records and the complete domain aggregate.
+ *
+ * Transaction coordination belongs to the application Unit of Work.
  */
 export interface VerificationRepository {
   // ===========================================================================
@@ -185,6 +191,9 @@ export interface VerificationRepository {
    * └── VerificationRequestEntity[]
    *
    * VerificationRequestEntity instances are never persisted independently.
+   *
+   * The caller is responsible for invoking this operation within the
+   * appropriate application transaction.
    */
   create(aggregate: VerificationAggregate): Promise<void>;
 
@@ -192,7 +201,14 @@ export interface VerificationRepository {
    * Persists the complete current state of an existing Verification aggregate.
    *
    * The aggregate root and all aggregate-owned VerificationRequestEntity
-   * instances are synchronized within the same persistence transaction.
+   * instances are synchronized as one aggregate persistence operation.
+   *
+   * Request history must be preserved. Synchronization must not delete
+   * historical APPROVED, REJECTED or CANCELLED requests merely because they
+   * are no longer pending.
+   *
+   * The caller is responsible for transaction coordination through the
+   * application Unit of Work.
    */
   save(aggregate: VerificationAggregate): Promise<void>;
 
@@ -306,8 +322,8 @@ export interface VerificationRepository {
   /**
    * Counts Verification aggregates whose lifecycle status is PENDING.
    *
-   * This is intended for read-only summary metrics and avoids rehydrating
-   * complete Verification aggregates solely to obtain a count.
+   * Intended for read-only summary metrics without rehydrating complete
+   * Verification aggregates solely to obtain a count.
    *
    * This counts Verification aggregates, not pending VerificationRequest
    * entities.
@@ -354,6 +370,9 @@ export interface VerificationRepository {
    *   └── terminal
    *
    * There is intentionally no EXPIRED request status.
+   *
+   * Each aggregate must appear only once in the returned collection,
+   * regardless of how many matching requests it contains.
    */
   findByRequestStatus(
     status: VerificationRequestStatus,
@@ -364,6 +383,8 @@ export interface VerificationRepository {
    * VerificationRequestEntity.
    *
    * Pending requests are currently awaiting review or processing.
+   *
+   * Each aggregate must appear only once in the returned collection.
    */
   findWithPendingRequests(): Promise<VerificationAggregate[]>;
 
@@ -371,16 +392,23 @@ export interface VerificationRepository {
    * Finds Verification aggregates that require review.
    *
    * Includes:
+   *
    * - PENDING Verification aggregates, regardless of verification level
-   *   or whether they have any requests yet.
-   * - Any Verification aggregate containing a PENDING request, including
-   *   driver-upgrade requests belonging to existing verified members.
+   *   or whether they have any requests yet;
+   * - any Verification aggregate containing a PENDING request, including
+   *   driver-upgrade requests belonging to existing verified members;
+   * - active MEMBER aggregates containing pending evidence-replacement
+   *   requests.
+   *
+   * Each aggregate must appear only once in the returned collection.
    */
   findForReviewQueue(): Promise<VerificationAggregate[]>;
 
   /**
    * Finds complete Verification aggregates containing at least one
    * VerificationRequestEntity of the supplied type.
+   *
+   * Each aggregate must appear only once in the returned collection.
    */
   findByRequestType(
     type: VerificationRequestType,
@@ -394,7 +422,14 @@ export interface VerificationRepository {
    * Finds the Verification aggregate containing a VerificationRequestEntity
    * that references the supplied Asset public identity.
    *
+   * Searches aggregate-owned request history regardless of request status.
+   *
    * Asset identity remains an opaque cross-aggregate reference.
+   *
+   * This method assumes that the supplied Asset public identity is referenced
+   * by no more than one VerificationRequestEntity across Verification
+   * aggregates. The persistence implementation must enforce or otherwise
+   * guarantee that assumption.
    */
   findByRequestAssetPublicId(
     assetPublicId: VerificationRequestAssetPublicId,

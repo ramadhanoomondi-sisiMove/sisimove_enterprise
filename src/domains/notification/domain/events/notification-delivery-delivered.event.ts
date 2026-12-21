@@ -32,19 +32,15 @@
 // - deliveryPublicId     = public identity of the Notification Delivery
 //
 // -----------------------------------------------------------------------------
-//
-// Responsibilities:
-//
-// - represent the successful delivery of a Notification Delivery;
-// - preserve the Notification aggregate identity;
-// - identify the affected Notification publicly;
-// - identify the affected Delivery publicly;
-// - expose the delivery channel and resulting status;
-// - expose the delivery confirmation timestamp;
-// - carry correlation and causation metadata.
-//
-// This event contains no business logic.
-//
+
+// -----------------------------------------------------------------------------
+// Foundation
+// -----------------------------------------------------------------------------
+
+import type { EventMetadata } from '../../../../foundation/kernel/domain/domain-event';
+
+// -----------------------------------------------------------------------------
+// Notification Domain Event
 // -----------------------------------------------------------------------------
 
 import { NotificationDomainEvent } from './notification-domain.event';
@@ -60,8 +56,14 @@ import { NotificationDomainEvent } from './notification-domain.event';
  *
  * The delivery is a child of the Notification aggregate and is therefore
  * identified in the event through its public identity.
+ *
+ * Original event metadata is preserved during reconstruction.
  */
 export class NotificationDeliveryDeliveredEvent extends NotificationDomainEvent {
+  // ===========================================================================
+  // Constructor
+  // ===========================================================================
+
   public constructor(
     /**
      * Internal identity of the Notification aggregate.
@@ -97,7 +99,7 @@ export class NotificationDeliveryDeliveredEvent extends NotificationDomainEvent 
     /**
      * Timestamp at which delivery was confirmed.
      */
-    public readonly deliveredAt: Date,
+    deliveredAt: Date,
 
     /**
      * Correlation identifier for the operation that produced this event.
@@ -108,6 +110,10 @@ export class NotificationDeliveryDeliveredEvent extends NotificationDomainEvent 
      * Causation identifier for the message/command that caused this event.
      */
     causationId?: string,
+
+    eventVersion = 1,
+    eventSchemaVersion = '1.0.0',
+    restoredMetadata?: EventMetadata,
   ) {
     super(
       notificationId,
@@ -115,9 +121,153 @@ export class NotificationDeliveryDeliveredEvent extends NotificationDomainEvent 
       'NotificationDeliveryDelivered',
       correlationId,
       causationId,
+      eventVersion,
+      eventSchemaVersion,
+      restoredMetadata,
     );
 
+    this.deliveredAt = new Date(deliveredAt.getTime());
+
     Object.freeze(this);
+  }
+
+  // ===========================================================================
+  // Properties
+  // ===========================================================================
+
+  public readonly deliveredAt: Date;
+
+  // ===========================================================================
+  // Rehydration
+  // ===========================================================================
+
+  /**
+   * Reconstructs a NotificationDeliveryDeliveredEvent from persisted event
+   * metadata and payload.
+   *
+   * Original event metadata is preserved during reconstruction.
+   */
+  public static rehydrate(
+    metadata: EventMetadata,
+    payload: Record<string, unknown>,
+  ): NotificationDeliveryDeliveredEvent {
+    if (!metadata || typeof metadata !== 'object') {
+      throw new Error(
+        'NotificationDeliveryDeliveredEvent rehydration requires metadata.',
+      );
+    }
+
+    if (metadata.aggregateType !== 'Notification') {
+      throw new Error(
+        'NotificationDeliveryDeliveredEvent requires aggregate type Notification.',
+      );
+    }
+
+    if (metadata.eventName !== 'NotificationDeliveryDelivered') {
+      throw new Error(
+        'NotificationDeliveryDeliveredEvent received an invalid event name.',
+      );
+    }
+
+    if (
+      typeof metadata.aggregateId !== 'string' ||
+      metadata.aggregateId.trim().length === 0
+    ) {
+      throw new Error(
+        'NotificationDeliveryDeliveredEvent requires a valid aggregate ID.',
+      );
+    }
+
+    if (
+      typeof metadata.eventVersion !== 'number' ||
+      !Number.isInteger(metadata.eventVersion) ||
+      metadata.eventVersion < 1
+    ) {
+      throw new Error(
+        'NotificationDeliveryDeliveredEvent requires a valid event version.',
+      );
+    }
+
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new Error(
+        'NotificationDeliveryDeliveredEvent requires a valid payload.',
+      );
+    }
+
+    const notificationPublicId = payload.notificationPublicId;
+    const deliveryPublicId = payload.deliveryPublicId;
+    const channel = payload.channel;
+    const status = payload.status;
+    const deliveredAt = payload.deliveredAt;
+
+    // -------------------------------------------------------------------------
+    // Required string fields
+    // -------------------------------------------------------------------------
+
+    if (
+      typeof notificationPublicId !== 'string' ||
+      notificationPublicId.trim().length === 0
+    ) {
+      throw new Error(
+        'NotificationDeliveryDeliveredEvent payload requires notificationPublicId.',
+      );
+    }
+
+    if (
+      typeof deliveryPublicId !== 'string' ||
+      deliveryPublicId.trim().length === 0
+    ) {
+      throw new Error(
+        'NotificationDeliveryDeliveredEvent payload requires deliveryPublicId.',
+      );
+    }
+
+    if (typeof channel !== 'string' || channel.trim().length === 0) {
+      throw new Error(
+        'NotificationDeliveryDeliveredEvent payload requires a valid channel.',
+      );
+    }
+
+    if (typeof status !== 'string' || status.trim().length === 0) {
+      throw new Error(
+        'NotificationDeliveryDeliveredEvent payload requires a valid status.',
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Delivered date
+    // -------------------------------------------------------------------------
+
+    const restoredDeliveredAt =
+      deliveredAt instanceof Date
+        ? new Date(deliveredAt.getTime())
+        : typeof deliveredAt === 'string' || typeof deliveredAt === 'number'
+          ? new Date(deliveredAt)
+          : null;
+
+    if (!restoredDeliveredAt || Number.isNaN(restoredDeliveredAt.getTime())) {
+      throw new Error(
+        'NotificationDeliveryDeliveredEvent payload requires a valid deliveredAt date.',
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Restore event
+    // -------------------------------------------------------------------------
+
+    return new NotificationDeliveryDeliveredEvent(
+      metadata.aggregateId,
+      notificationPublicId,
+      deliveryPublicId,
+      channel,
+      status,
+      restoredDeliveredAt,
+      metadata.correlationId,
+      metadata.causationId,
+      metadata.eventVersion,
+      metadata.eventSchemaVersion,
+      metadata,
+    );
   }
 
   // ===========================================================================
@@ -141,7 +291,7 @@ export class NotificationDeliveryDeliveredEvent extends NotificationDomainEvent 
 
       status: this.status,
 
-      deliveredAt: new Date(this.deliveredAt.getTime()),
+      deliveredAt: this.deliveredAt.toISOString(),
     };
   }
 }

@@ -1,3 +1,6 @@
+
+'use client';
+
 // -----------------------------------------------------------------------------
 // sisiMove — Notification Panel
 // -----------------------------------------------------------------------------
@@ -29,9 +32,14 @@
 // direct dependency of this component. NotificationList is intentionally
 // presentation-only and receives the already-loaded collection.
 //
+// Responsive presentation:
+//
+// - panel height is content-driven;
+// - one notification receives the full available space;
+// - additional notifications extend the collection naturally;
+// - compact-panel limits are applied without constraining individual cards.
+//
 // -----------------------------------------------------------------------------
-
-'use client';
 
 import Link from 'next/link';
 
@@ -86,16 +94,17 @@ function NotificationPanelLoading() {
     <Card
       variant="default"
       padding="none"
-      className="overflow-hidden"
+      className="w-full overflow-hidden"
     >
       <div
-        className={[
+        className={cn(
           'flex',
+          'min-h-28',
           'items-center',
           'justify-center',
           'px-5',
           'py-10',
-        ].join(' ')}
+        )}
       >
         <Spinner
           size="sm"
@@ -115,7 +124,7 @@ function NotificationPanelError() {
     <Card
       variant="default"
       padding="md"
-      className="overflow-hidden"
+      className="w-full overflow-hidden"
     >
       <div className="space-y-1">
         <p className="text-sm font-medium text-[var(--foreground)]">
@@ -136,14 +145,10 @@ function NotificationPanelError() {
 
 function NotificationPanelEmpty() {
   return (
-    <Card
-      variant="default"
-      padding="md"
-      className="overflow-hidden"
-    >
-      <div className="px-1 py-5 text-center">
+    <div className="w-full px-4 py-5 sm:px-5 sm:py-7">
+      <div className="mx-auto max-w-md text-center">
         <div
-          className={[
+          className={cn(
             'mx-auto',
             'mb-3',
             'flex',
@@ -154,7 +159,7 @@ function NotificationPanelEmpty() {
             'rounded-[var(--radius-full)]',
             'bg-[var(--brand-soft)]',
             'text-[var(--brand)]',
-          ].join(' ')}
+          )}
           aria-hidden="true"
         >
           <svg
@@ -180,11 +185,11 @@ function NotificationPanelEmpty() {
           No notifications yet
         </p>
 
-        <p className="mt-1 text-sm text-[var(--foreground-muted)]">
+        <p className="mt-1 text-sm leading-6 text-[var(--foreground-muted)]">
           Important updates about your journeys and activity will appear here.
         </p>
       </div>
-    </Card>
+    </div>
   );
 }
 
@@ -205,7 +210,7 @@ export function NotificationPanel({
 
   if (isLoading) {
     return (
-      <div className={cn('w-full', className)}>
+      <div className={cn('w-full min-w-0', className)}>
         <NotificationPanelLoading />
       </div>
     );
@@ -213,13 +218,17 @@ export function NotificationPanel({
 
   if (isError) {
     return (
-      <div className={cn('w-full', className)}>
+      <div className={cn('w-full min-w-0', className)}>
         <NotificationPanelError />
       </div>
     );
   }
 
-  const normalizedLimit = Math.max(0, limit);
+  // Always display at least one notification when records exist.
+  // This prevents a zero or invalid limit from hiding existing notifications.
+  const normalizedLimit = Number.isFinite(limit)
+    ? Math.max(1, Math.floor(limit))
+    : DEFAULT_LIMIT;
 
   const visibleNotifications = notifications.slice(
     0,
@@ -227,7 +236,7 @@ export function NotificationPanel({
   );
 
   const hasMoreNotifications =
-    notifications.length > normalizedLimit;
+    notifications.length > visibleNotifications.length;
 
   return (
     <Card
@@ -235,22 +244,27 @@ export function NotificationPanel({
       padding="none"
       className={cn(
         'w-full',
+        'min-w-0',
         'overflow-hidden',
         className,
       )}
     >
+      {/* Panel Header */}
       <div
-        className={[
+        className={cn(
           'flex',
+          'flex-wrap',
           'items-center',
           'justify-between',
-          'gap-3',
+          'gap-x-3',
+          'gap-y-2',
           'border-b',
           'border-[var(--border)]',
           'px-4',
           'py-3',
           'sm:px-5',
-        ].join(' ')}
+          'sm:py-4',
+        )}
       >
         <div className="min-w-0">
           <h2 className="text-sm font-semibold text-[var(--foreground)]">
@@ -265,7 +279,7 @@ export function NotificationPanel({
         {showViewAll && (
           <Link
             href={DEFAULT_NOTIFICATIONS_HREF}
-            className={[
+            className={cn(
               'shrink-0',
               'rounded-[var(--radius-sm)]',
               'px-2',
@@ -279,62 +293,61 @@ export function NotificationPanel({
               'focus-visible:outline-2',
               'focus-visible:outline-[var(--brand)]',
               'focus-visible:outline-offset-2',
-            ].join(' ')}
+            )}
           >
             View all
           </Link>
         )}
       </div>
 
+      {/* Notification Collection */}
       {visibleNotifications.length > 0 ? (
-        <>
-          <NotificationList
-            notifications={visibleNotifications}
-          />
-
-          {showViewAll && hasMoreNotifications && (
-            <div
-              className={[
-                'border-t',
-                'border-[var(--border)]',
-                'px-4',
-                'py-3',
-                'sm:px-5',
-              ].join(' ')}
-            >
-              <Link
-                href={DEFAULT_NOTIFICATIONS_HREF}
-                className={[
-                  'flex',
-                  'min-h-9',
-                  'w-full',
-                  'items-center',
-                  'justify-center',
-                  'rounded-[var(--radius-md)]',
-                  'border',
-                  'border-transparent',
-                  'px-3',
-                  'text-sm',
-                  'font-medium',
-                  'text-[var(--foreground-secondary)]',
-                  'transition-colors',
-                  'duration-150',
-                  'hover:bg-[var(--background-subtle)]',
-                  'hover:text-[var(--foreground)]',
-                  'focus-visible:outline-2',
-                  'focus-visible:outline-[var(--brand)]',
-                  'focus-visible:outline-offset-2',
-                ].join(' ')}
-              >
-                View all notifications
-              </Link>
-            </div>
-          )}
-        </>
+        <NotificationList
+          notifications={visibleNotifications}
+        />
       ) : (
         <NotificationPanelEmpty />
+      )}
+
+      {/* Additional Notifications */}
+      {showViewAll && hasMoreNotifications && (
+        <div
+          className={cn(
+            'border-t',
+            'border-[var(--border)]',
+            'px-4',
+            'py-3',
+            'sm:px-5',
+          )}
+        >
+          <Link
+            href={DEFAULT_NOTIFICATIONS_HREF}
+            className={cn(
+              'flex',
+              'min-h-10',
+              'w-full',
+              'items-center',
+              'justify-center',
+              'rounded-[var(--radius-md)]',
+              'border',
+              'border-transparent',
+              'px-3',
+              'text-sm',
+              'font-medium',
+              'text-[var(--foreground-secondary)]',
+              'transition-colors',
+              'duration-150',
+              'hover:bg-[var(--background-subtle)]',
+              'hover:text-[var(--foreground)]',
+              'focus-visible:outline-2',
+              'focus-visible:outline-[var(--brand)]',
+              'focus-visible:outline-offset-2',
+            )}
+          >
+            View all notifications
+          </Link>
+        </div>
       )}
     </Card>
   );
 }
-

@@ -1,56 +1,52 @@
 
+'use client';
+
 // -----------------------------------------------------------------------------
-// sisiMove — Registration Form
+// SisiMove — Registration Form
 // -----------------------------------------------------------------------------
 //
-// Composition/orchestration component for user registration.
+// Registration is the first conversion point in the SisiMove funnel.
 //
-// Responsibilities:
-// - Own registration form state.
-// - Validate form values using the registration schema.
-// - Submit only the backend-supported registration fields.
-// - Invoke the registration feature hook.
-// - Present field errors and submission errors.
-// - Transition to the registration-success state after successful registration.
+// Design objectives:
+// - Make registration straightforward and welcoming.
+// - Collect only information required by the registration contract.
+// - Minimize unnecessary interaction.
+// - Keep validation owned by the registration feature schema.
+// - Keep the backend authoritative.
+// - Never duplicate backend registration orchestration.
 //
 // Registration boundary:
 //
-//     RegisterForm
-//         │
-//         ├── RegisterFormHeader
-//         ├── RegisterFormFields
-//         ├── RegisterPasswordFields
-//         ├── RegisterTerms
-//         │      ├── Terms and Conditions acceptance
-//         │      └── Privacy Policy acceptance
-//         ├── RegisterError
-//         └── RegisterSubmit
-//                  │
-//                  ▼
-//         useRegisterUser()
-//                  │
-//                  ▼
-//         registerUser()
-//                  │
-//                  ▼
-//         POST /authentications/register
+// RegisterForm
+//      |
+//      ├── RegisterFormHeader
+//      ├── RegisterFormFields
+//      ├── RegisterPasswordFields
+//      ├── RegisterTerms
+//      ├── RegisterError
+//      └── RegisterSubmit
+//              |
+//              ▼
+//       useRegisterUser()
+//              |
+//              ▼
+//       POST /authentications/register
 //
-// Important:
-// - confirmPassword is frontend-only and is NEVER sent to the API.
-// - travellerHandle is NOT collected from the user. The backend derives it
-//   from travellerName and returns it in the registration response.
-// - Both legal acceptance decisions are independently required.
-// - Legal document versions and acceptance timestamps belong to the backend.
-// - Successful registration does NOT authenticate the user.
-// - Successful registration does NOT create or persist an AuthSession.
-// - Successful registration leads to the sign-in experience.
+// Backend responsibilities:
 //
-// Validation remains owned by the feature schema. This component only maps
-// schema results into presentation-friendly field errors.
+// - Identity creation and activation.
+// - Legal consent recording.
+// - Financial account provisioning.
+// - Verification provisioning.
+// - Traveller profile provisioning.
+// - Trust profile provisioning.
+// - Password hashing.
+// - Authentication creation and activation.
+//
+// Registration does NOT authenticate the user.
+// Registration does NOT create a session or issue tokens.
 //
 // -----------------------------------------------------------------------------
-
-'use client';
 
 // -----------------------------------------------------------------------------
 // React
@@ -100,7 +96,7 @@ export interface RegisterFormProps {
 }
 
 // =============================================================================
-// Initial Form State
+// Initial State
 // =============================================================================
 
 const INITIAL_FORM_VALUES: RegisterUserFormValues = {
@@ -115,7 +111,7 @@ const INITIAL_FORM_VALUES: RegisterUserFormValues = {
 };
 
 // =============================================================================
-// Field Errors
+// Types
 // =============================================================================
 
 type RegisterFieldName = keyof RegisterUserFormValues;
@@ -129,7 +125,7 @@ type RegisterFieldErrors = Partial<
 // =============================================================================
 
 // -----------------------------------------------------------------------------
-// Convert Schema Issues to Field Errors
+// Schema Issues → Field Errors
 // -----------------------------------------------------------------------------
 
 function toFieldErrors(
@@ -156,13 +152,12 @@ function toFieldErrors(
 }
 
 // -----------------------------------------------------------------------------
-// Convert Validated Values to API Request
+// Registration Values → API Request
 // -----------------------------------------------------------------------------
 //
-// This explicit mapping prevents frontend-only fields such as
-// confirmPassword from crossing the feature/API boundary.
+// Explicitly map the backend-supported registration contract.
 //
-// Both legal acceptance decisions are forwarded independently.
+// Frontend-only fields must never cross this boundary.
 //
 // -----------------------------------------------------------------------------
 
@@ -210,11 +205,11 @@ export function RegisterForm({
   } = useRegisterUser();
 
   // ===========================================================================
-  // Field Updates
+  // Generic Field Update
   // ===========================================================================
 
   const updateField = useCallback(
-    <K extends keyof RegisterUserFormValues>(
+    <K extends RegisterFieldName>(
       field: K,
       value: RegisterUserFormValues[K],
     ) => {
@@ -222,6 +217,8 @@ export function RegisterForm({
         ...current,
         [field]: value,
       }));
+
+      // Remove the field error immediately when the user corrects it.
 
       setFieldErrors((current) => {
         if (current[field] === undefined) {
@@ -239,12 +236,8 @@ export function RegisterForm({
   );
 
   // ===========================================================================
-  // Registration Field Handlers
+  // Field Handlers
   // ===========================================================================
-
-  // ---------------------------------------------------------------------------
-  // Traveller Name
-  // ---------------------------------------------------------------------------
 
   const handleTravellerNameChange = useCallback(
     (event: ChangeEvent<HTMLInputElement>) => {
@@ -253,20 +246,12 @@ export function RegisterForm({
     [updateField],
   );
 
-  // ---------------------------------------------------------------------------
-  // Country Code
-  // ---------------------------------------------------------------------------
-
   const handleCountryCodeChange = useCallback(
     (event: ChangeEvent<HTMLSelectElement>) => {
       updateField('countryCode', event.target.value);
     },
     [updateField],
   );
-
-  // ---------------------------------------------------------------------------
-  // Email
-  // ---------------------------------------------------------------------------
 
   const handleEmailChange = useCallback(
     (event: ChangeEvent<HTMLInputElement>) => {
@@ -275,10 +260,6 @@ export function RegisterForm({
     [updateField],
   );
 
-  // ---------------------------------------------------------------------------
-  // Phone Number
-  // ---------------------------------------------------------------------------
-
   const handlePhoneNumberChange = useCallback(
     (event: ChangeEvent<HTMLInputElement>) => {
       updateField('phoneNumber', event.target.value);
@@ -286,20 +267,12 @@ export function RegisterForm({
     [updateField],
   );
 
-  // ---------------------------------------------------------------------------
-  // Password
-  // ---------------------------------------------------------------------------
-
   const handlePasswordChange = useCallback(
     (event: ChangeEvent<HTMLInputElement>) => {
       updateField('password', event.target.value);
     },
     [updateField],
   );
-
-  // ---------------------------------------------------------------------------
-  // Confirm Password
-  // ---------------------------------------------------------------------------
 
   const handleConfirmPasswordChange = useCallback(
     (event: ChangeEvent<HTMLInputElement>) => {
@@ -309,12 +282,8 @@ export function RegisterForm({
   );
 
   // ===========================================================================
-  // Legal Consent Handlers
+  // Legal Consent
   // ===========================================================================
-
-  // ---------------------------------------------------------------------------
-  // Terms and Conditions
-  // ---------------------------------------------------------------------------
 
   const handleTermsChange = useCallback(
     (event: ChangeEvent<HTMLInputElement>) => {
@@ -322,10 +291,6 @@ export function RegisterForm({
     },
     [updateField],
   );
-
-  // ---------------------------------------------------------------------------
-  // Privacy Policy
-  // ---------------------------------------------------------------------------
 
   const handlePrivacyPolicyChange = useCallback(
     (event: ChangeEvent<HTMLInputElement>) => {
@@ -342,20 +307,17 @@ export function RegisterForm({
     async (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
 
-      setFieldErrors({});
+      // Never submit duplicate registration requests.
+
+      if (isLoading) {
+        return;
+      }
 
       // -----------------------------------------------------------------------
-      // Schema Validation
+      // Validate
       // -----------------------------------------------------------------------
-      //
-      // The schema independently requires:
-      //
-      //     termsAccepted === true
-      //     privacyPolicyAccepted === true
-      //
-      // No registration request is sent if either requirement fails.
-      //
-      // -----------------------------------------------------------------------
+
+      setFieldErrors({});
 
       const parsed = registerUserSchema.safeParse(values);
 
@@ -367,43 +329,38 @@ export function RegisterForm({
         return;
       }
 
+      // -----------------------------------------------------------------------
+      // Submit
+      // -----------------------------------------------------------------------
+
       try {
+        // Clear the previous request state before starting a new attempt.
+
         reset();
 
-        // ---------------------------------------------------------------------
-        // API Request Mapping
-        // ---------------------------------------------------------------------
-        //
-        // Only backend-supported registration fields are submitted.
-        //
-        // confirmPassword is deliberately excluded.
-        //
-        // Both legal acceptance decisions are included.
-        //
-        // ---------------------------------------------------------------------
+        // Only backend-supported fields cross the API boundary.
 
         await register(
           toRegistrationRequest(parsed.data),
         );
       } catch {
-        // useRegisterUser owns the normalized error state.
-        //
-        // No additional error state is required here.
+        // The registration feature owns normalized API error handling.
       }
     },
-    [register, reset, values],
+    [
+      isLoading,
+      register,
+      reset,
+      values,
+    ],
   );
 
   // ===========================================================================
-  // Successful Registration
+  // Registration Success
   // ===========================================================================
 
-  // ---------------------------------------------------------------------------
-  // The backend response is authoritative for the derived traveller handle.
-  //
-  // Registration does not authenticate the user.
-  //
-  // ---------------------------------------------------------------------------
+  // The backend response determines registration success and supplies
+  // the authoritative traveller handle.
 
   if (data?.status === 'REGISTERED') {
     return (
@@ -423,6 +380,7 @@ export function RegisterForm({
     <form
       onSubmit={handleSubmit}
       noValidate
+      aria-busy={isLoading}
       className={[
         'space-y-6',
         className,
@@ -430,15 +388,15 @@ export function RegisterForm({
         .filter(Boolean)
         .join(' ')}
     >
-      {/* ------------------------------------------------------------------ */}
-      {/* Form Header                                                         */}
-      {/* ------------------------------------------------------------------ */}
+      {/* ================================================================== */}
+      {/* Welcome                                                            */}
+      {/* ================================================================== */}
 
       <RegisterFormHeader />
 
-      {/* ------------------------------------------------------------------ */}
-      {/* Personal Information                                                */}
-      {/* ------------------------------------------------------------------ */}
+      {/* ================================================================== */}
+      {/* Your Information                                                   */}
+      {/* ================================================================== */}
 
       <RegisterFormFields
         travellerName={values.travellerName}
@@ -456,9 +414,9 @@ export function RegisterForm({
         disabled={isLoading}
       />
 
-      {/* ------------------------------------------------------------------ */}
-      {/* Password Fields                                                     */}
-      {/* ------------------------------------------------------------------ */}
+      {/* ================================================================== */}
+      {/* Secure Your Account                                                */}
+      {/* ================================================================== */}
 
       <RegisterPasswordFields
         password={values.password}
@@ -470,9 +428,9 @@ export function RegisterForm({
         disabled={isLoading}
       />
 
-      {/* ------------------------------------------------------------------ */}
-      {/* Legal Consent                                                       */}
-      {/* ------------------------------------------------------------------ */}
+      {/* ================================================================== */}
+      {/* Legal Consent                                                      */}
+      {/* ================================================================== */}
 
       <RegisterTerms
         termsChecked={values.termsAccepted}
@@ -484,20 +442,21 @@ export function RegisterForm({
         disabled={isLoading}
       />
 
-      {/* ------------------------------------------------------------------ */}
-      {/* Submission Error                                                    */}
-      {/* ------------------------------------------------------------------ */}
+      {/* ================================================================== */}
+      {/* Registration Error                                                 */}
+      {/* ================================================================== */}
 
       <RegisterError error={error} />
 
-      {/* ------------------------------------------------------------------ */}
-      {/* Submit                                                              */}
-      {/* ------------------------------------------------------------------ */}
+      {/* ================================================================== */}
+      {/* Create Account                                                     */}
+      {/* ================================================================== */}
 
       <RegisterSubmit
         isLoading={isLoading}
         disabled={isLoading}
       />
+
     </form>
   );
 }

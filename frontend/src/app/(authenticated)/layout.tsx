@@ -1,4 +1,3 @@
-
 'use client';
 
 // -----------------------------------------------------------------------------
@@ -9,7 +8,7 @@
 //
 // Responsibilities:
 // - resolve the current Traveller Profile;
-// - resolve the Traveller Profile's public avatar Asset reference;
+// - resolve the authenticated owner's avatar Asset content;
 // - resolve the current Identity Verification aggregate;
 // - resolve the authenticated member's Financial Account;
 // - resolve the Financial Account's available balance;
@@ -34,7 +33,9 @@ import { useCurrentTravellerProfile } from '@/features/traveller-profile';
 
 import { useVerification } from '@/features/verification/hooks';
 
-import { usePublicAsset } from '@/features/assets';
+import {
+  useOwnerAssetContent,
+} from '@/features/assets/hooks';
 
 import {
   useMyFinancialAccount,
@@ -80,15 +81,24 @@ export default function AuthenticatedLayout({
   } = useVerification();
 
   // ---------------------------------------------------------------------------
-  // Avatar Asset Reference
+  // Authenticated Owner Avatar Content
   // ---------------------------------------------------------------------------
+  //
+  // TravellerProfile stores the opaque Asset public ID.
+  //
+  // The authenticated owner-content boundary retrieves the physical content
+  // and verifies ownership using the current authenticated Identity.
+  //
+  // The Asset may remain PRIVATE while verification is pending.
+  //
+  // -----------------------------------------------------------------------------
 
   const avatarAssetPublicId =
     travellerProfile?.avatarAssetPublicId ?? null;
 
   const {
-    asset: avatarAsset,
-  } = usePublicAsset(avatarAssetPublicId);
+    url: travellerAvatarUrl,
+  } = useOwnerAssetContent(avatarAssetPublicId);
 
   // ---------------------------------------------------------------------------
   // Current Financial Account
@@ -223,7 +233,7 @@ export default function AuthenticatedLayout({
   return (
     <AuthenticatedShell
       travellerHandle={travellerProfile.handle}
-      travellerAvatarUrl={avatarAsset?.url ?? null}
+      travellerAvatarUrl={travellerAvatarUrl}
       verificationLevel={verification.level}
       availableAmount={availableAmount}
     >

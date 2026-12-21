@@ -1,55 +1,12 @@
 // -----------------------------------------------------------------------------
 // OTP Challenge — Expired Domain Event
 // -----------------------------------------------------------------------------
-//
-// Raised when an OtpChallenge aggregate expires.
-//
-// The event records the OTP Challenge lifecycle transition to EXPIRED without
-// exposing the OTP itself, its hash, or any other authentication-sensitive
-// material.
-//
+
 // -----------------------------------------------------------------------------
-//
-// Aggregate:
-//
-// OtpChallengeAggregate
-// └── OtpChallengeEntity
-//
+// Foundation
 // -----------------------------------------------------------------------------
-//
-// Safe event data:
-//
-// - OTP Challenge public identity;
-// - Identity public identity;
-// - challenge type;
-// - challenge status;
-// - expiry timestamp.
-//
-// Aggregate internal identity remains in DomainEvent.metadata.
-//
-// -----------------------------------------------------------------------------
-//
-// Security boundary:
-//
-// This event intentionally excludes:
-//
-// - raw OTP values;
-// - OTP hashes;
-// - passwords;
-// - password hashes;
-// - access tokens;
-// - refresh tokens;
-// - refresh-token hashes;
-// - recovery tokens;
-// - recovery-token hashes;
-// - session credentials;
-// - cryptographic secrets;
-// - private keys;
-// - device secrets;
-// - authentication credentials;
-// - other security-sensitive material.
-//
-// -----------------------------------------------------------------------------
+
+import type { EventMetadata } from '../../../../foundation/kernel/domain/domain-event';
 
 // -----------------------------------------------------------------------------
 // OTP Challenge
@@ -78,9 +35,12 @@ export class OtpChallengeExpiredEvent extends OtpChallengeDomainEvent {
     public readonly identityPublicId: string,
     public readonly type: string,
     public readonly status: string,
-    public readonly expiresAt: Date,
-    correlationId: string,
+    expiresAt: Date,
+    correlationId?: string,
     causationId?: string,
+    eventVersion = 1,
+    eventSchemaVersion = '1.0.0',
+    restoredMetadata?: EventMetadata,
   ) {
     super(
       otpChallengeId,
@@ -88,9 +48,130 @@ export class OtpChallengeExpiredEvent extends OtpChallengeDomainEvent {
       'OtpChallengeExpired',
       correlationId,
       causationId,
+      eventVersion,
+      eventSchemaVersion,
+      restoredMetadata,
     );
 
+    this.expiresAt = new Date(expiresAt.getTime());
+
     Object.freeze(this);
+  }
+
+  // ===========================================================================
+  // Properties
+  // ===========================================================================
+
+  public readonly expiresAt: Date;
+
+  // ===========================================================================
+  // Rehydration
+  // ===========================================================================
+
+  /**
+   * Reconstructs an OtpChallengeExpiredEvent from persisted event metadata
+   * and payload.
+   *
+   * The original event metadata is preserved during reconstruction.
+   */
+  public static rehydrate(
+    metadata: EventMetadata,
+    payload: Record<string, unknown>,
+  ): OtpChallengeExpiredEvent {
+    if (!metadata || typeof metadata !== 'object') {
+      throw new Error(
+        'OtpChallengeExpiredEvent rehydration requires metadata.',
+      );
+    }
+
+    if (metadata.aggregateType !== 'OtpChallenge') {
+      throw new Error(
+        'OtpChallengeExpiredEvent requires aggregate type OtpChallenge.',
+      );
+    }
+
+    if (metadata.eventName !== 'OtpChallengeExpired') {
+      throw new Error(
+        'OtpChallengeExpiredEvent received an invalid event name.',
+      );
+    }
+
+    if (
+      typeof metadata.aggregateId !== 'string' ||
+      metadata.aggregateId.trim().length === 0
+    ) {
+      throw new Error(
+        'OtpChallengeExpiredEvent requires a valid aggregate ID.',
+      );
+    }
+
+    if (!Number.isInteger(metadata.eventVersion) || metadata.eventVersion < 1) {
+      throw new Error(
+        'OtpChallengeExpiredEvent requires a valid event version.',
+      );
+    }
+
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new Error('OtpChallengeExpiredEvent requires a valid payload.');
+    }
+
+    const publicId = payload.publicId;
+    const identityPublicId = payload.identityPublicId;
+    const type = payload.type;
+    const status = payload.status;
+
+    if (typeof publicId !== 'string' || publicId.trim().length === 0) {
+      throw new Error('OtpChallengeExpiredEvent payload requires publicId.');
+    }
+
+    if (
+      typeof identityPublicId !== 'string' ||
+      identityPublicId.trim().length === 0
+    ) {
+      throw new Error(
+        'OtpChallengeExpiredEvent payload requires identityPublicId.',
+      );
+    }
+
+    if (typeof type !== 'string' || type.trim().length === 0) {
+      throw new Error(
+        'OtpChallengeExpiredEvent payload requires a valid type.',
+      );
+    }
+
+    if (typeof status !== 'string' || status.trim().length === 0) {
+      throw new Error(
+        'OtpChallengeExpiredEvent payload requires a valid status.',
+      );
+    }
+
+    const restoredExpiresAt =
+      payload.expiresAt instanceof Date
+        ? new Date(payload.expiresAt.getTime())
+        : typeof payload.expiresAt === 'string' ||
+            typeof payload.expiresAt === 'number'
+          ? new Date(payload.expiresAt)
+          : null;
+
+    if (!restoredExpiresAt || Number.isNaN(restoredExpiresAt.getTime())) {
+      throw new Error(
+        'OtpChallengeExpiredEvent payload requires a valid expiresAt date.',
+      );
+    }
+
+    return new OtpChallengeExpiredEvent(
+      metadata.aggregateId,
+      publicId,
+      identityPublicId,
+      type,
+      status,
+      restoredExpiresAt,
+      metadata.correlationId,
+      metadata.causationId,
+      metadata.eventVersion,
+      metadata.eventSchemaVersion,
+      metadata,
+    );
   }
 
   // ===========================================================================
@@ -113,7 +194,7 @@ export class OtpChallengeExpiredEvent extends OtpChallengeDomainEvent {
       identityPublicId: this.identityPublicId,
       type: this.type,
       status: this.status,
-      expiresAt: this.expiresAt,
+      expiresAt: this.expiresAt.toISOString(),
     };
   }
 }

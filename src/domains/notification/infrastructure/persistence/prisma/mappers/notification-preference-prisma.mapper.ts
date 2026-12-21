@@ -25,7 +25,7 @@
 // - preserve public identity;
 // - preserve member public identity;
 // - translate Prisma primitive values into domain value objects;
-// - preserve all nine notification preference flags;
+// - preserve all eleven notification preference flags;
 // - preserve creation and update timestamps;
 // - preserve persisted preference state exactly.
 //
@@ -192,6 +192,14 @@ export class NotificationPreferencePrismaMapper {
    *     ↓
    * systemEnabled
    *
+   * Prisma securityEnabled
+   *     ↓
+   * securityEnabled
+   *
+   * Prisma operationsEnabled
+   *     ↓
+   * operationsEnabled
+   *
    * Prisma createdAt
    *     ↓
    * defensive Date
@@ -265,6 +273,10 @@ export class NotificationPreferencePrismaMapper {
 
         systemEnabled: record.systemEnabled,
 
+        securityEnabled: record.securityEnabled,
+
+        operationsEnabled: record.operationsEnabled,
+
         // ---------------------------------------------------------------------
         // Audit
         // ---------------------------------------------------------------------
@@ -313,6 +325,8 @@ export class NotificationPreferencePrismaMapper {
     messageEnabled: boolean;
     supportEnabled: boolean;
     systemEnabled: boolean;
+    securityEnabled: boolean;
+    operationsEnabled: boolean;
 
     createdAt: Date;
     updatedAt: Date;
@@ -357,6 +371,10 @@ export class NotificationPreferencePrismaMapper {
       supportEnabled: entity.isSupportEnabled(),
 
       systemEnabled: entity.isSystemEnabled(),
+
+      securityEnabled: entity.isSecurityEnabled(),
+
+      operationsEnabled: entity.isOperationsEnabled(),
 
       // -----------------------------------------------------------------------
       // Audit

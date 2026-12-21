@@ -11,121 +11,38 @@
 //     └── VerificationRequestEntity[]
 //
 // The handler:
-//
-// - validates the command;
-// - enforces Identity → Verification uniqueness;
-// - creates the VerificationAggregate;
+// - validates the command boundary;
+// - checks Identity → Verification uniqueness;
+// - creates the aggregate through VerificationAggregate.create();
+// - verifies the aggregate retained the authoritative Identity public ID;
 // - persists the complete aggregate;
-// - returns the created VerificationAggregate.
+// - returns the created aggregate.
 //
-// The handler does NOT:
+// VerificationAggregate.create() owns entity construction, public ID
+// generation, initial state, invariant validation, and domain-event recording.
 //
-// - construct VerificationEntity directly;
-// - construct VerificationRequestEntity;
-// - mutate domain entities directly;
-// - create or submit Verification Requests;
-// - approve Verification Requests;
-// - grant MEMBER verification;
-// - grant DRIVER verification;
-// - reject Verification;
-// - reopen Verification;
-// - expire Verification;
-// - revoke Verification;
-// - modify Identity;
-// - emit domain events directly;
-// - perform external verification-provider operations;
-// - send notifications;
-// - perform external side effects.
+// Creating a Verification aggregate does not create or submit evidence.
+// VerificationRequest creation is a separate application operation.
 //
-// VerificationAggregate.create() owns:
+// The handler does not construct or mutate entities directly, modify Identity,
+// perform Asset/storage operations, publish domain events, send notifications,
+// or perform external side effects.
 //
-// - VerificationEntity creation;
-// - VerificationPublicId generation;
-// - initial status = PENDING;
-// - initial level = NONE;
-// - initial verification evidence state;
-// - initial requests = [];
-// - aggregate invariant validation;
-// - VerificationCreatedEvent recording.
-//
-// Verification Request creation is a separate application operation.
-// Creating a Verification aggregate does not submit verification evidence.
-//
-// -----------------------------------------------------------------------------
-//
-// Application flow:
-//
-//     CreateVerificationCommand
-//              │
-//              ▼
-// verificationRepository.existsByIdentityPublicId()
-//              │
-//              ├── already exists → throw
-//              │
-//              ▼
-// VerificationAggregate.create()
-//              │
-//              ▼
-// identity consistency guard
-//              │
-//              ▼
-// verificationRepository.create()
-//              │
-//              ▼
-//       VerificationAggregate
-//
-// -----------------------------------------------------------------------------
-//
-// Persistence boundary:
-//
-// The VerificationAggregate is the unit of persistence.
-//
-// Therefore the handler never persists:
-//
-// - VerificationEntity directly;
-// - VerificationRequestEntity directly.
-//
-// -----------------------------------------------------------------------------
-
-// -----------------------------------------------------------------------------
-// NestJS
+// The application UnitOfWork owns transaction coordination. The repository
+// participates in the ambient transaction and does not create its own.
 // -----------------------------------------------------------------------------
 
 import { Inject, Injectable } from '@nestjs/common';
 
-// -----------------------------------------------------------------------------
-// Foundation
-// -----------------------------------------------------------------------------
-
 import type { CommandHandler } from '../../../../foundation/kernel/application/command-handler';
-
-// -----------------------------------------------------------------------------
-// Identity Tokens
-// -----------------------------------------------------------------------------
 
 import { IDENTITY_TOKENS } from '../identity.tokens';
 
-// -----------------------------------------------------------------------------
-// Command
-// -----------------------------------------------------------------------------
-
 import type { CreateVerificationCommand } from '../commands/create-verification.command';
-
-// -----------------------------------------------------------------------------
-// Aggregate
-// -----------------------------------------------------------------------------
 
 import { VerificationAggregate } from '../../domain/aggregates/verification.aggregate';
 
-// -----------------------------------------------------------------------------
-// Repository
-// -----------------------------------------------------------------------------
-
 import type { VerificationRepository } from '../../domain/repositories/verification.repository';
-
-// -----------------------------------------------------------------------------
-// Exceptions
-// -----------------------------------------------------------------------------
 
 import { VerificationInvariantException } from '../../domain/exceptions/verification-invariant.exception';
 
@@ -133,58 +50,27 @@ import { VerificationInvariantException } from '../../domain/exceptions/verifica
 // Handler
 // =============================================================================
 
-/**
- * Creates a new Verification aggregate for an Identity.
- *
- * Identity → Verification is a one-to-one relationship.
- *
- * The handler performs application-level orchestration only:
- *
- *     command
- *       ↓
- *     uniqueness check
- *       ↓
- *     aggregate creation
- *       ↓
- *     identity consistency check
- *       ↓
- *     aggregate persistence
- *       ↓
- *     aggregate return
- *
- * All Verification state and lifecycle rules remain inside the aggregate.
- */
 @Injectable()
 export class CreateVerificationHandler implements CommandHandler<
   CreateVerificationCommand,
   VerificationAggregate
 > {
-  // ===========================================================================
-  // Constructor
-  // ===========================================================================
-
   public constructor(
     @Inject(IDENTITY_TOKENS.REPOSITORIES.VERIFICATION)
     private readonly verificationRepository: VerificationRepository,
   ) {}
 
-  // ===========================================================================
-  // Execute
-  // ===========================================================================
-
   /**
-   * Executes the CreateVerificationCommand.
+   * Creates one empty Verification aggregate for the supplied Identity.
    *
-   * A successful execution creates one empty Verification aggregate in the
-   * initial PENDING / NONE state.
-   *
-   * No verification request is created by this handler.
+   * Initial aggregate state is owned by VerificationAggregate.create().
+   * No VerificationRequest is created by this use case.
    */
   public async execute(
     command: CreateVerificationCommand,
   ): Promise<VerificationAggregate> {
     // -------------------------------------------------------------------------
-    // 1. Command guard
+    // 1. Validate command boundary
     // -------------------------------------------------------------------------
 
     if (command === undefined || command === null) {
@@ -193,62 +79,71 @@ export class CreateVerificationHandler implements CommandHandler<
       );
     }
 
-    // -------------------------------------------------------------------------
-    // 2. Identity guard
-    // -------------------------------------------------------------------------
-
-    if (command.identityPublicId === undefined) {
+    if (
+      command.identityPublicId === undefined ||
+      command.identityPublicId === null
+    ) {
       throw new VerificationInvariantException(
         'Verification identity public ID is required.',
       );
     }
 
+    if (
+      typeof command.correlationId !== 'string' ||
+      command.correlationId.trim().length === 0
+    ) {
+      throw new VerificationInvariantException(
+        'Verification creation correlation ID is required.',
+      );
+    }
+
+    if (
+      command.createdAt !== undefined &&
+      command.createdAt !== null &&
+      (!(command.createdAt instanceof Date) ||
+        Number.isNaN(command.createdAt.getTime()))
+    ) {
+      throw new VerificationInvariantException(
+        'Verification creation timestamp must be a valid date.',
+      );
+    }
+
     // -------------------------------------------------------------------------
-    // 3. Identity → Verification uniqueness
+    // 2. Enforce Identity → Verification uniqueness
     // -------------------------------------------------------------------------
     //
-    // The domain model defines a one-to-one relationship:
+    // This check provides a clear application-level outcome.
     //
-    // Identity
-    //   └── Verification
-    //
-    // The repository provides the application-level existence check.
-    //
-    // Persistence must additionally enforce the corresponding unique
-    // constraint to protect against concurrent creation attempts.
+    // It is not sufficient by itself to protect against concurrent creation.
+    // The database unique constraint on Verification.identityId remains the
+    // final concurrency guard. The surrounding UnitOfWork owns transaction
+    // coordination; this handler does not create a transaction.
     // -------------------------------------------------------------------------
 
-    const exists = await this.verificationRepository.existsByIdentityPublicId(
-      command.identityPublicId,
-    );
+    const alreadyExists =
+      await this.verificationRepository.existsByIdentityPublicId(
+        command.identityPublicId,
+      );
 
-    if (exists) {
+    if (alreadyExists) {
       throw new VerificationInvariantException(
         `Verification already exists for identity ${command.identityPublicId.value}.`,
       );
     }
 
     // -------------------------------------------------------------------------
-    // 4. Create Verification aggregate
+    // 3. Create aggregate through its factory
     // -------------------------------------------------------------------------
     //
-    // VerificationAggregate.create() owns all aggregate initialization.
-    //
-    // Result:
-    //
-    // VerificationAggregate
-    // └── VerificationEntity
-    //     └── VerificationRequestEntity[] = []
-    //
-    // Initial state:
-    //
-    // - status = PENDING
-    // - level = NONE
-    // - profilePhotoVerified = false
-    // - governmentIdVerified = false
-    // - driverLicenseVerified = false
-    //
-    // The aggregate also records VerificationCreatedEvent.
+    // Factory owns:
+    // - VerificationEntity construction;
+    // - VerificationPublicId generation;
+    // - initial status = PENDING;
+    // - initial level = NONE;
+    // - initial evidence flags = false;
+    // - initial request collection = [];
+    // - aggregate invariant validation;
+    // - VerificationCreatedEvent recording.
     // -------------------------------------------------------------------------
 
     const aggregate = VerificationAggregate.create(
@@ -256,30 +151,18 @@ export class CreateVerificationHandler implements CommandHandler<
         identityPublicId: command.identityPublicId,
       },
       command.correlationId,
-      command.createdAt,
+      command.createdAt ?? new Date(),
     );
 
     // -------------------------------------------------------------------------
-    // 5. Identity consistency guard
+    // 4. Verify authoritative Identity reference
     // -------------------------------------------------------------------------
     //
-    // The authenticated Identity public ID is authoritative.
+    // The Identity public ID entering the application boundary is authoritative.
+    // The aggregate must retain that exact public reference.
     //
-    // The aggregate must retain exactly the same public identity that entered
-    // the application boundary.
-    //
-    // This guard deliberately compares PUBLIC IDs.
-    //
-    // It does not:
-    //
-    // - query Prisma;
-    // - resolve Identity.id;
-    // - modify Identity;
-    // - translate one public ID into another.
-    //
-    // Repository infrastructure remains responsible for:
-    //
-    //     Identity.publicId -> Identity.id
+    // Translation from Identity.publicId to Identity.id belongs exclusively
+    // to repository infrastructure.
     // -------------------------------------------------------------------------
 
     if (aggregate.identityPublicId.value !== command.identityPublicId.value) {
@@ -289,39 +172,24 @@ export class CreateVerificationHandler implements CommandHandler<
     }
 
     // -------------------------------------------------------------------------
-    // 6. Persist Verification aggregate
+    // 5. Persist aggregate
     // -------------------------------------------------------------------------
     //
-    // VerificationRepository.create() persists the complete aggregate as the
-    // unit of persistence.
+    // The Verification aggregate is the unit of persistence. At creation,
+    // it contains no VerificationRequest children.
     //
-    // At creation time there are no VerificationRequestEntity children.
-    //
-    // This operation does not:
-    //
-    // - submit evidence;
-    // - review evidence;
-    // - grant verification;
-    // - modify Identity;
-    // - perform external provider operations.
+    // The repository resolves public references to Prisma persistence IDs and
+    // participates in the ambient UnitOfWork transaction when one is active.
     // -------------------------------------------------------------------------
 
     await this.verificationRepository.create(aggregate);
 
     // -------------------------------------------------------------------------
-    // 7. Return aggregate
-    // -------------------------------------------------------------------------
-    //
-    // The application operation returns the aggregate so the controller can
-    // map the domain result into the HTTP response model.
+    // 6. Return aggregate
     // -------------------------------------------------------------------------
 
     return aggregate;
   }
 }
-
-// -----------------------------------------------------------------------------
-// Default Export
-// -----------------------------------------------------------------------------
 
 export default CreateVerificationHandler;

@@ -7,6 +7,7 @@
 // Covers:
 //
 // - repositories;
+// - application services;
 // - command handlers;
 // - query handlers.
 //
@@ -26,7 +27,8 @@
 // - notification lifecycle;
 // - notification delivery lifecycle;
 // - notification preference lifecycle;
-// - notification domain event recording.
+// - notification domain event recording;
+// - notification orchestration.
 //
 // Repository implementations are provided by infrastructure.
 //
@@ -69,6 +71,28 @@ export const NOTIFICATION_TOKENS = {
      * Infrastructure provides the concrete persistence implementation.
      */
     NOTIFICATION_PREFERENCE: Symbol('NotificationPreferenceRepository'),
+  } as const,
+
+  // ===========================================================================
+  // Application Services
+  // ===========================================================================
+
+  APPLICATION_SERVICES: {
+    /**
+     * Coordinates notification processing after NotificationCreatedEvent.
+     *
+     * Responsibilities:
+     *
+     * - retrieve the existing Notification aggregate;
+     * - inspect notification lifecycle state;
+     * - retrieve recipient notification preferences;
+     * - determine eligible delivery channels;
+     * - create eligible NotificationDelivery records;
+     * - prepare deliveries for subsequent processing.
+     *
+     * This service does NOT communicate directly with external providers.
+     */
+    NOTIFICATION_ORCHESTRATOR: Symbol('NotificationOrchestrator'),
   } as const,
 
   // ===========================================================================

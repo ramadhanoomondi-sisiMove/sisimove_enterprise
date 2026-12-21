@@ -107,3 +107,5 @@ export { GetPublicAssetContentHandler } from './get-public-asset-content.handler
 export { GetPublicAssetReferenceQueryHandler } from './get-public-asset-reference.handler';
 
 export { GetPrivateAssetContentHandler } from './get-private-asset-content.handler';
+
+export { GetOwnerAssetContentHandler } from './get-owner-asset-content.handler';

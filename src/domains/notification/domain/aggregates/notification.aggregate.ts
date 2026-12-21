@@ -107,6 +107,7 @@ import { NotificationException } from '../exceptions/notification.exception';
 // Events — Notification
 // -----------------------------------------------------------------------------
 
+import { NotificationAcknowledgedEvent } from '../events/notification-acknowledged.event';
 import { NotificationCancelledEvent } from '../events/notification-cancelled.event';
 import { NotificationCreatedEvent } from '../events/notification-created.event';
 import { NotificationFailedEvent } from '../events/notification-failed.event';
@@ -117,10 +118,12 @@ import { NotificationSentEvent } from '../events/notification-sent.event';
 // Events — Notification Delivery
 // -----------------------------------------------------------------------------
 
+import { NotificationDeliveryAttemptRecordedEvent } from '../events/notification-delivery-attempt-recorded.event';
 import { NotificationDeliveryCancelledEvent } from '../events/notification-delivery-cancelled.event';
 import { NotificationDeliveryCreatedEvent } from '../events/notification-delivery-created.event';
 import { NotificationDeliveryDeliveredEvent } from '../events/notification-delivery-delivered.event';
 import { NotificationDeliveryFailedEvent } from '../events/notification-delivery-failed.event';
+import { NotificationDeliveryRetryScheduledEvent } from '../events/notification-delivery-retry-scheduled.event';
 import { NotificationDeliverySentEvent } from '../events/notification-delivery-sent.event';
 
 // -----------------------------------------------------------------------------
@@ -135,6 +138,8 @@ import { NotificationEntity } from '../entities/notification.entity';
 // -----------------------------------------------------------------------------
 
 import { NotificationDeliveryPublicId } from '../value-objects/notification-delivery-public-id.vo';
+
+import type { NotificationMemberPublicId } from '../value-objects/notification-member-public-id.vo';
 
 import type { NotificationProviderReference } from '../value-objects/notification-provider-reference.vo';
 
@@ -156,6 +161,17 @@ export interface NotificationAggregateProps {
    * Notification delivery child entities.
    */
   deliveries: NotificationDeliveryEntity[];
+
+  /**
+   * Persistence revision of this aggregate snapshot.
+   *
+   * This is concurrency metadata, not notification business state.
+   * The repository uses this value as the expected version when performing
+   * an optimistic concurrency update.
+   *
+   * The value is immutable for the lifetime of this aggregate instance.
+   */
+  readonly version: number;
 }
 
 // =============================================================================
@@ -172,6 +188,8 @@ export class NotificationAggregate extends AggregateRoot<
 
   private constructor(props: NotificationAggregateProps) {
     super(props, props.notification.id, props.notification.publicId);
+
+    NotificationAggregate.ensureVersion(props.version);
 
     this.validateAggregateInvariants();
   }
@@ -198,6 +216,7 @@ export class NotificationAggregate extends AggregateRoot<
     return new NotificationAggregate({
       notification,
       deliveries: [...deliveries],
+      version: 1,
     });
   }
 
@@ -215,13 +234,16 @@ export class NotificationAggregate extends AggregateRoot<
   public static rehydrate(
     notification: NotificationEntity,
     deliveries: NotificationDeliveryEntity[],
+    version: number,
   ): NotificationAggregate {
     NotificationAggregate.ensureNotification(notification);
     NotificationAggregate.ensureDeliveries(deliveries);
+    NotificationAggregate.ensureVersion(version);
 
     return new NotificationAggregate({
       notification,
       deliveries: [...deliveries],
+      version,
     });
   }
 
@@ -252,6 +274,20 @@ export class NotificationAggregate extends AggregateRoot<
    */
   public override get publicId(): NotificationPublicId {
     return this.notification.publicId;
+  }
+
+  // ===========================================================================
+  // Persistence Revision
+  // ===========================================================================
+
+  /**
+   * Expected persistence revision of this aggregate snapshot.
+   *
+   * This value is immutable. Successful persistence advances the database
+   * revision, not this in-memory aggregate instance.
+   */
+  public get version(): number {
+    return this.props.version;
   }
 
   // ===========================================================================
@@ -455,8 +491,8 @@ export class NotificationAggregate extends AggregateRoot<
     this.addDomainEvent(
       new NotificationDeliveryCreatedEvent(
         this.id.value,
-        delivery.publicId.value,
         this.publicId.value,
+        delivery.publicId.value,
         delivery.channel.value,
         delivery.status.value,
         delivery.createdAt,
@@ -466,6 +502,74 @@ export class NotificationAggregate extends AggregateRoot<
     );
 
     this.validateAggregateInvariants();
+  }
+
+  // ===========================================================================
+  // Acknowledge Notification
+  // ===========================================================================
+
+  /**
+   * Records explicit acknowledgement by the intended recipient.
+   *
+   * NotificationEntity enforces the acknowledgement requirement, sent/read
+   * lifecycle, recipient identity, and acknowledgement idempotency.
+   * The aggregate records the resulting domain event.
+   */
+  public acknowledge(
+    acknowledgedByPublicId: NotificationMemberPublicId,
+    correlationId: string,
+    causationId?: string,
+    acknowledgedAt: Date = new Date(),
+  ): void {
+    NotificationAggregate.ensureCorrelationId(correlationId);
+    NotificationAggregate.ensureOptionalCausationId(causationId);
+    NotificationAggregate.ensureValidDate(
+      acknowledgedAt,
+      'notification acknowledgement date',
+    );
+
+    const wasAlreadyAcknowledged = this.notification.isAcknowledged();
+
+    this.notification.acknowledge(acknowledgedByPublicId, acknowledgedAt);
+
+    // Repeated acknowledgement by the same recipient is intentionally
+    // idempotent. Do not emit a second event for an unchanged state.
+    if (wasAlreadyAcknowledged) {
+      return;
+    }
+
+    if (!this.notification.isAcknowledged()) {
+      throw new NotificationException(
+        'Notification acknowledgement was not recorded.',
+      );
+    }
+
+    const actualAcknowledgedAt = this.notification.acknowledgedAt;
+    const actualAcknowledgedBy = this.notification.acknowledgedByPublicId;
+
+    if (
+      actualAcknowledgedAt === undefined ||
+      actualAcknowledgedBy === undefined
+    ) {
+      throw new NotificationException(
+        'Acknowledged notification is missing acknowledgement metadata.',
+      );
+    }
+
+    // If this call was an idempotent repeat, the entity timestamp may be older
+    // than the supplied timestamp. The aggregate does not have a prior-state
+    // snapshot, so the entity's idempotent return is treated as success.
+    this.addDomainEvent(
+      new NotificationAcknowledgedEvent(
+        this.id.value,
+        this.publicId.value,
+        this.notification.recipientPublicId.value,
+        actualAcknowledgedBy.value,
+        actualAcknowledgedAt,
+        correlationId,
+        causationId,
+      ),
+    );
   }
 
   // ===========================================================================
@@ -695,6 +799,62 @@ export class NotificationAggregate extends AggregateRoot<
   }
 
   // ===========================================================================
+  // Record Delivery Attempt
+  // ===========================================================================
+
+  /**
+   * Records the start of a provider attempt for a child delivery.
+   *
+   * The application workflow must persist this aggregate transition before
+   * invoking the external provider. Provider communication remains outside
+   * the aggregate.
+   */
+  public recordDeliveryAttempt(
+    deliveryId: UniqueEntityId,
+    correlationId: string,
+    causationId?: string,
+    attemptedAt: Date = new Date(),
+  ): void {
+    this.ensureOperational();
+
+    NotificationAggregate.ensureInternalId(deliveryId);
+    NotificationAggregate.ensureCorrelationId(correlationId);
+    NotificationAggregate.ensureOptionalCausationId(causationId);
+    NotificationAggregate.ensureValidDate(
+      attemptedAt,
+      'notification delivery attempt date',
+    );
+
+    const delivery = this.requireDelivery(deliveryId);
+
+    delivery.recordAttempt(attemptedAt);
+
+    const actualAttemptedAt = delivery.lastAttemptAt;
+
+    if (actualAttemptedAt === undefined) {
+      throw new NotificationException(
+        'Notification delivery attempt was recorded without an attempt timestamp.',
+      );
+    }
+
+    this.addDomainEvent(
+      new NotificationDeliveryAttemptRecordedEvent(
+        this.id.value,
+        this.publicId.value,
+        delivery.publicId.value,
+        delivery.channel.value,
+        delivery.attempts,
+        delivery.maxAttempts,
+        actualAttemptedAt,
+        correlationId,
+        causationId,
+      ),
+    );
+
+    this.validateAggregateInvariants();
+  }
+
+  // ===========================================================================
   // Send Delivery
   // ===========================================================================
 
@@ -850,6 +1010,92 @@ export class NotificationAggregate extends AggregateRoot<
 
     this.validateAggregateInvariants();
   }
+
+  // ===========================================================================
+  // Schedule Delivery Retry
+  // ===========================================================================
+
+  /**
+   * Records a retryable provider failure and schedules the next attempt.
+   *
+   * The application layer determines retryability and backoff, then supplies
+   * the failure details and nextAttemptAt. The child entity enforces attempt
+   * limits and retry timestamp invariants.
+   */
+  public scheduleDeliveryRetry(
+    deliveryId: UniqueEntityId,
+    failureReason: string,
+    nextAttemptAt: Date,
+    correlationId: string,
+    causationId?: string,
+    failureCode?: string,
+    failedAttemptAt: Date = new Date(),
+  ): void {
+    this.ensureOperational();
+
+    NotificationAggregate.ensureInternalId(deliveryId);
+    NotificationAggregate.ensureNonEmptyString(
+      failureReason,
+      'Notification delivery retry failure reason',
+    );
+    NotificationAggregate.ensureCorrelationId(correlationId);
+    NotificationAggregate.ensureOptionalCausationId(causationId);
+    NotificationAggregate.ensureValidDate(
+      nextAttemptAt,
+      'notification delivery next attempt date',
+    );
+    NotificationAggregate.ensureValidDate(
+      failedAttemptAt,
+      'notification delivery failed attempt date',
+    );
+    if (failureCode !== undefined) {
+      NotificationAggregate.ensureNonEmptyString(
+        failureCode,
+        'Notification delivery failure code',
+      );
+    }
+
+    const delivery = this.requireDelivery(deliveryId);
+
+    delivery.scheduleRetry(
+      failureReason,
+      nextAttemptAt,
+      failureCode,
+      failedAttemptAt,
+    );
+
+    const actualNextAttemptAt = delivery.nextAttemptAt;
+    const actualFailureReason = delivery.failureReason;
+
+    if (
+      actualNextAttemptAt === undefined ||
+      actualFailureReason === undefined
+    ) {
+      throw new NotificationException(
+        'Notification delivery retry was scheduled without retry metadata.',
+      );
+    }
+
+    this.addDomainEvent(
+      new NotificationDeliveryRetryScheduledEvent(
+        this.id.value,
+        this.publicId.value,
+        delivery.publicId.value,
+        delivery.channel.value,
+        delivery.attempts,
+        delivery.maxAttempts,
+        actualFailureReason,
+        delivery.failureCode,
+        actualNextAttemptAt,
+        failedAttemptAt,
+        correlationId,
+        causationId,
+      ),
+    );
+
+    this.validateAggregateInvariants();
+  }
+
   // ===========================================================================
   // Fail Delivery
   // ===========================================================================
@@ -1246,6 +1492,22 @@ export class NotificationAggregate extends AggregateRoot<
     if (typeof value !== 'string' || value.trim().length === 0) {
       throw new NotificationException(
         `${fieldName} must be a non-empty string.`,
+      );
+    }
+  }
+
+  // ===========================================================================
+  // Version Guards
+  // ===========================================================================
+
+  private static ensureVersion(version: unknown): asserts version is number {
+    if (
+      typeof version !== 'number' ||
+      !Number.isSafeInteger(version) ||
+      version < 1
+    ) {
+      throw new NotificationException(
+        'Notification aggregate version must be a positive safe integer.',
       );
     }
   }

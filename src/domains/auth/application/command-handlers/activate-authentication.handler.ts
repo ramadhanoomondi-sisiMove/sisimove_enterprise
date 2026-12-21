@@ -18,89 +18,39 @@
 // - load the Authentication aggregate;
 // - invoke AuthenticationAggregate.activate();
 // - persist the updated aggregate;
+// - pull pending domain events;
+// - publish domain events through EventPublisher;
 // - return the activated aggregate.
+//
+// TRANSACTION OWNERSHIP
+//
+// This handler does NOT create its own UnitOfWork.
+//
+// The calling workflow owns the transaction:
+//
+// - Registration: RegisterUserHandler owns the transaction.
+// - Other workflows: their respective orchestration boundary owns it.
+//
+// EventPublisher persists StoredEvents and OutboxMessages using the
+// ambient transaction context.
+//
+// The OutboxWorker dispatches committed events to subscribers.
 //
 // The handler does NOT:
 //
-// - validate Authentication lifecycle rules;
-// - mutate AuthenticationEntity directly;
+// - create its own transaction;
+// - dispatch events directly to EventBus;
 // - construct AuthenticationActivatedEvent;
-// - validate credentials;
-// - hash or compare passwords;
-// - create a Session;
-// - create a Device;
-// - validate OTPs;
-// - validate Identity domain state;
-// - create Recovery records;
-// - access Prisma;
+// - create notifications;
 // - communicate with external systems;
-// - send notifications.
+// - access Prisma.
 //
-// -----------------------------------------------------------------------------
+// DOMAIN EVENT
 //
-// Authentication lifecycle:
+// AuthenticationAggregate.activate() owns the lifecycle transition
+// and records AuthenticationActivatedEvent.
 //
-// AuthenticationAggregate.activate() owns:
-//
-//     PENDING → ACTIVE
-//
-// The aggregate:
-//
-// - validates the lifecycle transition;
-// - delegates state mutation to AuthenticationEntity;
-// - records AuthenticationActivatedEvent;
-// - preserves correlation/causation metadata.
-//
-// The application handler only orchestrates the operation.
-//
-// -----------------------------------------------------------------------------
-//
-// Identity reference:
-//
-// Authentication contains an opaque cross-domain reference:
-//
-//     AuthenticationIdentityPublicId
-//
-// This handler does NOT:
-//
-// - load Identity;
-// - validate Identity existence;
-// - validate Identity status;
-// - inspect Identity roles;
-// - mutate Identity.
-//
-// -----------------------------------------------------------------------------
-//
-// Application flow:
-//
-//     ActivateAuthenticationCommand
-//              │
-//              ▼
-// authenticationRepository.findByPublicId()
-//              │
-//              ├── not found → AuthenticationNotFoundException
-//              │
-//              ▼
-//     aggregate.activate()
-//              │
-//              └── AuthenticationActivatedEvent
-//              │
-//              ▼
-//     authenticationRepository.save()
-//              │
-//              ▼
-//       return aggregate
-//
-// -----------------------------------------------------------------------------
-//
-// Return value:
-//
-// The activated AuthenticationAggregate is returned after successful
-// persistence.
-//
-// This allows the controller/presentation layer to map the authoritative
-// resulting aggregate state directly into an AuthenticationResponse without
-// performing a second repository read.
+// This handler only publishes the events recorded by the aggregate.
 //
 // -----------------------------------------------------------------------------
 
@@ -115,6 +65,14 @@ import { Inject, Injectable } from '@nestjs/common';
 // -----------------------------------------------------------------------------
 
 import type { CommandHandler } from '../../../../foundation/kernel/application/command-handler';
+
+// -----------------------------------------------------------------------------
+// Foundation — Events
+// -----------------------------------------------------------------------------
+
+import { EVENT_PUBLISHER } from '../../../../foundation/events/event-publisher.token';
+
+import type { EventPublisher } from '../../../../foundation/events/event-publisher.interface';
 
 // -----------------------------------------------------------------------------
 // Authentication — Application Tokens
@@ -150,24 +108,6 @@ import { AuthenticationNotFoundException } from '../../domain/exceptions/authent
 // Handler
 // =============================================================================
 
-/**
- * Activates an existing Authentication aggregate.
- *
- * Application orchestration:
- *
- *     command
- *       ↓
- *     repository.findByPublicId()
- *       ↓
- *     aggregate.activate()
- *       ↓
- *     repository.save()
- *       ↓
- *     return aggregate
- *
- * Domain behavior remains inside AuthenticationAggregate and
- * AuthenticationEntity.
- */
 @Injectable()
 export class ActivateAuthenticationHandler implements CommandHandler<
   ActivateAuthenticationCommand,
@@ -180,36 +120,20 @@ export class ActivateAuthenticationHandler implements CommandHandler<
   public constructor(
     @Inject(AUTH_TOKENS.REPOSITORIES.AUTHENTICATION)
     private readonly authenticationRepository: AuthenticationRepository,
+
+    @Inject(EVENT_PUBLISHER)
+    private readonly eventPublisher: EventPublisher,
   ) {}
 
   // ===========================================================================
   // Execute
   // ===========================================================================
 
-  /**
-   * Executes the ActivateAuthenticationCommand.
-   *
-   * The command contains:
-   *
-   * - AuthenticationPublicId;
-   * - correlation metadata;
-   * - optional causation metadata.
-   *
-   * The handler loads the aggregate, invokes its domain behavior, persists
-   * the resulting state, and returns the updated aggregate.
-   */
   public async execute(
     command: ActivateAuthenticationCommand,
   ): Promise<AuthenticationAggregate> {
     // -------------------------------------------------------------------------
     // 1. Load Authentication aggregate
-    // -------------------------------------------------------------------------
-    //
-    // AuthenticationPublicId is the public identity of the Authentication
-    // aggregate.
-    //
-    // The repository returns the aggregate boundary rather than exposing the
-    // underlying AuthenticationEntity to the application layer.
     // -------------------------------------------------------------------------
 
     const aggregate = await this.authenticationRepository.findByPublicId(
@@ -218,9 +142,6 @@ export class ActivateAuthenticationHandler implements CommandHandler<
 
     // -------------------------------------------------------------------------
     // 2. Enforce Authentication existence
-    // -------------------------------------------------------------------------
-    //
-    // Activation can only occur against an existing Authentication aggregate.
     // -------------------------------------------------------------------------
 
     if (aggregate === null) {
@@ -233,41 +154,58 @@ export class ActivateAuthenticationHandler implements CommandHandler<
     // 3. Activate Authentication
     // -------------------------------------------------------------------------
     //
-    // AuthenticationAggregate owns the lifecycle transition:
+    // AuthenticationAggregate owns:
     //
-    //     PENDING → ACTIVE
+    // - lifecycle validation;
+    // - AuthenticationEntity mutation;
+    // - AuthenticationActivatedEvent recording;
+    // - correlation and causation metadata.
     //
-    // The aggregate is responsible for:
-    //
-    // - validating the lifecycle transition;
-    // - delegating mutation to AuthenticationEntity;
-    // - recording AuthenticationActivatedEvent.
-    //
-    // The handler does not inspect or mutate AuthenticationEntity directly.
     // -------------------------------------------------------------------------
 
     aggregate.activate(command.correlationId, command.causationId);
 
     // -------------------------------------------------------------------------
-    // 4. Persist AuthenticationAggregate
-    // -------------------------------------------------------------------------
-    //
-    // The Authentication aggregate is the unit of persistence.
-    //
-    // The repository handles persistence and domain-event processing according
-    // to the application's repository/event-dispatch architecture.
+    // 4. Persist Authentication aggregate
     // -------------------------------------------------------------------------
 
     await this.authenticationRepository.save(aggregate);
 
     // -------------------------------------------------------------------------
-    // 5. Return AuthenticationAggregate
+    // 5. Pull pending domain events
     // -------------------------------------------------------------------------
     //
-    // Return the successfully persisted aggregate.
+    // pullDomainEvents() returns the pending events and clears the
+    // aggregate's internal event collection.
     //
-    // The presentation layer can map this authoritative aggregate directly
-    // into AuthenticationResponse.
+    // -------------------------------------------------------------------------
+
+    const domainEvents = aggregate.pullDomainEvents();
+
+    // -------------------------------------------------------------------------
+    // 6. Publish domain events through the transactional outbox
+    // -------------------------------------------------------------------------
+    //
+    // EventPublisher persists:
+    //
+    // - StoredEvent records;
+    // - OutboxMessage records.
+    //
+    // These operations participate in the ambient transaction
+    // established by the calling workflow.
+    //
+    // Events are NOT dispatched directly to subscribers here.
+    //
+    // The OutboxWorker handles dispatch after transaction commit.
+    //
+    // -------------------------------------------------------------------------
+
+    if (domainEvents.length > 0) {
+      await this.eventPublisher.publishAll(domainEvents);
+    }
+
+    // -------------------------------------------------------------------------
+    // 7. Return activated Authentication aggregate
     // -------------------------------------------------------------------------
 
     return aggregate;

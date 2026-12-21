@@ -1,64 +1,12 @@
 // -----------------------------------------------------------------------------
 // OTP Challenge — Created Domain Event
 // -----------------------------------------------------------------------------
-//
-// Raised when an OtpChallenge aggregate is created.
-//
-// The event records the establishment of a new OTP Challenge using only
-// information that is safe to distribute to downstream domain/application
-// consumers.
-//
+
 // -----------------------------------------------------------------------------
-//
-// Aggregate:
-//
-// OtpChallengeAggregate
-// └── OtpChallengeEntity
-//
+// Foundation
 // -----------------------------------------------------------------------------
-//
-// Event data:
-//
-// - OTP Challenge public identity;
-// - associated Identity public identity;
-// - OTP Challenge purpose;
-// - OTP Challenge status;
-// - request timestamp;
-// - expiry timestamp;
-// - creation timestamp.
-//
-// -----------------------------------------------------------------------------
-//
-// Security boundary:
-//
-// The OtpChallengeDestination value object is part of the aggregate state,
-// but its underlying value may contain an email address or phone number.
-//
-// Therefore, the actual destination is intentionally NOT published by this
-// event.
-//
-// This event also excludes:
-//
-// - raw OTP values;
-// - OTP hashes;
-// - email addresses;
-// - phone numbers;
-// - challenged destinations;
-// - passwords;
-// - password hashes;
-// - access tokens;
-// - refresh tokens;
-// - refresh-token hashes;
-// - recovery tokens;
-// - recovery-token hashes;
-// - session credentials;
-// - cryptographic secrets;
-// - private keys;
-// - other authentication secrets.
-//
-// Aggregate internal identity remains in DomainEvent.metadata.
-//
-// -----------------------------------------------------------------------------
+
+import type { EventMetadata } from '../../../../foundation/kernel/domain/domain-event';
 
 // -----------------------------------------------------------------------------
 // OTP Challenge
@@ -89,11 +37,14 @@ export class OtpChallengeCreatedEvent extends OtpChallengeDomainEvent {
     public readonly identityPublicId: string,
     public readonly purpose: string,
     public readonly status: string,
-    public readonly requestedAt: Date,
-    public readonly expiresAt: Date,
-    public readonly createdAt: Date,
-    correlationId: string,
+    requestedAt: Date,
+    expiresAt: Date,
+    createdAt: Date,
+    correlationId?: string,
     causationId?: string,
+    eventVersion = 1,
+    eventSchemaVersion = '1.0.0',
+    restoredMetadata?: EventMetadata,
   ) {
     super(
       otpChallengeId,
@@ -101,9 +52,128 @@ export class OtpChallengeCreatedEvent extends OtpChallengeDomainEvent {
       'OtpChallengeCreated',
       correlationId,
       causationId,
+      eventVersion,
+      eventSchemaVersion,
+      restoredMetadata,
     );
 
+    this.requestedAt = OtpChallengeCreatedEvent.cloneDate(requestedAt);
+    this.expiresAt = OtpChallengeCreatedEvent.cloneDate(expiresAt);
+    this.createdAt = OtpChallengeCreatedEvent.cloneDate(createdAt);
+
     Object.freeze(this);
+  }
+
+  // ===========================================================================
+  // Properties
+  // ===========================================================================
+
+  public readonly requestedAt: Date;
+
+  public readonly expiresAt: Date;
+
+  public readonly createdAt: Date;
+
+  // ===========================================================================
+  // Rehydration
+  // ===========================================================================
+
+  /**
+   * Reconstructs an OtpChallengeCreatedEvent from persisted event metadata
+   * and payload.
+   *
+   * The original event metadata is preserved during reconstruction.
+   */
+  public static rehydrate(
+    metadata: EventMetadata,
+    payload: Record<string, unknown>,
+  ): OtpChallengeCreatedEvent {
+    if (!metadata || typeof metadata !== 'object') {
+      throw new Error(
+        'OtpChallengeCreatedEvent rehydration requires metadata.',
+      );
+    }
+
+    if (metadata.aggregateType !== 'OtpChallenge') {
+      throw new Error(
+        'OtpChallengeCreatedEvent requires aggregate type OtpChallenge.',
+      );
+    }
+
+    if (metadata.eventName !== 'OtpChallengeCreated') {
+      throw new Error(
+        'OtpChallengeCreatedEvent received an invalid event name.',
+      );
+    }
+
+    if (
+      typeof metadata.aggregateId !== 'string' ||
+      metadata.aggregateId.trim().length === 0
+    ) {
+      throw new Error(
+        'OtpChallengeCreatedEvent requires a valid aggregate ID.',
+      );
+    }
+
+    if (!Number.isInteger(metadata.eventVersion) || metadata.eventVersion < 1) {
+      throw new Error(
+        'OtpChallengeCreatedEvent requires a valid event version.',
+      );
+    }
+
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new Error('OtpChallengeCreatedEvent requires a valid payload.');
+    }
+
+    const publicId = payload.publicId;
+    const identityPublicId = payload.identityPublicId;
+    const purpose = payload.purpose;
+    const status = payload.status;
+
+    if (typeof publicId !== 'string' || publicId.trim().length === 0) {
+      throw new Error('OtpChallengeCreatedEvent payload requires publicId.');
+    }
+
+    if (
+      typeof identityPublicId !== 'string' ||
+      identityPublicId.trim().length === 0
+    ) {
+      throw new Error(
+        'OtpChallengeCreatedEvent payload requires identityPublicId.',
+      );
+    }
+
+    if (typeof purpose !== 'string' || purpose.trim().length === 0) {
+      throw new Error(
+        'OtpChallengeCreatedEvent payload requires a valid purpose.',
+      );
+    }
+
+    if (typeof status !== 'string' || status.trim().length === 0) {
+      throw new Error(
+        'OtpChallengeCreatedEvent payload requires a valid status.',
+      );
+    }
+
+    const requestedAt = this.restoreDate(payload.requestedAt, 'requestedAt');
+    const expiresAt = this.restoreDate(payload.expiresAt, 'expiresAt');
+    const createdAt = this.restoreDate(payload.createdAt, 'createdAt');
+
+    return new OtpChallengeCreatedEvent(
+      metadata.aggregateId,
+      publicId,
+      identityPublicId,
+      purpose,
+      status,
+      requestedAt,
+      expiresAt,
+      createdAt,
+      metadata.correlationId,
+      metadata.causationId,
+      metadata.eventVersion,
+      metadata.eventSchemaVersion,
+      metadata,
+    );
   }
 
   // ===========================================================================
@@ -123,20 +193,13 @@ export class OtpChallengeCreatedEvent extends OtpChallengeDomainEvent {
   protected override getPayload(): Record<string, unknown> {
     return {
       ...this.getBasePayload(),
-
       publicId: this.publicId,
-
       identityPublicId: this.identityPublicId,
-
       purpose: this.purpose,
-
       status: this.status,
-
-      requestedAt: OtpChallengeCreatedEvent.cloneDate(this.requestedAt),
-
-      expiresAt: OtpChallengeCreatedEvent.cloneDate(this.expiresAt),
-
-      createdAt: OtpChallengeCreatedEvent.cloneDate(this.createdAt),
+      requestedAt: this.requestedAt.toISOString(),
+      expiresAt: this.expiresAt.toISOString(),
+      createdAt: this.createdAt.toISOString(),
     };
   }
 
@@ -149,5 +212,25 @@ export class OtpChallengeCreatedEvent extends OtpChallengeDomainEvent {
    */
   private static cloneDate(value: Date): Date {
     return new Date(value.getTime());
+  }
+
+  /**
+   * Restores and validates a date from persisted event payload data.
+   */
+  private static restoreDate(value: unknown, propertyName: string): Date {
+    const restored =
+      value instanceof Date
+        ? this.cloneDate(value)
+        : typeof value === 'string' || typeof value === 'number'
+          ? new Date(value)
+          : null;
+
+    if (!restored || Number.isNaN(restored.getTime())) {
+      throw new Error(
+        `OtpChallengeCreatedEvent payload requires a valid ${propertyName} date.`,
+      );
+    }
+
+    return restored;
   }
 }

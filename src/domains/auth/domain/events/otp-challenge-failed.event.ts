@@ -1,56 +1,12 @@
 // -----------------------------------------------------------------------------
 // OTP Challenge — Failed Domain Event
 // -----------------------------------------------------------------------------
-//
-// Raised when an OTP verification attempt fails.
-//
-// The event records a security-safe failed verification attempt associated with
-// an OtpChallenge aggregate.
-//
+
 // -----------------------------------------------------------------------------
-//
-// Aggregate:
-//
-// OtpChallengeAggregate
-// └── OtpChallengeEntity
-//
+// Foundation
 // -----------------------------------------------------------------------------
-//
-// Safe event data:
-//
-// - OTP Challenge public identity;
-// - Identity public identity;
-// - challenge type;
-// - challenge status;
-// - failed-at timestamp;
-// - current attempt count, when explicitly approved by the domain.
-//
-// Aggregate internal identity remains in DomainEvent.metadata.
-//
-// -----------------------------------------------------------------------------
-//
-// Security boundary:
-//
-// This event intentionally excludes:
-//
-// - raw OTP values;
-// - OTP hashes;
-// - passwords;
-// - password hashes;
-// - access tokens;
-// - refresh tokens;
-// - refresh-token hashes;
-// - recovery tokens;
-// - recovery-token hashes;
-// - session credentials;
-// - cryptographic secrets;
-// - private keys;
-// - device secrets;
-// - authentication credentials;
-// - submitted OTP values;
-// - other security-sensitive material.
-//
-// -----------------------------------------------------------------------------
+
+import type { EventMetadata } from '../../../../foundation/kernel/domain/domain-event';
 
 // -----------------------------------------------------------------------------
 // OTP Challenge
@@ -79,10 +35,13 @@ export class OtpChallengeFailedEvent extends OtpChallengeDomainEvent {
     public readonly identityPublicId: string,
     public readonly type: string,
     public readonly status: string,
-    public readonly failedAt: Date,
+    failedAt: Date,
     public readonly attemptCount: number,
-    correlationId: string,
+    correlationId?: string,
     causationId?: string,
+    eventVersion = 1,
+    eventSchemaVersion = '1.0.0',
+    restoredMetadata?: EventMetadata,
   ) {
     super(
       otpChallengeId,
@@ -90,9 +49,132 @@ export class OtpChallengeFailedEvent extends OtpChallengeDomainEvent {
       'OtpChallengeFailed',
       correlationId,
       causationId,
+      eventVersion,
+      eventSchemaVersion,
+      restoredMetadata,
     );
 
+    this.failedAt = new Date(failedAt.getTime());
+
     Object.freeze(this);
+  }
+
+  // ===========================================================================
+  // Properties
+  // ===========================================================================
+
+  public readonly failedAt: Date;
+
+  // ===========================================================================
+  // Rehydration
+  // ===========================================================================
+
+  /**
+   * Reconstructs an OtpChallengeFailedEvent from persisted event metadata
+   * and payload.
+   *
+   * The original event metadata is preserved during reconstruction.
+   */
+  public static rehydrate(
+    metadata: EventMetadata,
+    payload: Record<string, unknown>,
+  ): OtpChallengeFailedEvent {
+    if (!metadata || typeof metadata !== 'object') {
+      throw new Error('OtpChallengeFailedEvent rehydration requires metadata.');
+    }
+
+    if (metadata.aggregateType !== 'OtpChallenge') {
+      throw new Error(
+        'OtpChallengeFailedEvent requires aggregate type OtpChallenge.',
+      );
+    }
+
+    if (metadata.eventName !== 'OtpChallengeFailed') {
+      throw new Error(
+        'OtpChallengeFailedEvent received an invalid event name.',
+      );
+    }
+
+    if (
+      typeof metadata.aggregateId !== 'string' ||
+      metadata.aggregateId.trim().length === 0
+    ) {
+      throw new Error('OtpChallengeFailedEvent requires a valid aggregate ID.');
+    }
+
+    if (!Number.isInteger(metadata.eventVersion) || metadata.eventVersion < 1) {
+      throw new Error(
+        'OtpChallengeFailedEvent requires a valid event version.',
+      );
+    }
+
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new Error('OtpChallengeFailedEvent requires a valid payload.');
+    }
+
+    const publicId = payload.publicId;
+    const identityPublicId = payload.identityPublicId;
+    const type = payload.type;
+    const status = payload.status;
+    const failedAt = payload.failedAt;
+    const attemptCount = payload.attemptCount;
+
+    if (typeof publicId !== 'string' || publicId.trim().length === 0) {
+      throw new Error('OtpChallengeFailedEvent payload requires publicId.');
+    }
+
+    if (
+      typeof identityPublicId !== 'string' ||
+      identityPublicId.trim().length === 0
+    ) {
+      throw new Error(
+        'OtpChallengeFailedEvent payload requires identityPublicId.',
+      );
+    }
+
+    if (typeof type !== 'string' || type.trim().length === 0) {
+      throw new Error('OtpChallengeFailedEvent payload requires a valid type.');
+    }
+
+    if (typeof status !== 'string' || status.trim().length === 0) {
+      throw new Error(
+        'OtpChallengeFailedEvent payload requires a valid status.',
+      );
+    }
+
+    const restoredFailedAt =
+      failedAt instanceof Date
+        ? new Date(failedAt.getTime())
+        : typeof failedAt === 'string' || typeof failedAt === 'number'
+          ? new Date(failedAt)
+          : null;
+
+    if (!restoredFailedAt || Number.isNaN(restoredFailedAt.getTime())) {
+      throw new Error(
+        'OtpChallengeFailedEvent payload requires a valid failedAt date.',
+      );
+    }
+
+    if (!Number.isInteger(attemptCount) || (attemptCount as number) < 1) {
+      throw new Error(
+        'OtpChallengeFailedEvent payload requires a valid attemptCount.',
+      );
+    }
+
+    return new OtpChallengeFailedEvent(
+      metadata.aggregateId,
+      publicId,
+      identityPublicId,
+      type,
+      status,
+      restoredFailedAt,
+      attemptCount as number,
+      metadata.correlationId,
+      metadata.causationId,
+      metadata.eventVersion,
+      metadata.eventSchemaVersion,
+      metadata,
+    );
   }
 
   // ===========================================================================
@@ -115,7 +197,7 @@ export class OtpChallengeFailedEvent extends OtpChallengeDomainEvent {
       identityPublicId: this.identityPublicId,
       type: this.type,
       status: this.status,
-      failedAt: this.failedAt,
+      failedAt: this.failedAt.toISOString(),
       attemptCount: this.attemptCount,
     };
   }

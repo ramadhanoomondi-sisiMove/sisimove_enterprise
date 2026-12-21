@@ -8,10 +8,13 @@
 // The context supports two modes:
 //
 // 1. No active UnitOfWork
-//    → returns the application's root PrismaService.
+//    → getClient() returns the application's root PrismaService.
 //
 // 2. Active UnitOfWork transaction
-//    → returns Prisma's transaction-scoped client (`tx`).
+//    → getClient() returns Prisma's transaction-scoped client (`tx`).
+//
+// Transaction-only operations must use getTransactionClient(), which throws
+// when no active transaction exists.
 //
 // This is an infrastructure concern only.
 //
@@ -22,8 +25,8 @@
 // - application interfaces;
 // - Foundation contracts.
 //
-// Repository implementations may use it because repositories are infrastructure
-// adapters.
+// Repository implementations may use it because repositories are
+// infrastructure adapters.
 //
 // -----------------------------------------------------------------------------
 //
@@ -109,8 +112,8 @@ export class PrismaTransactionContext {
   //
   // Otherwise returns the root PrismaService.
   //
-  // This means existing repository operations continue to work normally
-  // outside an explicit UnitOfWork.
+  // Existing repository operations continue to work normally outside an
+  // explicit UnitOfWork.
   //
   // ---------------------------------------------------------------------------
 
@@ -122,6 +125,51 @@ export class PrismaTransactionContext {
     }
 
     return this.prisma;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Get Transaction Client
+  // ---------------------------------------------------------------------------
+  //
+  // Returns ONLY the transaction-scoped Prisma client.
+  //
+  // Unlike getClient(), this method never falls back to the root PrismaService.
+  //
+  // Use this method for persistence operations whose correctness depends on
+  // an active transaction, such as PostgreSQL SELECT ... FOR UPDATE.
+  //
+  // Calling this method outside PrismaUnitOfWork.execute() is a programming
+  // error and therefore results in an explicit exception.
+  //
+  // ---------------------------------------------------------------------------
+
+  public getTransactionClient(): Prisma.TransactionClient {
+    const store = this.storage.getStore();
+
+    if (store === undefined) {
+      throw new Error(
+        'A transaction-scoped Prisma client is required. ' +
+          'This operation must execute inside PrismaUnitOfWork.execute().',
+      );
+    }
+
+    return store.client;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Transaction State
+  // ---------------------------------------------------------------------------
+  //
+  // Allows infrastructure adapters to determine whether the current
+  // asynchronous execution context belongs to a UnitOfWork transaction.
+  //
+  // This is informational. Transaction-only operations should still obtain
+  // their client through getTransactionClient().
+  //
+  // ---------------------------------------------------------------------------
+
+  public isInTransaction(): boolean {
+    return this.storage.getStore() !== undefined;
   }
 
   // ---------------------------------------------------------------------------

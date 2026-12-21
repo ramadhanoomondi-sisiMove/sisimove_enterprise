@@ -8,6 +8,7 @@
 //
 //     import {
 //       getMyAssets,
+//       getMyAssetContent,
 //       uploadAsset,
 //       archiveAsset,
 //       deleteAsset,
@@ -34,6 +35,7 @@ export {
 
 export {
   getMyAssets,
+  getMyAssetContent,
   uploadAsset,
   archiveAsset,
   deleteAsset,

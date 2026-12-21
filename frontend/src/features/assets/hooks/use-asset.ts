@@ -5,7 +5,7 @@
 // React hook for authenticated Asset operations.
 //
 // This hook provides the presentation layer with access to the current
-// identity's Assets without exposing HTTP-client details.
+// identity's Assets and their owner-authorized content.
 //
 // Architecture:
 //
@@ -46,11 +46,15 @@
 //
 // for owner-scoped operations.
 //
+// Owner content retrieval is authorized by the backend using the authenticated
+// Identity and the requested Asset public ID.
+//
 // -----------------------------------------------------------------------------
 //
 // AVAILABLE OPERATIONS
 //
 //     getMyAssets()
+//     getMyAssetContent()
 //     uploadAsset()
 //     archiveAsset()
 //     deleteAsset()
@@ -71,6 +75,7 @@ import {
   archiveAsset,
   changeAssetVisibility,
   deleteAsset,
+  getMyAssetContent,
   getMyAssets,
   uploadAsset,
 } from '../api';
@@ -115,6 +120,16 @@ export interface UseAssetActions {
   readonly loadAssets: () => Promise<readonly Asset[]>;
 
   /**
+   * Retrieve the physical content of an Asset belonging to the authenticated
+   * identity.
+   *
+   * The backend verifies ownership before returning the content.
+   */
+  readonly getContent: (
+    assetPublicId: string,
+  ) => Promise<Blob>;
+
+  /**
    * Upload a new Asset for the authenticated identity.
    */
   readonly upload: (
@@ -153,7 +168,6 @@ export interface UseAssetResult
   extends UseAssetState,
     UseAssetActions {}
 
-
 // =============================================================================
 // Error Normalization
 // =============================================================================
@@ -170,7 +184,6 @@ function toAssetError(error: unknown): Error {
   return new Error('An Asset operation failed.');
 }
 
-
 // =============================================================================
 // Hook
 // =============================================================================
@@ -182,26 +195,13 @@ function toAssetError(error: unknown): Error {
  *
  * Authorization and ownership remain backend responsibilities.
  *
- * The hook only coordinates:
+ * The hook coordinates:
  *
  *     UI
  *      ↓
  *     Asset API
  *      ↓
  *     backend authorization
- *
- * Usage:
- *
- *     const {
- *       assets,
- *       isLoading,
- *       error,
- *       loadAssets,
- *       upload,
- *       archive,
- *       remove,
- *       changeVisibility,
- *     } = useAsset();
  */
 export function useAsset(): UseAssetResult {
   const [assets, setAssets] = useState<readonly Asset[]>([]);
@@ -231,6 +231,30 @@ export function useAsset(): UseAssetResult {
         setAssets(result);
 
         return result;
+      } catch (cause: unknown) {
+        const assetError = toAssetError(cause);
+
+        setError(assetError);
+
+        throw assetError;
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [],
+  );
+
+  // ---------------------------------------------------------------------------
+  // Get Owner Asset Content
+  // ---------------------------------------------------------------------------
+
+  const getContent = useCallback(
+    async (assetPublicId: string): Promise<Blob> => {
+      setIsLoading(true);
+      setError(null);
+
+      try {
+        return await getMyAssetContent(assetPublicId);
       } catch (cause: unknown) {
         const assetError = toAssetError(cause);
 
@@ -392,6 +416,7 @@ export function useAsset(): UseAssetResult {
     isLoading,
     error,
     loadAssets,
+    getContent,
     upload,
     archive,
     remove,
@@ -399,7 +424,6 @@ export function useAsset(): UseAssetResult {
     clearError,
   };
 }
-
 
 // =============================================================================
 // Convenience Type Exports

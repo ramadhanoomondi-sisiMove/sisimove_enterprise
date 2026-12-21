@@ -166,10 +166,11 @@ export interface ProfilePageProps {
   readonly verificationRequirements: readonly VerificationRequirement[];
 
   /**
-   * Resolved public avatar URL, when available.
+   * Resolved avatar URL, when available.
    *
    * TravellerProfile intentionally stores only the opaque Asset public ID.
-   * Asset URL resolution therefore remains outside the Traveller Profile model.
+   * Asset content resolution therefore remains outside the Traveller Profile
+   * model and is performed by the authenticated profile container.
    */
   readonly avatarUrl?: string | null;
 

@@ -58,29 +58,11 @@
 //
 // -----------------------------------------------------------------------------
 //
-// Request lifecycle:
-//
-// PENDING
-//   ├──> APPROVED
-//   ├──> REJECTED
-//   └──> CANCELLED
-//
-// APPROVED
-//   └── terminal
-//
-// REJECTED
-//   └── terminal
-//
-// CANCELLED
-//   └── terminal
-//
-// -----------------------------------------------------------------------------
-//
 // Evidence requirements:
 //
 // MEMBER
 //   profilePhotoVerified === true
-//   OR
+//   AND
 //   governmentIdVerified === true
 //
 // DRIVER
@@ -89,6 +71,16 @@
 // Evidence flags represent accepted evidence only.
 //
 // Evidence does NOT independently transition the aggregate to VERIFIED.
+//
+// -----------------------------------------------------------------------------
+//
+// Replacement evidence:
+//
+// - A replacement request does not clear previously accepted evidence.
+// - Previously accepted evidence remains valid while replacement is pending.
+// - A rejected replacement does not invalidate previously accepted evidence.
+// - An approved replacement updates the accepted-evidence timestamp.
+// - Historical request entities remain retained.
 //
 // -----------------------------------------------------------------------------
 //
@@ -151,76 +143,33 @@ import { VerificationLevel } from '../value-objects/verification-level.vo';
 // -----------------------------------------------------------------------------
 
 export interface VerificationProps {
-  // ---------------------------------------------------------------------------
-  // Identity
-  // ---------------------------------------------------------------------------
-
   publicId: VerificationPublicId;
-
   identityPublicId: IdentityPublicId;
 
-  // ---------------------------------------------------------------------------
-  // Current Verification State
-  // ---------------------------------------------------------------------------
-
   status: VerificationStatus;
-
   level: VerificationLevel;
 
-  // ---------------------------------------------------------------------------
-  // Accepted Evidence
-  // ---------------------------------------------------------------------------
-
   profilePhotoVerified: boolean;
-
   governmentIdVerified: boolean;
-
   driverLicenseVerified: boolean;
 
-  // ---------------------------------------------------------------------------
-  // Verification Timestamps
-  // ---------------------------------------------------------------------------
-
   verifiedAt?: Date;
-
   expiresAt?: Date;
 
   memberVerifiedAt?: Date;
-
   driverVerifiedAt?: Date;
 
-  // ---------------------------------------------------------------------------
-  // Evidence Timestamps
-  // ---------------------------------------------------------------------------
-
   profilePhotoVerifiedAt?: Date;
-
   governmentIdVerifiedAt?: Date;
-
   driverLicenseVerifiedAt?: Date;
 
-  // ---------------------------------------------------------------------------
-  // Review
-  // ---------------------------------------------------------------------------
-
   reviewedByPublicId?: IdentityPublicId;
-
   rejectionReason?: string;
-
   lastReviewedAt?: Date;
-
-  // ---------------------------------------------------------------------------
-  // Aggregate-Owned Requests
-  // ---------------------------------------------------------------------------
 
   requests: VerificationRequestEntity[];
 
-  // ---------------------------------------------------------------------------
-  // Audit
-  // ---------------------------------------------------------------------------
-
   createdAt: Date;
-
   updatedAt: Date;
 }
 
@@ -234,92 +183,59 @@ export interface CreateVerificationProps {
   identityPublicId: IdentityPublicId;
 
   status?: VerificationStatus;
-
   level?: VerificationLevel;
 
   profilePhotoVerified?: boolean;
-
   governmentIdVerified?: boolean;
-
   driverLicenseVerified?: boolean;
 
   verifiedAt?: Date;
-
   expiresAt?: Date;
 
   memberVerifiedAt?: Date;
-
   driverVerifiedAt?: Date;
 
   profilePhotoVerifiedAt?: Date;
-
   governmentIdVerifiedAt?: Date;
-
   driverLicenseVerifiedAt?: Date;
 
   reviewedByPublicId?: IdentityPublicId;
-
   rejectionReason?: string;
-
   lastReviewedAt?: Date;
 
   requests?: VerificationRequestEntity[];
 
   createdAt?: Date;
-
   updatedAt?: Date;
 }
 
 // -----------------------------------------------------------------------------
 // Validation Properties
 // -----------------------------------------------------------------------------
-//
-// With:
-//
-//     exactOptionalPropertyTypes: true
-//
-// `foo?: Date` means the property may be omitted.
-//
-// The validation object deliberately contains the property even when its
-// value is undefined, therefore the validation contract must explicitly use:
-//
-//     foo: Date | undefined
-//
-// -----------------------------------------------------------------------------
 
 interface VerificationValidationProps {
   status: VerificationStatus;
-
   level: VerificationLevel;
 
   profilePhotoVerified: boolean;
-
   governmentIdVerified: boolean;
-
   driverLicenseVerified: boolean;
 
   verifiedAt: Date | undefined;
-
   expiresAt: Date | undefined;
 
   memberVerifiedAt: Date | undefined;
-
   driverVerifiedAt: Date | undefined;
 
   profilePhotoVerifiedAt: Date | undefined;
-
   governmentIdVerifiedAt: Date | undefined;
-
   driverLicenseVerifiedAt: Date | undefined;
 
   reviewedByPublicId: IdentityPublicId | undefined;
-
   rejectionReason: string | undefined;
-
   lastReviewedAt: Date | undefined;
 
   createdAt: Date;
-
   updatedAt: Date;
 }
 
@@ -369,9 +285,7 @@ export class VerificationEntity extends AggregateRoot<
     const level = props.level ?? VerificationLevel.create('NONE');
 
     const profilePhotoVerified = props.profilePhotoVerified ?? false;
-
     const governmentIdVerified = props.governmentIdVerified ?? false;
-
     const driverLicenseVerified = props.driverLicenseVerified ?? false;
 
     const createdAt = VerificationEntity.cloneDate(props.createdAt ?? now);
@@ -381,7 +295,6 @@ export class VerificationEntity extends AggregateRoot<
     );
 
     const verifiedAt = VerificationEntity.optionalDate(props.verifiedAt);
-
     const expiresAt = VerificationEntity.optionalDate(props.expiresAt);
 
     const memberVerifiedAt = VerificationEntity.optionalDate(
@@ -448,7 +361,6 @@ export class VerificationEntity extends AggregateRoot<
     return new VerificationEntity(
       {
         publicId,
-
         identityPublicId: props.identityPublicId,
 
         status,
@@ -477,9 +389,7 @@ export class VerificationEntity extends AggregateRoot<
           : {}),
 
         ...(reviewedByPublicId !== undefined ? { reviewedByPublicId } : {}),
-
         ...(rejectionReason !== undefined ? { rejectionReason } : {}),
-
         ...(lastReviewedAt !== undefined ? { lastReviewedAt } : {}),
 
         requests,
@@ -526,11 +436,9 @@ export class VerificationEntity extends AggregateRoot<
     }
 
     const createdAt = VerificationEntity.cloneDate(props.createdAt);
-
     const updatedAt = VerificationEntity.cloneDate(props.updatedAt);
 
     const verifiedAt = VerificationEntity.optionalDate(props.verifiedAt);
-
     const expiresAt = VerificationEntity.optionalDate(props.expiresAt);
 
     const memberVerifiedAt = VerificationEntity.optionalDate(
@@ -599,7 +507,6 @@ export class VerificationEntity extends AggregateRoot<
     return new VerificationEntity(
       {
         publicId,
-
         identityPublicId: props.identityPublicId,
 
         status: props.status,
@@ -628,9 +535,7 @@ export class VerificationEntity extends AggregateRoot<
           : {}),
 
         ...(reviewedByPublicId !== undefined ? { reviewedByPublicId } : {}),
-
         ...(rejectionReason !== undefined ? { rejectionReason } : {}),
-
         ...(lastReviewedAt !== undefined ? { lastReviewedAt } : {}),
 
         requests,
@@ -744,10 +649,17 @@ export class VerificationEntity extends AggregateRoot<
     return this.props.driverLicenseVerified;
   }
 
+  /**
+   * MEMBER verification requires both accepted profile-photo evidence
+   * and accepted government-ID evidence.
+   */
   public hasRequiredMemberVerification(): boolean {
-    return this.props.profilePhotoVerified || this.props.governmentIdVerified;
+    return this.props.profilePhotoVerified && this.props.governmentIdVerified;
   }
 
+  /**
+   * DRIVER verification requires accepted driver-license evidence.
+   */
   public hasRequiredDriverVerification(): boolean {
     return this.props.driverLicenseVerified;
   }
@@ -757,7 +669,11 @@ export class VerificationEntity extends AggregateRoot<
   }
 
   public canVerifyDriver(): boolean {
-    return this.isPending() && this.hasRequiredDriverVerification();
+    return (
+      this.isVerified() &&
+      this.isMemberLevel() &&
+      this.hasRequiredDriverVerification()
+    );
   }
 
   // ===========================================================================
@@ -914,7 +830,7 @@ export class VerificationEntity extends AggregateRoot<
 
     if (!this.hasRequiredMemberVerification()) {
       throw new VerificationInvalidStatusException(
-        'Member verification requires accepted profile photo or government ID evidence.',
+        'Member verification requires both accepted profile photo and government ID evidence.',
       );
     }
 
@@ -926,15 +842,12 @@ export class VerificationEntity extends AggregateRoot<
     const expiration = this.resolveExpiration(timestamp, expiresAt);
 
     this.props.status = VerificationStatus.create('VERIFIED');
-
     this.props.level = VerificationLevel.create('MEMBER');
 
     this.props.verifiedAt = timestamp;
-
     this.props.memberVerifiedAt = timestamp;
 
     this.props.reviewedByPublicId = reviewedByPublicId;
-
     this.props.lastReviewedAt = timestamp;
 
     delete this.props.rejectionReason;
@@ -955,10 +868,17 @@ export class VerificationEntity extends AggregateRoot<
   ): void {
     this.ensureReviewer(reviewedByPublicId);
 
+    const timestamp = this.requireOperationTimestamp(
+      at,
+      'Driver verification timestamp must be valid.',
+    );
+
     // DRIVER verification is a progressive upgrade from an active MEMBER.
-    // Do not require the aggregate to return to PENDING: doing so would erase
-    // the member's current verification state and block legitimate upgrades.
-    if (!this.isVerified() || !this.isMemberLevel() || !this.isActive(at)) {
+    if (
+      !this.isVerified() ||
+      !this.isMemberLevel() ||
+      !this.isActive(timestamp)
+    ) {
       throw new VerificationInvalidStatusException(
         `Verification ${this.publicId.value} must be an active VERIFIED / MEMBER verification before it can be upgraded to DRIVER.`,
       );
@@ -970,23 +890,15 @@ export class VerificationEntity extends AggregateRoot<
       );
     }
 
-    const timestamp = this.requireOperationTimestamp(
-      at,
-      'Driver verification timestamp must be valid.',
-    );
-
     const expiration = this.resolveExpiration(timestamp, expiresAt);
 
     this.props.status = VerificationStatus.create('VERIFIED');
-
     this.props.level = VerificationLevel.create('DRIVER');
 
     this.props.verifiedAt = timestamp;
-
     this.props.driverVerifiedAt = timestamp;
 
     this.props.reviewedByPublicId = reviewedByPublicId;
-
     this.props.lastReviewedAt = timestamp;
 
     delete this.props.rejectionReason;
@@ -1001,19 +913,49 @@ export class VerificationEntity extends AggregateRoot<
   }
 
   // ===========================================================================
-  // Accepted Evidence Recording
+  // Initial Evidence Acceptance
   // ===========================================================================
 
   public verifyProfilePhoto(at: Date = new Date()): void {
-    this.recordEvidence('PROFILE_PHOTO', at);
+    this.recordInitialEvidence('PROFILE_PHOTO', at);
   }
 
   public verifyGovernmentId(at: Date = new Date()): void {
-    this.recordEvidence('GOVERNMENT_ID', at);
+    this.recordInitialEvidence('GOVERNMENT_ID', at);
   }
 
   public verifyDriverLicense(at: Date = new Date()): void {
-    this.recordEvidence('DRIVER_LICENSE', at);
+    this.recordInitialEvidence('DRIVER_LICENSE', at);
+  }
+
+  // ===========================================================================
+  // Replacement Evidence Acceptance
+  // ===========================================================================
+
+  /**
+   * Accepts a replacement profile photo.
+   *
+   * This operation is only permitted for an active VERIFIED / MEMBER
+   * aggregate with previously accepted profile-photo evidence.
+   *
+   * It updates the current accepted-evidence timestamp without changing
+   * aggregate verification status or level.
+   */
+  public acceptProfilePhotoReplacement(at: Date = new Date()): void {
+    this.recordReplacementEvidence('PROFILE_PHOTO', at);
+  }
+
+  /**
+   * Accepts a replacement government ID.
+   *
+   * This operation is only permitted for an active VERIFIED / MEMBER
+   * aggregate with previously accepted government-ID evidence.
+   *
+   * It updates the current accepted-evidence timestamp without changing
+   * aggregate verification status or level.
+   */
+  public acceptGovernmentIdReplacement(at: Date = new Date()): void {
+    this.recordReplacementEvidence('GOVERNMENT_ID', at);
   }
 
   // ===========================================================================
@@ -1026,7 +968,6 @@ export class VerificationEntity extends AggregateRoot<
     at: Date = new Date(),
   ): void {
     this.ensureReviewer(reviewedByPublicId);
-
     this.ensurePendingForReview();
 
     const reason = VerificationEntity.normalizeReason(rejectionReason);
@@ -1043,13 +984,10 @@ export class VerificationEntity extends AggregateRoot<
     );
 
     this.props.status = VerificationStatus.create('REJECTED');
-
     this.props.level = VerificationLevel.create('NONE');
 
     this.props.reviewedByPublicId = reviewedByPublicId;
-
     this.props.rejectionReason = reason;
-
     this.props.lastReviewedAt = timestamp;
 
     delete this.props.verifiedAt;
@@ -1100,7 +1038,6 @@ export class VerificationEntity extends AggregateRoot<
     }
 
     this.props.status = VerificationStatus.create('EXPIRED');
-
     this.props.level = VerificationLevel.create('NONE');
 
     this.touch(timestamp);
@@ -1137,7 +1074,6 @@ export class VerificationEntity extends AggregateRoot<
     );
 
     this.props.status = VerificationStatus.create('REVOKED');
-
     this.props.level = VerificationLevel.create('NONE');
 
     this.props.reviewedByPublicId = reviewedByPublicId;
@@ -1148,7 +1084,6 @@ export class VerificationEntity extends AggregateRoot<
 
     this.props.lastReviewedAt = timestamp;
 
-    // The verification is no longer active after revocation.
     delete this.props.expiresAt;
 
     this.touch(timestamp);
@@ -1171,7 +1106,6 @@ export class VerificationEntity extends AggregateRoot<
     }
 
     this.props.status = VerificationStatus.create('PENDING');
-
     this.props.level = VerificationLevel.create('NONE');
 
     delete this.props.verifiedAt;
@@ -1208,6 +1142,12 @@ export class VerificationEntity extends AggregateRoot<
       );
     }
 
+    if (updatedAt.getTime() < this.props.updatedAt.getTime()) {
+      throw new VerificationInvalidStatusException(
+        'Verification updatedAt timestamp cannot move backwards.',
+      );
+    }
+
     this.props.updatedAt = VerificationEntity.cloneDate(updatedAt);
   }
 
@@ -1218,6 +1158,12 @@ export class VerificationEntity extends AggregateRoot<
     );
 
     this.ensureOperationNotBeforeCreation(at);
+
+    if (at.getTime() < this.props.updatedAt.getTime()) {
+      throw new VerificationInvalidStatusException(
+        'Verification audit timestamp cannot move backwards.',
+      );
+    }
 
     this.props.updatedAt = VerificationEntity.cloneDate(at);
   }
@@ -1343,10 +1289,6 @@ export class VerificationEntity extends AggregateRoot<
       );
     }
 
-    // -------------------------------------------------------------------------
-    // Historical Timestamp Boundaries
-    // -------------------------------------------------------------------------
-
     for (const [name, timestamp] of timestamps) {
       if (
         timestamp !== undefined &&
@@ -1393,36 +1335,37 @@ export class VerificationEntity extends AggregateRoot<
     );
 
     // -------------------------------------------------------------------------
-    // Historical Verification Timestamp Consistency
+    // Historical MEMBER Verification Timestamp Consistency
+    // -------------------------------------------------------------------------
+    //
+    // memberVerifiedAt records when MEMBER verification was originally granted.
+    //
+    // Evidence timestamps represent the latest accepted evidence. A replacement
+    // can therefore have an evidence timestamp later than memberVerifiedAt.
+    //
+    // Do not require current evidence timestamps to precede memberVerifiedAt.
     // -------------------------------------------------------------------------
 
     if (memberVerifiedAt !== undefined) {
-      if (!profilePhotoVerified && !governmentIdVerified) {
+      if (!profilePhotoVerified || !governmentIdVerified) {
         throw new VerificationInvalidStatusException(
-          'Member verification requires supporting accepted evidence.',
+          'Member verification requires both accepted profile photo and government ID evidence.',
         );
       }
 
-      const supportingEvidence: Date[] = [];
-
-      if (profilePhotoVerifiedAt !== undefined) {
-        supportingEvidence.push(profilePhotoVerifiedAt);
-      }
-
-      if (governmentIdVerifiedAt !== undefined) {
-        supportingEvidence.push(governmentIdVerifiedAt);
-      }
-
-      const supported = supportingEvidence.some(
-        (evidenceAt) => evidenceAt.getTime() <= memberVerifiedAt.getTime(),
-      );
-
-      if (!supported) {
+      if (
+        profilePhotoVerifiedAt === undefined ||
+        governmentIdVerifiedAt === undefined
+      ) {
         throw new VerificationInvalidStatusException(
-          'Member verification requires at least one supporting evidence timestamp on or before member verification.',
+          'Member verification requires timestamps for both accepted evidence types.',
         );
       }
     }
+
+    // -------------------------------------------------------------------------
+    // Historical DRIVER Verification Timestamp Consistency
+    // -------------------------------------------------------------------------
 
     if (driverVerifiedAt !== undefined) {
       if (!driverLicenseVerified || driverLicenseVerifiedAt === undefined) {
@@ -1442,9 +1385,9 @@ export class VerificationEntity extends AggregateRoot<
     // Level / Evidence Consistency
     // -------------------------------------------------------------------------
 
-    if (level.isMember() && !profilePhotoVerified && !governmentIdVerified) {
+    if (level.isMember() && (!profilePhotoVerified || !governmentIdVerified)) {
       throw new VerificationInvalidStatusException(
-        'MEMBER verification level requires accepted profile photo or government ID evidence.',
+        'MEMBER verification level requires both accepted profile photo and government ID evidence.',
       );
     }
 
@@ -1726,16 +1669,6 @@ export class VerificationEntity extends AggregateRoot<
   // ===========================================================================
   // Request Validation
   // ===========================================================================
-  //
-  // Request ownership validation is intentionally handled when a request is
-  // added through addRequest().
-  //
-  // This method currently validates only the collection boundary. It does not
-  // access members on VerificationRequestEntity, which prevents this aggregate
-  // from masking an upstream type-resolution problem in that entity.
-  //
-  // The VerificationRequestEntity itself must still be strongly typed.
-  // ===========================================================================
 
   private static validateRequests(
     requests: readonly VerificationRequestEntity[],
@@ -1767,24 +1700,41 @@ export class VerificationEntity extends AggregateRoot<
     }
   }
 
+  /**
+   * Controls which request types can be added to the aggregate.
+   *
+   * PENDING:
+   * - PROFILE_PHOTO
+   * - GOVERNMENT_ID
+   * - DRIVER_LICENSE
+   *
+   * ACTIVE VERIFIED / MEMBER:
+   * - PROFILE_PHOTO replacement
+   * - GOVERNMENT_ID replacement
+   * - DRIVER_LICENSE progressive upgrade
+   *
+   * All other lifecycle contexts reject new requests.
+   */
   private ensureRequestMutationAllowed(
     requestType: VerificationRequestEntity['type']['value'],
     at: Date,
   ): void {
-    // Initial member verification accepts its normal evidence requests.
     if (this.isPending()) {
       return;
     }
 
-    // A verified, active member may submit a DRIVER_LICENSE request without
-    // resetting the existing member verification.
-    if (
-      requestType === 'DRIVER_LICENSE' &&
-      this.isVerified() &&
-      this.isMemberLevel() &&
-      this.isActive(at)
-    ) {
-      return;
+    if (this.isVerified() && this.isMemberLevel() && this.isActive(at)) {
+      switch (requestType) {
+        case 'PROFILE_PHOTO':
+        case 'GOVERNMENT_ID':
+        case 'DRIVER_LICENSE':
+          return;
+
+        default:
+          throw new VerificationInvalidStatusException(
+            `Unsupported verification request type: ${String(requestType)}.`,
+          );
+      }
     }
 
     throw new VerificationInvalidStatusException(
@@ -1817,10 +1767,16 @@ export class VerificationEntity extends AggregateRoot<
   }
 
   // ===========================================================================
-  // Evidence Recording
+  // Initial Evidence Recording
   // ===========================================================================
 
-  private recordEvidence(
+  /**
+   * Records evidence for the initial verification cycle or a progressive
+   * DRIVER upgrade.
+   *
+   * This method does not replace already accepted evidence.
+   */
+  private recordInitialEvidence(
     type: 'PROFILE_PHOTO' | 'GOVERNMENT_ID' | 'DRIVER_LICENSE',
     at: Date,
   ): void {
@@ -1830,6 +1786,7 @@ export class VerificationEntity extends AggregateRoot<
     );
 
     const isInitialMemberEvidence = this.isPending();
+
     const isDriverUpgradeEvidence =
       type === 'DRIVER_LICENSE' &&
       this.isVerified() &&
@@ -1845,37 +1802,37 @@ export class VerificationEntity extends AggregateRoot<
     switch (type) {
       case 'PROFILE_PHOTO': {
         if (this.props.profilePhotoVerified) {
-          return;
+          throw new VerificationInvalidStatusException(
+            'Profile photo evidence has already been accepted. Use the replacement-evidence operation for a replacement.',
+          );
         }
 
         this.props.profilePhotoVerified = true;
-
         this.props.profilePhotoVerifiedAt = timestamp;
-
         break;
       }
 
       case 'GOVERNMENT_ID': {
         if (this.props.governmentIdVerified) {
-          return;
+          throw new VerificationInvalidStatusException(
+            'Government ID evidence has already been accepted. Use the replacement-evidence operation for a replacement.',
+          );
         }
 
         this.props.governmentIdVerified = true;
-
         this.props.governmentIdVerifiedAt = timestamp;
-
         break;
       }
 
       case 'DRIVER_LICENSE': {
         if (this.props.driverLicenseVerified) {
-          return;
+          throw new VerificationInvalidStatusException(
+            'Driver license evidence has already been accepted.',
+          );
         }
 
         this.props.driverLicenseVerified = true;
-
         this.props.driverLicenseVerifiedAt = timestamp;
-
         break;
       }
 
@@ -1884,6 +1841,73 @@ export class VerificationEntity extends AggregateRoot<
 
         throw new VerificationInvalidStatusException(
           `Unsupported verification evidence type: ${String(exhaustiveType)}.`,
+        );
+      }
+    }
+
+    this.touch(timestamp);
+  }
+
+  // ===========================================================================
+  // Replacement Evidence Recording
+  // ===========================================================================
+
+  /**
+   * Records an approved replacement for previously accepted MEMBER evidence.
+   *
+   * The previous evidence remains accepted until this method is invoked after
+   * the replacement request has been approved.
+   *
+   * The operation changes only the accepted-evidence timestamp. It does not
+   * change aggregate status, verification level, or memberVerifiedAt.
+   */
+  private recordReplacementEvidence(
+    type: 'PROFILE_PHOTO' | 'GOVERNMENT_ID',
+    at: Date,
+  ): void {
+    const timestamp = this.requireOperationTimestamp(
+      at,
+      'Replacement evidence timestamp must be valid.',
+    );
+
+    if (
+      !this.isVerified() ||
+      !this.isMemberLevel() ||
+      !this.isActive(timestamp)
+    ) {
+      throw new VerificationInvalidStatusException(
+        `Replacement ${type} evidence can only be accepted for an active VERIFIED / MEMBER verification.`,
+      );
+    }
+
+    switch (type) {
+      case 'PROFILE_PHOTO': {
+        if (!this.props.profilePhotoVerified) {
+          throw new VerificationInvalidStatusException(
+            'A profile photo replacement requires previously accepted profile photo evidence.',
+          );
+        }
+
+        this.props.profilePhotoVerifiedAt = timestamp;
+        break;
+      }
+
+      case 'GOVERNMENT_ID': {
+        if (!this.props.governmentIdVerified) {
+          throw new VerificationInvalidStatusException(
+            'A government ID replacement requires previously accepted government ID evidence.',
+          );
+        }
+
+        this.props.governmentIdVerifiedAt = timestamp;
+        break;
+      }
+
+      default: {
+        const exhaustiveType: never = type;
+
+        throw new VerificationInvalidStatusException(
+          `Unsupported replacement evidence type: ${String(exhaustiveType)}.`,
         );
       }
     }

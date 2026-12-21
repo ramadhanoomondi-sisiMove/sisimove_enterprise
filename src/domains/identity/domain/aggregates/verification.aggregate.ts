@@ -14,6 +14,16 @@
 // complete Verification lifecycle and the lifecycle of its owned
 // VerificationRequestEntity instances.
 //
+// MEMBER verification requires BOTH:
+// - approved PROFILE_PHOTO evidence;
+// - approved GOVERNMENT_ID evidence.
+//
+// Evidence replacement is supported after MEMBER verification.
+//
+// Existing accepted evidence remains valid while a replacement request is
+// pending or rejected. A replacement becomes the latest accepted evidence
+// only after its request is approved.
+//
 // -----------------------------------------------------------------------------
 
 // -----------------------------------------------------------------------------
@@ -74,16 +84,7 @@ import type { VerificationStatus } from '../value-objects/verification-status.vo
 // Creation Properties
 // =============================================================================
 
-/**
- * Business inputs required to create a Verification aggregate.
- *
- * Persistence identifiers, timestamps, and generated public identifiers remain
- * inside the aggregate boundary.
- */
 export interface CreateVerificationAggregateProps {
-  /**
-   * Identity that owns the Verification aggregate.
-   */
   identityPublicId: IdentityPublicId;
 }
 
@@ -91,18 +92,8 @@ export interface CreateVerificationAggregateProps {
 // Verification Request Creation Properties
 // =============================================================================
 
-/**
- * Business inputs required to create and submit a VerificationRequest.
- */
 export interface CreateVerificationRequestProps {
-  /**
-   * Type of verification evidence being submitted.
-   */
   type: VerificationRequestType;
-
-  /**
-   * Asset containing the submitted verification evidence.
-   */
   assetPublicId: VerificationRequestAssetPublicId;
 }
 
@@ -115,22 +106,9 @@ interface VerificationAggregateProps {
 }
 
 // =============================================================================
-// Aggregate
+// Verification Aggregate
 // =============================================================================
 
-/**
- * Verification aggregate.
- *
- * Owns:
- *
- * - VerificationEntity;
- * - VerificationRequestEntity[].
- *
- * VerificationEntity remains the aggregate root entity.
- *
- * VerificationAggregate is the authoritative mutation boundary for all
- * Verification and VerificationRequest state changes.
- */
 export class VerificationAggregate extends AggregateRoot<VerificationAggregateProps> {
   // ===========================================================================
   // Constructor
@@ -144,17 +122,6 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
   // Factory — Create
   // ===========================================================================
 
-  /**
-   * Creates a new Verification aggregate.
-   *
-   * Initial state:
-   *
-   * - status = PENDING;
-   * - level = NONE;
-   * - no verification requests.
-   *
-   * Emits VerificationCreatedEvent.
-   */
   public static create(
     props: CreateVerificationAggregateProps,
     correlationId: string,
@@ -213,11 +180,6 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
   // Factory — Rehydrate
   // ===========================================================================
 
-  /**
-   * Rehydrates an existing Verification aggregate.
-   *
-   * Rehydration never emits domain events.
-   */
   public static rehydrate(
     verification: VerificationEntity,
   ): VerificationAggregate {
@@ -244,9 +206,6 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
     return this.props.verification;
   }
 
-  /**
-   * Returns all requests owned by this aggregate.
-   */
   public get requests(): readonly VerificationRequestEntity[] {
     return this.verification.requests;
   }
@@ -311,18 +270,10 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
     return this.verification.expiresAt;
   }
 
-  /**
-   * Historical timestamp at which MEMBER verification was granted.
-   *
-   * This remains preserved after promotion to DRIVER.
-   */
   public get memberVerifiedAt(): Date | undefined {
     return this.verification.memberVerifiedAt;
   }
 
-  /**
-   * Timestamp at which DRIVER verification was granted.
-   */
   public get driverVerifiedAt(): Date | undefined {
     return this.verification.driverVerifiedAt;
   }
@@ -395,9 +346,6 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
     return this.verification.isTerminal();
   }
 
-  /**
-   * Determines whether Verification is currently active.
-   */
   public isActive(at: Date = new Date()): boolean {
     VerificationAggregate.ensureValidDate(
       at,
@@ -423,16 +371,10 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
     return this.verification.isDriverLevel();
   }
 
-  /**
-   * Determines whether the aggregate currently represents a verified member.
-   */
   public isMemberVerified(): boolean {
     return this.isVerified() && this.isMemberLevel();
   }
 
-  /**
-   * Determines whether the aggregate currently represents a verified driver.
-   */
   public isDriverVerified(): boolean {
     return this.isVerified() && this.isDriverLevel();
   }
@@ -454,18 +396,14 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
   }
 
   /**
-   * MEMBER verification requires either accepted profile-photo evidence
-   * or accepted government-ID evidence.
+   * Both accepted evidence types are mandatory for MEMBER verification.
    */
   public hasRequiredMemberVerification(): boolean {
     return (
-      this.hasProfilePhotoVerification() || this.hasGovernmentIdVerification()
+      this.hasProfilePhotoVerification() && this.hasGovernmentIdVerification()
     );
   }
 
-  /**
-   * DRIVER verification requires accepted driver-license evidence.
-   */
   public hasRequiredDriverVerification(): boolean {
     return this.hasDriverLicenseVerification();
   }
@@ -474,27 +412,10 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
   // Verification Grant Queries
   // ===========================================================================
 
-  /**
-   * Determines whether MEMBER verification may currently be granted.
-   *
-   * MEMBER verification is the initial verification level.
-   */
   public canGrantMemberVerification(): boolean {
     return this.isPending() && this.hasRequiredMemberVerification();
   }
 
-  /**
-   * Determines whether DRIVER verification may currently be granted.
-   *
-   * DRIVER is a progressive upgrade from an active MEMBER verification.
-   *
-   * Therefore:
-   *
-   * - aggregate must currently be VERIFIED;
-   * - current level must be MEMBER;
-   * - current MEMBER verification must still be active;
-   * - accepted driver-license evidence must exist.
-   */
   public canGrantDriverVerification(at: Date = new Date()): boolean {
     VerificationAggregate.ensureValidDate(
       at,
@@ -508,10 +429,6 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
     );
   }
 
-  /**
-   * Determines whether the aggregate may currently accept a DRIVER upgrade
-   * request.
-   */
   public canRequestDriverVerification(at: Date = new Date()): boolean {
     VerificationAggregate.ensureValidDate(
       at,
@@ -525,11 +442,6 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
   // Verification Requests — Queries
   // ===========================================================================
 
-  /**
-   * Finds a VerificationRequest by public identifier.
-   *
-   * This is a pure aggregate query and does not mutate aggregate state.
-   */
   public findRequest(
     requestPublicId: VerificationRequestEntity['publicId'],
   ): VerificationRequestEntity | undefined {
@@ -542,11 +454,6 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
     );
   }
 
-  /**
-   * Resolves a VerificationRequest belonging to this Verification aggregate.
-   *
-   * Throws when the supplied request does not exist within this aggregate.
-   */
   public getRequest(
     requestPublicId: VerificationRequestEntity['publicId'],
   ): VerificationRequestEntity {
@@ -567,11 +474,6 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
     return request;
   }
 
-  /**
-   * Returns all VerificationRequests of the supplied type.
-   *
-   * The returned collection is readonly from the aggregate API perspective.
-   */
   public findRequestsByType(
     type: VerificationRequestType,
   ): readonly VerificationRequestEntity[] {
@@ -584,12 +486,6 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
     return this.requests.filter((request) => request.type.equals(type));
   }
 
-  /**
-   * Finds the currently pending VerificationRequest of the supplied type.
-   *
-   * Aggregate consistency guarantees that at most one pending request exists
-   * for a given verification request type.
-   */
   public findPendingRequestByType(
     type: VerificationRequestType,
   ): VerificationRequestEntity | undefined {
@@ -604,10 +500,6 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
     );
   }
 
-  /**
-   * Determines whether a pending VerificationRequest of the supplied type
-   * exists.
-   */
   public hasPendingRequest(type: VerificationRequestType): boolean {
     if (type === undefined) {
       throw new VerificationInvariantException(
@@ -618,17 +510,10 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
     return this.findPendingRequestByType(type) !== undefined;
   }
 
-  /**
-   * Returns all currently pending VerificationRequests.
-   */
   public get pendingRequests(): readonly VerificationRequestEntity[] {
     return this.requests.filter((request) => request.isPending());
   }
 
-  /**
-   * Determines whether the Verification aggregate contains any pending
-   * VerificationRequests.
-   */
   public hasPendingRequests(): boolean {
     return this.pendingRequests.length > 0;
   }
@@ -637,44 +522,12 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
   // Verification Requests — Create / Submit
   // ===========================================================================
 
-  /**
-   * Creates and submits a VerificationRequest.
-   *
-   * Request creation is synonymous with request submission.
-   *
-   * Supported creation contexts:
-   *
-   * INITIAL / COMBINED VERIFICATION SUBMISSION:
-   *
-   *     PENDING
-   *       ├── PROFILE_PHOTO
-   *       ├── GOVERNMENT_ID
-   *       └── DRIVER_LICENSE
-   *
-   * PROGRESSIVE DRIVER VERIFICATION:
-   *
-   *     VERIFIED / MEMBER
-   *       └── DRIVER_LICENSE
-   *
-   * A prospective driver may submit all required evidence before review.
-   * Submission does not grant MEMBER or DRIVER verification. MEMBER
-   * verification must still be granted before DRIVER verification can be
-   * granted.
-   */
   public readonly createRequest = (
     props: CreateVerificationRequestProps,
     correlationId: string,
     submittedAt: Date = new Date(),
   ): VerificationRequestEntity => {
-    // -------------------------------------------------------------------------
-    // Validate operation metadata
-    // -------------------------------------------------------------------------
-
     this.ensureCorrelationId(correlationId);
-
-    // -------------------------------------------------------------------------
-    // Validate creation properties
-    // -------------------------------------------------------------------------
 
     if (props === undefined) {
       throw new VerificationInvariantException(
@@ -694,34 +547,18 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
       );
     }
 
-    // -------------------------------------------------------------------------
-    // Validate submission timestamp
-    // -------------------------------------------------------------------------
-
     VerificationAggregate.ensureValidDate(
       submittedAt,
       'Verification request submission timestamp must be valid.',
     );
 
-    // -------------------------------------------------------------------------
-    // Validate request creation against aggregate lifecycle
-    // -------------------------------------------------------------------------
-
     this.ensureRequestCreationAllowed(props.type, submittedAt);
-
-    // -------------------------------------------------------------------------
-    // Enforce one pending request per request type
-    // -------------------------------------------------------------------------
 
     if (this.hasPendingRequest(props.type)) {
       throw new VerificationInvariantException(
         `A pending ${props.type.value} verification request already exists for verification ${this.publicId.value}.`,
       );
     }
-
-    // -------------------------------------------------------------------------
-    // Create VerificationRequest entity
-    // -------------------------------------------------------------------------
 
     const request = VerificationRequestEntity.create({
       verificationPublicId: this.publicId,
@@ -732,21 +569,9 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
       updatedAt: submittedAt,
     });
 
-    // -------------------------------------------------------------------------
-    // Establish aggregate ownership
-    // -------------------------------------------------------------------------
-
     this.verification.addRequest(request);
 
-    // -------------------------------------------------------------------------
-    // Resolve request submission timestamp
-    // -------------------------------------------------------------------------
-
     const requestSubmittedAt = request.submittedAt();
-
-    // -------------------------------------------------------------------------
-    // Record VerificationRequestCreatedEvent
-    // -------------------------------------------------------------------------
 
     this.addDomainEvent(
       new VerificationRequestCreatedEvent(
@@ -762,10 +587,6 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
       ),
     );
 
-    // -------------------------------------------------------------------------
-    // Record VerificationRequestSubmittedEvent
-    // -------------------------------------------------------------------------
-
     this.addDomainEvent(
       new VerificationRequestSubmittedEvent(
         this.id.value,
@@ -780,15 +601,7 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
       ),
     );
 
-    // -------------------------------------------------------------------------
-    // Update aggregate audit timestamp
-    // -------------------------------------------------------------------------
-
     this.touchAggregate(submittedAt);
-
-    // -------------------------------------------------------------------------
-    // Validate complete aggregate boundary
-    // -------------------------------------------------------------------------
 
     this.ensureAggregateConsistency();
 
@@ -799,11 +612,6 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
   // Verification Requests — Rehydration
   // ===========================================================================
 
-  /**
-   * Adds a rehydrated request to the aggregate.
-   *
-   * No domain event is emitted.
-   */
   public addRequestEntity(request: VerificationRequestEntity): void {
     if (request === undefined) {
       throw new VerificationInvariantException(
@@ -832,25 +640,6 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
   // Verification Requests — Approval
   // ===========================================================================
 
-  /**
-   * Approves a VerificationRequest.
-   *
-   * Approval accepts the submitted evidence at request level.
-   *
-   * Approval does not automatically grant aggregate Verification.
-   *
-   * For progressive verification this means:
-   *
-   *     DRIVER_LICENSE request
-   *          ↓
-   *     APPROVED
-   *          ↓
-   *     driverLicenseVerified = true
-   *          ↓
-   *     grantDriverVerification()
-   *          ↓
-   *     VERIFIED / DRIVER
-   */
   public approveRequest(
     requestPublicId: VerificationRequestEntity['publicId'],
     reviewedByPublicId: IdentityPublicId,
@@ -871,6 +660,9 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
     );
 
     const request = this.getRequest(requestPublicId);
+
+    // Validate the evidence transition before mutating the request.
+    this.ensureApprovedEvidenceCanBeApplied(request);
 
     request.approve(reviewedByPublicId, reviewedAt);
 
@@ -899,21 +691,6 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
   // Verification Requests — Rejection
   // ===========================================================================
 
-  /**
-   * Rejects a VerificationRequest.
-   *
-   * Request rejection does not reject the parent Verification aggregate.
-   *
-   * This is especially important for DRIVER_LICENSE requests:
-   *
-   *     VERIFIED / MEMBER
-   *          +
-   *     DRIVER request rejected
-   *          =
-   *     VERIFIED / MEMBER
-   *
-   * The member remains verified and may submit another driver request later.
-   */
   public rejectRequest(
     requestPublicId: VerificationRequestEntity['publicId'],
     reviewedByPublicId: IdentityPublicId,
@@ -970,14 +747,6 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
   // Verification Requests — Cancellation
   // ===========================================================================
 
-  /**
-   * Cancels a pending VerificationRequest.
-   *
-   * Cancellation is allowed for both:
-   *
-   * - initial MEMBER verification requests;
-   * - progressive DRIVER verification requests.
-   */
   public cancelRequest(
     requestPublicId: VerificationRequestEntity['publicId'],
     correlationId: string,
@@ -1016,18 +785,6 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
   // Verification — Grant MEMBER
   // ===========================================================================
 
-  /**
-   * Grants MEMBER verification.
-   *
-   * The supplied request must:
-   *
-   * - belong to this aggregate;
-   * - be APPROVED;
-   * - be PROFILE_PHOTO or GOVERNMENT_ID;
-   * - have produced the corresponding accepted MEMBER evidence.
-   *
-   * This operation is only valid for the initial PENDING verification cycle.
-   */
   public grantMemberVerification(
     requestPublicId: VerificationRequestEntity['publicId'],
     reviewedByPublicId: IdentityPublicId,
@@ -1056,7 +813,7 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
 
     if (!this.canGrantMemberVerification()) {
       throw new VerificationInvariantException(
-        `Verification ${this.publicId.value} does not currently satisfy MEMBER verification requirements.`,
+        `Verification ${this.publicId.value} does not currently satisfy MEMBER verification requirements. Both profile photo and government ID evidence must be accepted.`,
       );
     }
 
@@ -1087,37 +844,6 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
   // Verification — Grant DRIVER
   // ===========================================================================
 
-  /**
-   * Grants DRIVER verification as a progressive upgrade from MEMBER.
-   *
-   * The supplied request must:
-   *
-   * - belong to this aggregate;
-   * - be APPROVED;
-   * - be DRIVER_LICENSE;
-   * - have produced accepted driver-license evidence.
-   *
-   * The aggregate must currently be:
-   *
-   *     VERIFIED / MEMBER
-   *
-   * The existing MEMBER verification remains preserved.
-   *
-   * After successful promotion:
-   *
-   *     status = VERIFIED
-   *     level  = DRIVER
-   *
-   * and:
-   *
-   *     memberVerifiedAt
-   *
-   * remains unchanged.
-   *
-   *     driverVerifiedAt
-   *
-   * becomes the current verification timestamp.
-   */
   public grantDriverVerification(
     requestPublicId: VerificationRequestEntity['publicId'],
     reviewedByPublicId: IdentityPublicId,
@@ -1177,21 +903,6 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
   // Verification — Rejection
   // ===========================================================================
 
-  /**
-   * Rejects the initial Verification aggregate.
-   *
-   * This operation is intentionally distinct from request rejection.
-   *
-   * It is valid only while the aggregate is in the initial PENDING state.
-   *
-   * A rejected DRIVER_LICENSE request must use:
-   *
-   *     rejectRequest()
-   *
-   * rather than this method.
-   *
-   * This preserves an already verified MEMBER when driver verification fails.
-   */
   public reject(
     requestPublicId: VerificationRequestEntity['publicId'],
     reviewedByPublicId: IdentityPublicId,
@@ -1257,14 +968,6 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
   // Verification — Expiration
   // ===========================================================================
 
-  /**
-   * Expires a currently verified Verification.
-   *
-   * Expiration applies to the current aggregate-level verification state.
-   *
-   * Historical MEMBER and DRIVER verification timestamps remain owned by the
-   * VerificationEntity.
-   */
   public expire(correlationId: string, expiredAt: Date = new Date()): void {
     this.ensureCorrelationId(correlationId);
 
@@ -1317,17 +1020,6 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
   // Verification — Reopen
   // ===========================================================================
 
-  /**
-   * Reopens a rejected or expired Verification.
-   *
-   * Supported transitions:
-   *
-   * REJECTED -> PENDING
-   * EXPIRED  -> PENDING
-   *
-   * Historical evidence and historical verification timestamps are preserved
-   * by VerificationEntity.
-   */
   public reopen(correlationId: string, reopenedAt: Date = new Date()): void {
     this.ensureCorrelationId(correlationId);
 
@@ -1353,15 +1045,6 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
   // Verification — Revocation
   // ===========================================================================
 
-  /**
-   * Revokes Verification.
-   *
-   * REVOKED is terminal.
-   *
-   * Revocation applies to the complete Verification aggregate and therefore
-   * terminates both its current MEMBER/DRIVER verification state and any
-   * future progression.
-   */
   public revoke(
     revokedByPublicId: IdentityPublicId,
     reason: string,
@@ -1400,20 +1083,6 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
   // Aggregate Consistency
   // ===========================================================================
 
-  /**
-   * Validates aggregate-boundary invariants.
-   *
-   * Guarantees:
-   *
-   * - request collection integrity;
-   * - request identity uniqueness;
-   * - request ownership;
-   * - one pending request per request type;
-   * - request type is compatible with current aggregate state.
-   *
-   * The deeper Verification lifecycle invariants remain owned by
-   * VerificationEntity.
-   */
   private ensureAggregateConsistency(): void {
     const verification = this.verification;
 
@@ -1444,7 +1113,6 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
     const verificationPublicId = verification.publicId;
 
     const requestIds = new Set<string>();
-
     const pendingRequestTypes = new Set<string>();
 
     for (const request of verification.requests) {
@@ -1490,42 +1158,11 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
   // Request Creation Guards
   // ===========================================================================
 
-  /**
-   * Enforces the request types permitted by the current Verification state.
-   *
-   * Initial / combined submission:
-   *
-   *     PENDING
-   *       ├── PROFILE_PHOTO
-   *       ├── GOVERNMENT_ID
-   *       └── DRIVER_LICENSE
-   *
-   * Progressive driver upgrade:
-   *
-   *     VERIFIED / MEMBER
-   *       └── DRIVER_LICENSE
-   *
-   * DRIVER_LICENSE may be submitted while the aggregate is PENDING so that
-   * applicants who intend to become drivers can submit their evidence in one
-   * session. This does not bypass the grant sequence: MEMBER verification
-   * must still be granted before DRIVER verification can be granted.
-   *
-   * No request may be created against:
-   *
-   * - VERIFIED / DRIVER;
-   * - REJECTED;
-   * - EXPIRED;
-   * - REVOKED.
-   */
   private ensureRequestCreationAllowed(
     type: VerificationRequestType,
     submittedAt: Date,
   ): void {
     const requestType = type.value;
-
-    // -------------------------------------------------------------------------
-    // Initial / combined verification submission
-    // -------------------------------------------------------------------------
 
     if (this.isPending()) {
       switch (requestType) {
@@ -1539,35 +1176,23 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
       }
     }
 
-    // -------------------------------------------------------------------------
-    // Progressive DRIVER verification after MEMBER verification
-    // -------------------------------------------------------------------------
-
     if (this.isMemberVerified()) {
       if (!this.isActive(submittedAt)) {
         throw new VerificationInvariantException(
-          `Verification ${this.publicId.value} is no longer active and cannot accept a DRIVER verification request.`,
+          `Verification ${this.publicId.value} is no longer active and cannot accept verification requests.`,
         );
       }
 
       switch (requestType) {
-        case 'DRIVER_LICENSE':
-          return;
-
         case 'PROFILE_PHOTO':
         case 'GOVERNMENT_ID':
-          throw new VerificationInvariantException(
-            `A ${requestType} request is only valid during initial MEMBER verification.`,
-          );
+        case 'DRIVER_LICENSE':
+          return;
 
         default:
           return this.assertNeverVerificationRequestType(requestType);
       }
     }
-
-    // -------------------------------------------------------------------------
-    // All other states
-    // -------------------------------------------------------------------------
 
     throw new VerificationInvariantException(
       `Verification ${this.publicId.value} cannot create a ${requestType} request from status ${this.status.value} and level ${this.level.value}.`,
@@ -1575,18 +1200,124 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
   }
 
   // ===========================================================================
-  // Approved Evidence
+  // Approved Evidence — Preflight
   // ===========================================================================
 
   /**
-   * Applies evidence accepted by a VerificationRequest.
+   * Validates whether an approved request can contribute evidence before
+   * changing the request's lifecycle state.
    *
-   * This changes evidence state only.
+   * This prevents an unsupported evidence transition from being discovered
+   * only after request.approve() has already mutated the request.
+   */
+  private ensureApprovedEvidenceCanBeApplied(
+    request: VerificationRequestEntity,
+  ): void {
+    if (!request.isPending()) {
+      throw new VerificationInvariantException(
+        `Only a PENDING verification request can be approved. Request ${request.publicId.value} has status ${request.status.value}.`,
+      );
+    }
+
+    const type = request.type.value;
+
+    switch (type) {
+      case 'PROFILE_PHOTO':
+        if (this.isPending()) {
+          if (this.hasProfilePhotoVerification()) {
+            throw new VerificationInvariantException(
+              'Initial PROFILE_PHOTO evidence is already accepted.',
+            );
+          }
+
+          return;
+        }
+
+        if (
+          this.isMemberVerified() &&
+          this.hasProfilePhotoVerification() &&
+          this.isActive()
+        ) {
+          return;
+        }
+
+        throw new VerificationInvariantException(
+          `PROFILE_PHOTO evidence cannot be approved in the current verification state ${this.status.value}/${this.level.value}.`,
+        );
+
+      case 'GOVERNMENT_ID':
+        if (this.isPending()) {
+          if (this.hasGovernmentIdVerification()) {
+            throw new VerificationInvariantException(
+              'Initial GOVERNMENT_ID evidence is already accepted.',
+            );
+          }
+
+          return;
+        }
+
+        if (
+          this.isMemberVerified() &&
+          this.hasGovernmentIdVerification() &&
+          this.isActive()
+        ) {
+          return;
+        }
+
+        throw new VerificationInvariantException(
+          `GOVERNMENT_ID evidence cannot be approved in the current verification state ${this.status.value}/${this.level.value}.`,
+        );
+
+      case 'DRIVER_LICENSE':
+        if (this.isPending()) {
+          if (this.hasDriverLicenseVerification()) {
+            throw new VerificationInvariantException(
+              'Initial DRIVER_LICENSE evidence is already accepted.',
+            );
+          }
+
+          return;
+        }
+
+        if (
+          this.isMemberVerified() &&
+          this.isActive() &&
+          !this.hasDriverLicenseVerification()
+        ) {
+          return;
+        }
+
+        throw new VerificationInvariantException(
+          `DRIVER_LICENSE evidence cannot be approved in the current verification state ${this.status.value}/${this.level.value}.`,
+        );
+
+      default:
+        return this.assertNeverVerificationRequestType(type);
+    }
+  }
+
+  // ===========================================================================
+  // Approved Evidence — Apply
+  // ===========================================================================
+
+  /**
+   * Applies evidence accepted by an approved VerificationRequest.
    *
-   * It does not grant Verification or change Verification level.
+   * This operation changes evidence state only.
    *
-   * VerificationEntity controls whether the evidence itself may be accepted
-   * in the current lifecycle context.
+   * It does not grant aggregate Verification or change Verification level.
+   *
+   * Initial evidence:
+   * - records the first accepted evidence timestamp.
+   *
+   * Replacement evidence:
+   * - updates the accepted evidence timestamp;
+   * - preserves the existing MEMBER verification;
+   * - preserves memberVerifiedAt;
+   * - does not change Verification status or level.
+   *
+   * The approved VerificationRequest retains the Asset reference associated
+   * with the accepted evidence submission.
    */
   private applyApprovedEvidence(
     request: VerificationRequestEntity,
@@ -1602,11 +1333,21 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
 
     switch (type) {
       case 'PROFILE_PHOTO':
-        this.verification.verifyProfilePhoto(approvedAt);
+        if (this.isMemberVerified()) {
+          this.verification.acceptProfilePhotoReplacement(approvedAt);
+        } else {
+          this.verification.verifyProfilePhoto(approvedAt);
+        }
+
         return;
 
       case 'GOVERNMENT_ID':
-        this.verification.verifyGovernmentId(approvedAt);
+        if (this.isMemberVerified()) {
+          this.verification.acceptGovernmentIdReplacement(approvedAt);
+        } else {
+          this.verification.verifyGovernmentId(approvedAt);
+        }
+
         return;
 
       case 'DRIVER_LICENSE':
@@ -1622,15 +1363,6 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
   // Verification Grant Guards
   // ===========================================================================
 
-  /**
-   * Ensures the supplied request is a valid approved MEMBER request and that
-   * the request itself has produced the corresponding accepted MEMBER
-   * evidence.
-   *
-   * This prevents an unrelated approved MEMBER request from being used to
-   * grant Verification merely because another request has already established
-   * sufficient aggregate-level evidence.
-   */
   private ensureApprovedMemberVerificationRequest(
     request: VerificationRequestEntity,
   ): void {
@@ -1671,10 +1403,6 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
     }
   }
 
-  /**
-   * Ensures the supplied request is a valid approved DRIVER request and that
-   * the request itself has produced accepted driver-license evidence.
-   */
   private ensureApprovedDriverVerificationRequest(
     request: VerificationRequestEntity,
   ): void {
@@ -1711,9 +1439,6 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
   // Exhaustiveness Guard
   // ===========================================================================
 
-  /**
-   * Exhaustiveness guard for VerificationRequestType.
-   */
   private assertNeverVerificationRequestType(type: never): never {
     throw new VerificationInvariantException(
       `Unsupported verification request type: ${String(type)}.`,
@@ -1724,31 +1449,6 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
   // Verification Event Recording
   // ===========================================================================
 
-  /**
-   * Records VerificationApprovedEvent only when the aggregate actually
-   * advances its Verification status or level.
-   *
-   * This is important for progressive verification.
-   *
-   * Request approval:
-   *
-   *     VERIFIED / MEMBER
-   *         +
-   *     DRIVER request APPROVED
-   *
-   * does NOT emit VerificationApprovedEvent yet because the level has not
-   * changed.
-   *
-   * Only:
-   *
-   *     grantDriverVerification()
-   *
-   * changes:
-   *
-   *     MEMBER -> DRIVER
-   *
-   * and therefore emits VerificationApprovedEvent.
-   */
   private recordVerificationApprovalIfChanged(
     previousStatus: VerificationStatus,
     previousLevel: VerificationLevel,
@@ -1758,7 +1458,6 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
     correlationId: string,
   ): void {
     const statusChanged = !previousStatus.equals(this.status);
-
     const levelChanged = !previousLevel.equals(this.level);
 
     if (!statusChanged && !levelChanged) {
@@ -1798,18 +1497,10 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
   // Correlation Guards
   // ===========================================================================
 
-  /**
-   * Instance wrapper retained for aggregate readability.
-   *
-   * The actual validation is static because it does not depend on `this`.
-   */
   private ensureCorrelationId(correlationId: string): void {
     VerificationAggregate.ensureCorrelationIdValue(correlationId);
   }
 
-  /**
-   * Correlation validation has no instance state and therefore is static.
-   */
   private static ensureCorrelationIdValue(correlationId: string): void {
     if (
       typeof correlationId !== 'string' ||
@@ -1825,22 +1516,12 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
   // Date Guards
   // ===========================================================================
 
-  /**
-   * Validates a Date value.
-   *
-   * This method does not access aggregate state.
-   */
   private static ensureValidDate(date: Date, message: string): void {
     if (!(date instanceof Date) || !Number.isFinite(date.getTime())) {
       throw new VerificationInvariantException(message);
     }
   }
 
-  /**
-   * Validates an optional expiration timestamp.
-   *
-   * If no expiration is supplied, no validation is required.
-   */
   private static ensureExpirationAfter(
     verifiedAt: Date,
     expiresAt: Date | undefined,

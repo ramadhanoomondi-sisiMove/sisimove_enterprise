@@ -112,6 +112,8 @@
 //     set preference
 //     enableAll
 //     disableAll
+//     enableSecurity / disableSecurity
+//     enableOperations / disableOperations
 //     etc.
 //
 // Repository reads must never accidentally produce domain events.
@@ -168,6 +170,11 @@
 //
 // Those decisions belong to the aggregate, domain policy, application
 // service, or authorization boundary.
+//
+// In particular, preference flags must not be treated as permission to
+// suppress mandatory security, safety, or essential transactional alerts.
+// That decision belongs to the notification policy/application layer, not
+// this persistence repository.
 //
 // -----------------------------------------------------------------------------
 //
