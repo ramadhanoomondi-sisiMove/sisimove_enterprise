@@ -9,7 +9,8 @@
 // The public Journey boundary composes:
 // - Journey-owned public journey data;
 // - public Traveller Profile data;
-// - public Trust data.
+// - public Trust data;
+// - active Commercial booking commission preview.
 //
 // Internal Journey identifiers, providerPublicId, lifecycle timestamps,
 // aggregate version, persistence identifiers, and other operational fields
@@ -22,6 +23,11 @@
 // - Journey discovery surfaces.
 //
 // It does not contain mutation-specific fields or domain behavior.
+//
+// Commission boundary:
+// - bookingCommission is a public preview of the active BOOKING commission;
+// - it is not an actual booking commission assessment;
+// - the Commercial domain remains authoritative when a booking is created.
 // -----------------------------------------------------------------------------
 
 import type { JourneyProvider } from "./journey-provider";
@@ -32,6 +38,7 @@ import type { JourneyCapacity } from "./journey-capacity";
 import type { JourneyPricing } from "./journey-pricing";
 import type { JourneyPreferences } from "./journey-preferences";
 import type { JourneyAsset } from "./journey-asset";
+import type { JourneyBookingCommission } from "./journey-booking-commission";
 
 // -----------------------------------------------------------------------------
 // Public Journey
@@ -78,6 +85,18 @@ export interface PublicJourney {
    * Journey pricing.
    */
   readonly pricing: JourneyPricing;
+
+  /**
+   * Preview of the active Commercial booking commission.
+   *
+   * This allows members to understand the estimated commission and
+   * indicative total payable before creating a booking.
+   *
+   * The actual commission is assessed by the Commercial domain during
+   * booking creation using the authoritative booking amount and applicable
+   * commission rule.
+   */
+  readonly bookingCommission: JourneyBookingCommission;
 
   /**
    * Optional Journey preferences.

@@ -8,7 +8,7 @@
 // individual model files responsible for their own contracts.
 //
 // Consumers should import Journey models from this barrel rather than reaching
-// into numbered implementation files.
+// into individual implementation files.
 //
 // -----------------------------------------------------------------------------
 
@@ -68,6 +68,10 @@ export type {
 export type {
   JourneyPricing,
 } from "./journey-pricing";
+
+export type {
+  JourneyBookingCommission,
+} from "./journey-booking-commission";
 
 export type {
   JourneyPreferences,

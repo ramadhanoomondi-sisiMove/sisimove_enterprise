@@ -1,104 +1,5 @@
-// src/domains/journey/application/query-handlers/public/get-public-journeys.query-handler.ts
-
 // -----------------------------------------------------------------------------
 // sisiMove — Get Public Journeys Query Handler
-// -----------------------------------------------------------------------------
-//
-// Application-layer composition boundary for public Journey marketplace
-// discovery.
-//
-// Responsibilities:
-// - retrieve publicly discoverable Journeys from the Journey repository;
-// - project Journey domain state into the public marketplace representation;
-// - enrich the Journey with public Traveller and Trust information;
-// - resolve public Asset references;
-// - pass supported marketplace discovery filters to the Journey repository.
-//
-// -----------------------------------------------------------------------------
-// Public Visibility
-// -----------------------------------------------------------------------------
-//
-// Public visibility is enforced exclusively by the Journey repository public
-// read boundary:
-//
-//   findPublicJourneys()
-//   findPublicJourneyByPublicId()
-//
-// A Journey is publicly discoverable only when BOTH conditions are satisfied:
-//
-//   1. its lifecycle status is marketplace-visible;
-//   2. its scheduled departure time has not elapsed.
-//
-// Therefore:
-//
-//   marketplace-visible status
-//   AND
-//   departureAt > now
-//   =
-//   publicly discoverable
-//
-// The handler deliberately does NOT reproduce these visibility rules.
-//
-// In particular, the handler does not:
-//
-// - inspect Journey status;
-// - compare departureAt with the current time;
-// - filter CANCELLED Journeys;
-// - filter EXPIRED Journeys;
-// - filter departed PUBLISHED Journeys;
-// - apply a second marketplace visibility predicate.
-//
-// The repository is the single public-read visibility boundary.
-//
-// This applies equally to:
-//
-//   GET /journeys/public
-//   GET /journeys/search
-//   GET /journeys/:journeyPublicId
-//
-// A Journey whose departure time has elapsed is therefore not returned from
-// the public marketplace even if its persisted lifecycle status is still
-// PUBLISHED.
-//
-// EXPIRED and CANCELLED Journeys are likewise never returned.
-//
-// Provider-owned Journey history is a separate read boundary and is not
-// governed by this handler.
-//
-// -----------------------------------------------------------------------------
-// Marketplace Filters
-// -----------------------------------------------------------------------------
-//
-// Public Journey collection discovery supports:
-//
-//   - from
-//   - to
-//   - date
-//   - minPrice
-//   - maxPrice
-//
-// Price filters represent the Journey's OFFERED PRICE PER PASSENGER SEAT.
-//
-// Currency:
-//
-//   KES
-//
-// Price boundaries are inclusive:
-//
-//   minPrice <= pricePerSeat <= maxPrice
-//
-// The handler does not perform marketplace visibility filtering itself.
-// It simply passes caller-supplied discovery constraints to the repository,
-// which remains responsible for the public-read boundary.
-//
-// When a public Journey is requested directly by publicId, collection filters
-// are intentionally ignored. Public detail remains governed only by the
-// public Journey visibility boundary.
-//
-// -----------------------------------------------------------------------------
-
-// -----------------------------------------------------------------------------
-// NestJS
 // -----------------------------------------------------------------------------
 
 import { Inject, Injectable } from '@nestjs/common';
@@ -133,6 +34,18 @@ import {
   PublicJourneyMapper,
   type PublicJourneyProjection,
 } from '../../mappers/public-journey.mapper';
+
+// -----------------------------------------------------------------------------
+// Commercial
+// -----------------------------------------------------------------------------
+
+import { COMMERCIAL_COMMISSION_RULE_TOKENS } from '../../../../commercial/application/commercial-commission-rule.tokens';
+
+import { GetActiveCommercialCommissionRuleQuery } from '../../../../commercial/application/queries/get-active-commercial-commission-rule.query';
+
+import type { CommercialCommissionRuleAggregate } from '../../../../commercial/domain/aggregates/commercial-commission-rule.aggregate';
+
+import { CommercialCommissionType } from '../../../../commercial/domain/value-objects/commercial-commission-type.vo';
 
 // -----------------------------------------------------------------------------
 // Asset
@@ -179,6 +92,24 @@ export interface PublicJourneyProvider {
 }
 
 // -----------------------------------------------------------------------------
+// Booking Commission Preview
+// -----------------------------------------------------------------------------
+
+/**
+ * Indicative booking commission displayed in the public marketplace.
+ *
+ * This is a pricing preview, not a persisted Commercial commission
+ * assessment. The authoritative assessment is created during booking.
+ */
+export interface PublicJourneyBookingCommission {
+  readonly commissionRulePublicId: string;
+  readonly percentage: string;
+  readonly amount: number;
+  readonly totalAmount: number;
+  readonly currency: string;
+}
+
+// -----------------------------------------------------------------------------
 // Public Journey Response
 // -----------------------------------------------------------------------------
 
@@ -190,19 +121,13 @@ export interface PublicJourneyProvider {
  */
 export interface PublicJourneyResponse extends PublicJourneyProjection {
   readonly provider: PublicJourneyProvider;
+  readonly bookingCommission: PublicJourneyBookingCommission;
 }
 
 // -----------------------------------------------------------------------------
 // Public Journey Repository Filters
 // -----------------------------------------------------------------------------
 
-/**
- * Repository-facing public Journey discovery filters.
- *
- * These filters narrow an already-publicly-discoverable Journey collection.
- *
- * Price values represent the offered price per passenger seat in KES.
- */
 interface PublicJourneyRepositoryFilters {
   readonly from?: string;
   readonly to?: string;
@@ -243,6 +168,12 @@ export class GetPublicJourneysQueryHandler implements QueryHandler<
       GetPublicAssetReferenceQuery,
       PublicAssetReference
     >,
+
+    @Inject(COMMERCIAL_COMMISSION_RULE_TOKENS.QUERY_HANDLERS.GET_ACTIVE)
+    private readonly getActiveCommercialCommissionRuleHandler: QueryHandler<
+      GetActiveCommercialCommissionRuleQuery,
+      CommercialCommissionRuleAggregate
+    >,
   ) {}
 
   // ===========================================================================
@@ -258,8 +189,24 @@ export class GetPublicJourneysQueryHandler implements QueryHandler<
       return [];
     }
 
+    // -------------------------------------------------------------------------
+    // Resolve Commercial Booking Rule Once
+    // -------------------------------------------------------------------------
+
+    // All Journeys in this response use the currently active BOOKING rule.
+    // No commission assessment is created or persisted here.
+
+    const bookingCommissionRule =
+      await this.getActiveCommercialCommissionRuleHandler.execute(
+        new GetActiveCommercialCommissionRuleQuery(
+          CommercialCommissionType.create('BOOKING'),
+        ),
+      );
+
     return Promise.all(
-      journeys.map((journey) => this.composePublicJourney(journey)),
+      journeys.map((journey) =>
+        this.composePublicJourney(journey, bookingCommissionRule),
+      ),
     );
   }
 
@@ -267,37 +214,6 @@ export class GetPublicJourneysQueryHandler implements QueryHandler<
   // Journey Retrieval
   // ===========================================================================
 
-  /**
-   * Retrieve only Journeys that are currently eligible for public marketplace
-   * discovery.
-   *
-   * Collection and detail deliberately use the same repository-level public
-   * visibility boundary.
-   *
-   * Therefore:
-   *
-   *   GET /journeys/public
-   *   GET /journeys/search
-   *   GET /journeys/:journeyPublicId
-   *
-   * cannot accidentally apply different public visibility rules.
-   *
-   * The repository is responsible for enforcing BOTH public visibility
-   * conditions:
-   *
-   *   1. marketplace-visible lifecycle status;
-   *   2. departureAt > now.
-   *
-   * Consequently, the repository excludes:
-   *
-   *   - DRAFT
-   *   - COMPLETED
-   *   - CANCELLED
-   *   - EXPIRED
-   *   - marketplace-visible Journeys whose departure time has elapsed
-   *
-   * The handler intentionally performs none of these checks itself.
-   */
   private async findPublicJourneys(
     query: GetPublicJourneysQuery,
   ): Promise<readonly JourneyEntity[]> {
@@ -332,19 +248,9 @@ export class GetPublicJourneysQueryHandler implements QueryHandler<
   // Public Composition
   // ===========================================================================
 
-  /**
-   * Compose the complete public marketplace representation.
-   *
-   * Journey owns Journey data.
-   * Traveller owns the public Traveller profile.
-   * Trust owns the public Trust profile.
-   * Asset owns public Asset visibility and delivery.
-   *
-   * The application layer composes those independent read models into the
-   * public Journey marketplace representation.
-   */
   private async composePublicJourney(
     journey: JourneyEntity,
+    bookingCommissionRule: CommercialCommissionRuleAggregate,
   ): Promise<PublicJourneyResponse> {
     const providerPublicId = journey.providerPublicId.value;
 
@@ -396,28 +302,80 @@ export class GetPublicJourneysQueryHandler implements QueryHandler<
         traveller,
         trust,
       },
+
+      // -----------------------------------------------------------------------
+      // Booking Commission Preview
+      // -----------------------------------------------------------------------
+
+      bookingCommission: this.calculateBookingCommissionPreview(
+        publicJourney,
+        bookingCommissionRule,
+      ),
     };
+  }
+
+  // ===========================================================================
+  // Booking Commission Preview
+  // ===========================================================================
+
+  /**
+   * Calculate the indicative booking commission using the active Commercial
+   * BOOKING rule.
+   *
+   * This method does not create or persist a CommercialBookingCommission.
+   * The actual assessment remains part of the booking workflow.
+   */
+  private calculateBookingCommissionPreview(
+    journey: PublicJourneyProjection,
+    rule: CommercialCommissionRuleAggregate,
+  ): PublicJourneyBookingCommission {
+    const baseAmount = journey.pricing.amount;
+    const percentage = rule.percentage.value;
+    const percentageNumber = Number(percentage);
+
+    if (!Number.isFinite(baseAmount) || baseAmount < 0) {
+      throw new Error(
+        `Invalid Journey base pricing amount for Journey "${journey.publicId}".`,
+      );
+    }
+
+    if (
+      !Number.isFinite(percentageNumber) ||
+      percentageNumber < 0 ||
+      percentageNumber > 100
+    ) {
+      throw new Error(
+        `Invalid active Commercial BOOKING commission percentage: ${percentage.toString()}.`,
+      );
+    }
+
+    const commissionAmount = this.roundMoney(
+      baseAmount * (percentageNumber / 100),
+    );
+
+    const totalAmount = this.roundMoney(baseAmount + commissionAmount);
+
+    return {
+      commissionRulePublicId: rule.publicId.value,
+      percentage: percentage.toString(),
+      amount: commissionAmount,
+      totalAmount,
+      currency: journey.pricing.currency,
+    };
+  }
+
+  // ===========================================================================
+  // Monetary Rounding
+  // ===========================================================================
+
+  private roundMoney(amount: number): number {
+    return Math.round((amount + Number.EPSILON) * 100) / 100;
   }
 
   // ===========================================================================
   // Vehicle Asset Composition
   // ===========================================================================
 
-  /**
-   * Resolve the vehicle's opaque Asset public identifier through the Asset
-   * bounded context.
-   *
-   * Journey never constructs the Asset URL and never accesses Asset
-   * persistence or physical storage directly.
-   *
-   * A Journey without a vehicle Asset remains valid and receives:
-   *
-   *   asset: null
-   *
-   * A referenced Asset that cannot be publicly resolved is allowed to
-   * propagate the Asset application's public-reference exception rather than
-   * silently returning an invalid public Asset reference.
-   */
   private async resolveVehicleAsset(
     assetPublicId: string | null,
   ): Promise<PublicAssetReference | null> {

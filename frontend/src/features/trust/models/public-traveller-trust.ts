@@ -1,3 +1,6 @@
+
+// -----------------------------------------------------------------------------
+// Path: src/features/trust/models/public-traveller-trust.ts
 // -----------------------------------------------------------------------------
 // sisiMove — Public Traveller Trust
 // -----------------------------------------------------------------------------
@@ -26,8 +29,6 @@
 // The public model is therefore a presentation/read contract rather than a
 // persistence model.
 //
-// -----------------------------------------------------------------------------
-//
 // Public composition:
 //
 // PublicTravellerTrust
@@ -42,14 +43,7 @@
 import type { PublicTrustBadge } from "./public-trust-badge";
 
 // -----------------------------------------------------------------------------
-// Public verification level
-// -----------------------------------------------------------------------------
-//
-// These values intentionally mirror the semantic public meaning of the
-// backend TrustVerificationLevel enum.
-//
-// The frontend must not import Prisma/backend enums directly.
-//
+// Public Verification Level
 // -----------------------------------------------------------------------------
 
 export type PublicTrustVerificationLevel =
@@ -66,9 +60,8 @@ export interface PublicTravellerTrust {
   /**
    * Current public verification level of the traveller.
    *
-   * This allows marketplace surfaces to communicate the strength of the
-   * traveller's verification without exposing the underlying verification
-   * workflow or evidence.
+   * This communicates the strength of the traveller's verification without
+   * exposing the underlying verification workflow or evidence.
    */
   verificationLevel: PublicTrustVerificationLevel;
 
@@ -87,9 +80,6 @@ export interface PublicTravellerTrust {
 
   /**
    * Number of completed journeys represented by the trust projection.
-   *
-   * This is intentionally a trust-facing statistic rather than a direct
-   * exposure of the entire Traveller Profile statistics model.
    */
   completedJourneys: number;
 
@@ -99,5 +89,5 @@ export interface PublicTravellerTrust {
    * Revoked/inactive badge assignments must not be included by the public
    * read boundary.
    */
-  badges: PublicTrustBadge[];
+  badges: readonly PublicTrustBadge[];
 }

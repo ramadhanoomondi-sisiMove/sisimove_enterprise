@@ -11,7 +11,7 @@
 // - render the supplied notification collection;
 // - render the empty state when the collection contains no notifications;
 // - delegate individual notification rendering to NotificationItem;
-// - provide a responsive collection-level layout.
+// - provide a responsive, vertically scrollable collection layout.
 //
 // Non-responsibilities:
 // - notification fetching;
@@ -30,6 +30,13 @@
 // The parent owns notification data. This component deliberately does not
 // execute a notification query, allowing compact surfaces such as
 // NotificationPanel to control their own result set and pagination/limit.
+//
+// Scrolling:
+//
+// - the collection scrolls vertically when its content exceeds its height;
+// - the parent can override the maximum height using className;
+// - the scrollbar remains inside the notification list;
+// - horizontal overflow is prevented.
 //
 // -----------------------------------------------------------------------------
 
@@ -99,16 +106,22 @@ export function NotificationList({
 }: NotificationListProps) {
   return (
     <div
+      {...props}
       className={cn(
+        'relative',
         'w-full',
         'min-w-0',
+        'max-h-[calc(100vh-12rem)]',
+        'overflow-x-hidden',
+        'overflow-y-auto',
+        'overscroll-contain',
+        'scrollbar-thin',
+        'scrollbar-thumb-[var(--border)]',
+        'scrollbar-track-transparent',
         className,
       )}
-      {...props}
     >
-      <NotificationCollection
-        notifications={notifications}
-      />
+      <NotificationCollection notifications={notifications} />
     </div>
   );
 }

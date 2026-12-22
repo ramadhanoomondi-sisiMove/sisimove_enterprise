@@ -37,6 +37,18 @@ import { JourneyPublicId } from '../../../domain/value-objects/journey-public-id
 import { JOURNEY_TOKENS } from '../../journey.tokens';
 
 // -----------------------------------------------------------------------------
+// Commercial — Commission Rule
+// -----------------------------------------------------------------------------
+
+import { COMMERCIAL_COMMISSION_RULE_TOKENS } from '../../../../commercial/application/commercial-commission-rule.tokens';
+
+import { GetActiveCommercialCommissionRuleQuery } from '../../../../commercial/application/queries';
+
+import { CommercialCommissionType } from '../../../../commercial/domain/value-objects/commercial-commission-type.vo';
+
+import type { GetActiveCommercialCommissionRuleHandler } from '../../../../commercial/application/query-handlers';
+
+// -----------------------------------------------------------------------------
 // Journey Boarding — Aggregate
 // -----------------------------------------------------------------------------
 
@@ -89,24 +101,32 @@ import { JourneyBoardingEventType } from '../../../../journey-boarding/domain/va
 /**
  * Publishes a Journey and initializes its physical boarding workflow.
  *
+ * Commercial publication requirement:
+ *
+ * A Journey cannot be published unless an active BOOKING commission rule
+ * exists in the Commercial bounded context.
+ *
+ * The commission rule remains owned by Commercial.
+ *
+ * This handler does not create a CommercialBookingCommission because no
+ * booking exists at publication time.
+ *
  * Transactional workflow:
  *
- * 1. Load the Journey.
- * 2. Publish the Journey.
- * 3. Create a Journey Boarding aggregate.
- * 4. Create and attach the provider participant in EXPECTED status.
- * 5. Open boarding: NOT_STARTED -> BOARDING.
- * 6. Record BOARDING_OPENED history.
- * 7. Board the provider: EXPECTED -> BOARDED.
- * 8. Record PROVIDER_BOARDED history.
- * 9. Persist the Journey Boarding aggregate.
+ * 1. Resolve the active BOOKING commission rule.
+ * 2. Start the Journey publication transaction.
+ * 3. Load the Journey.
+ * 4. Publish and persist the Journey.
+ * 5. Create the Journey Boarding aggregate.
+ * 6. Create and attach the provider participant.
+ * 7. Open boarding.
+ * 8. Record BOARDING_OPENED history.
+ * 9. Board the provider.
+ * 10. Record PROVIDER_BOARDED history.
+ * 11. Persist the Journey Boarding aggregate.
  *
- * All repository operations must use the transaction-scoped Prisma client
- * supplied by PrismaTransactionContext.
- *
- * If any operation fails, the Prisma transaction rolls back.
+ * Journey publication and boarding initialization remain atomic.
  */
-
 @Injectable()
 export class PublishJourneyHandler implements CommandHandler<
   PublishJourneyCommand,
@@ -123,6 +143,9 @@ export class PublishJourneyHandler implements CommandHandler<
     @Inject(JOURNEY_BOARDING_TOKENS.REPOSITORY)
     private readonly journeyBoardingRepository: JourneyBoardingRepository,
 
+    @Inject(COMMERCIAL_COMMISSION_RULE_TOKENS.QUERY_HANDLERS.GET_ACTIVE)
+    private readonly getActiveCommissionRuleHandler: GetActiveCommercialCommissionRuleHandler,
+
     private readonly unitOfWork: PrismaUnitOfWork,
   ) {}
 
@@ -131,9 +154,43 @@ export class PublishJourneyHandler implements CommandHandler<
   // ===========================================================================
 
   public async execute(command: PublishJourneyCommand): Promise<void> {
+    // -------------------------------------------------------------------------
+    // 1. Resolve Active Booking Commission Rule
+    // -------------------------------------------------------------------------
+    //
+    // Resolve this before entering the Journey transaction.
+    //
+    // Commercial owns the commission policy. Journey only verifies that the
+    // required policy is available for publication.
+    // -------------------------------------------------------------------------
+
+    const bookingCommissionType = CommercialCommissionType.create('BOOKING');
+
+    const bookingCommissionRule =
+      await this.getActiveCommissionRuleHandler.execute(
+        new GetActiveCommercialCommissionRuleQuery(bookingCommissionType),
+      );
+
+    // Explicitly validate the rule at the publication timestamp.
+    //
+    // The active-rule query already resolves an active and effective rule,
+    // but this check protects the publication boundary as well.
+
+    const publishedAt = command.publishedAt ?? new Date();
+
+    if (!bookingCommissionRule.canAssess(publishedAt)) {
+      throw new Error(
+        'An effective BOOKING commission rule is required to publish a Journey.',
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. Publish Journey and Initialize Boarding Atomically
+    // -------------------------------------------------------------------------
+
     await this.unitOfWork.execute(async () => {
       // -----------------------------------------------------------------------
-      // 1. Load Journey
+      // 2.1 Load Journey
       // -----------------------------------------------------------------------
 
       const journeyPublicId = new JourneyPublicId(command.journeyPublicId);
@@ -146,17 +203,15 @@ export class PublishJourneyHandler implements CommandHandler<
       }
 
       // -----------------------------------------------------------------------
-      // 2. Publish Journey
+      // 2.2 Publish Journey
       // -----------------------------------------------------------------------
-
-      const publishedAt = command.publishedAt ?? new Date();
 
       journey.publish(command.correlationId, command.causationId, publishedAt);
 
       await this.journeyRepository.save(journey);
 
       // -----------------------------------------------------------------------
-      // 3. Prepare Boarding Identity
+      // 2.3 Prepare Boarding Identity
       // -----------------------------------------------------------------------
 
       const boardingPublicId = new JourneyBoardingPublicId();
@@ -183,7 +238,7 @@ export class PublishJourneyHandler implements CommandHandler<
       );
 
       // -----------------------------------------------------------------------
-      // 4. Create Boarding Entity and Aggregate
+      // 2.4 Create Boarding Entity and Aggregate
       // -----------------------------------------------------------------------
 
       const boardingEntity = JourneyBoardingEntity.create({
@@ -200,7 +255,7 @@ export class PublishJourneyHandler implements CommandHandler<
       );
 
       // -----------------------------------------------------------------------
-      // 5. Create Provider Participant
+      // 2.5 Create Provider Participant
       // -----------------------------------------------------------------------
 
       const providerParticipant = JourneyBoardingParticipantEntity.create({
@@ -215,7 +270,7 @@ export class PublishJourneyHandler implements CommandHandler<
       boardingAggregate.addParticipant(providerParticipant);
 
       // -----------------------------------------------------------------------
-      // 6. Open Boarding
+      // 2.6 Open Boarding
       // -----------------------------------------------------------------------
 
       boardingAggregate.open(
@@ -225,11 +280,7 @@ export class PublishJourneyHandler implements CommandHandler<
       );
 
       // -----------------------------------------------------------------------
-      // 7. Record Successful Boarding Opening
-      // -----------------------------------------------------------------------
-      //
-      // This historical event is created only after open() succeeds.
-      // It is stored on the aggregate for repository persistence.
+      // 2.7 Record Boarding Opened
       // -----------------------------------------------------------------------
 
       const boardingOpenedEvent = JourneyBoardingEventEntity.create({
@@ -241,7 +292,7 @@ export class PublishJourneyHandler implements CommandHandler<
       boardingAggregate.addBoardingEvent(boardingOpenedEvent);
 
       // -----------------------------------------------------------------------
-      // 8. Board Provider
+      // 2.8 Board Provider
       // -----------------------------------------------------------------------
 
       boardingAggregate.boardProvider(
@@ -251,11 +302,7 @@ export class PublishJourneyHandler implements CommandHandler<
       );
 
       // -----------------------------------------------------------------------
-      // 9. Record Successful Provider Boarding
-      // -----------------------------------------------------------------------
-      //
-      // This historical event is created only after boardProvider() succeeds.
-      // The member identity identifies the provider who was boarded.
+      // 2.9 Record Provider Boarded
       // -----------------------------------------------------------------------
 
       const providerBoardedEvent = JourneyBoardingEventEntity.create({
@@ -268,11 +315,7 @@ export class PublishJourneyHandler implements CommandHandler<
       boardingAggregate.addBoardingEvent(providerBoardedEvent);
 
       // -----------------------------------------------------------------------
-      // 10. Persist Completed Boarding Setup
-      // -----------------------------------------------------------------------
-      //
-      // Persist the boarding entity, participant and historical events together.
-      // If this operation fails, the surrounding transaction must roll back.
+      // 2.10 Persist Boarding Aggregate
       // -----------------------------------------------------------------------
 
       await this.journeyBoardingRepository.save(boardingAggregate);

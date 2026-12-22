@@ -1,3 +1,4 @@
+
 // -----------------------------------------------------------------------------
 // sisiMove — Journey Create Price
 // -----------------------------------------------------------------------------
@@ -5,10 +6,10 @@
 // Presentation-only creation step for collecting Journey pricing.
 //
 // Responsibilities:
-// - collect the passenger cost-sharing amount;
+// - collect the passenger cost-sharing amount per seat;
 // - collect the currency;
 // - emit primitive string values through onChange;
-// - render the existing Journey pricing fields.
+// - explain that the entered amount is the base passenger contribution.
 //
 // The parent JourneyCreateForm owns:
 // - amount validation and numeric conversion;
@@ -20,17 +21,29 @@
 // Amount intentionally remains a string here. This prevents presentation
 // concerns such as incomplete decimal input from being converted prematurely.
 //
-// The Journey pricing model is amount + currency. This component does not
-// calculate totals, fees, commissions, or provider income.
+// Pricing boundary:
+// - the provider enters the base cost-sharing amount per seat;
+// - booking commission is configured and managed by the Commercial domain;
+// - the public Journey projection displays the applicable commission preview;
+// - this component does not calculate commissions, booking totals, or fees.
+//
 // -----------------------------------------------------------------------------
 
 import { Input } from "@/components/ui/input";
 import { cn } from "@/foundation/utils/cn";
 
+// -----------------------------------------------------------------------------
+// Values
+// -----------------------------------------------------------------------------
+
 export interface JourneyCreatePriceValues {
   readonly amount: string;
   readonly currency: string;
 }
+
+// -----------------------------------------------------------------------------
+// Props
+// -----------------------------------------------------------------------------
 
 export interface JourneyCreatePriceProps {
   readonly values: JourneyCreatePriceValues;
@@ -41,6 +54,10 @@ export interface JourneyCreatePriceProps {
   readonly disabled?: boolean;
   readonly className?: string;
 }
+
+// -----------------------------------------------------------------------------
+// Component
+// -----------------------------------------------------------------------------
 
 export function JourneyCreatePrice({
   values,
@@ -53,6 +70,10 @@ export function JourneyCreatePrice({
       aria-labelledby="journey-create-price-title"
       className={cn("space-y-6", className)}
     >
+      {/* ------------------------------------------------------------------- */}
+      {/* Heading */}
+      {/* ------------------------------------------------------------------- */}
+
       <div className="space-y-1">
         <h2
           id="journey-create-price-title"
@@ -62,9 +83,13 @@ export function JourneyCreatePrice({
         </h2>
 
         <p className="text-sm text-[var(--foreground-secondary)]">
-          Set the cost-sharing amount for one passenger seat.
+          Set the base cost-sharing amount for one passenger seat.
         </p>
       </div>
+
+      {/* ------------------------------------------------------------------- */}
+      {/* Pricing Fields */}
+      {/* ------------------------------------------------------------------- */}
 
       <div className="space-y-5">
         <Input
@@ -77,7 +102,7 @@ export function JourneyCreatePrice({
           inputMode="decimal"
           disabled={disabled}
           autoComplete="off"
-          helperText="Enter the amount passengers contribute for one seat."
+          helperText="Enter the base amount passengers contribute for one seat."
           fullWidth
         />
 
@@ -92,6 +117,22 @@ export function JourneyCreatePrice({
           autoComplete="off"
           fullWidth
         />
+      </div>
+
+      {/* ------------------------------------------------------------------- */}
+      {/* Commission Information */}
+      {/* ------------------------------------------------------------------- */}
+
+      <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-secondary)] p-4">
+        <p className="text-sm font-medium text-[var(--foreground)]">
+          About booking charges
+        </p>
+
+        <p className="mt-1 text-sm text-[var(--foreground-secondary)]">
+          The amount you enter is the base passenger contribution.
+          Any applicable booking commission is displayed separately
+          to passengers before they confirm their booking.
+        </p>
       </div>
     </section>
   );

@@ -16,6 +16,12 @@
 // lifecycle timestamps because those are relevant to authenticated Journey
 // management.
 //
+// Booking commission boundary:
+// - MyJourney does not expose the public booking commission preview;
+// - actual booking commission assessments belong to the Commercial domain;
+// - booking-specific financial information is available through the
+//   associated JourneyBooking projection.
+//
 // It does NOT include:
 // - internal database IDs;
 // - providerPublicId;
@@ -134,6 +140,9 @@ export interface MyJourney {
 
   /**
    * Bookings associated with this Journey.
+   *
+   * Booking-specific commission assessments and payment information
+   * are exposed through the JourneyBooking projection.
    */
   readonly bookings: readonly JourneyBooking[];
 

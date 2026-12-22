@@ -57,6 +57,7 @@ import { AssetsModule } from '../assets/assets.module';
 import { JourneyBoardingModule } from '../journey-boarding/journey-boarding.module';
 import { JourneyBookingModule } from '../journey-booking/journey-booking.module';
 import { MessagingModule } from '../messaging/messaging.module';
+import { CommercialModule } from '../commercial/commercial.module';
 // -----------------------------------------------------------------------------
 // Infrastructure
 // -----------------------------------------------------------------------------
@@ -195,6 +196,8 @@ import {
     // =========================================================================
 
     PrismaModule,
+
+    CommercialModule,
   ],
 
   // ===========================================================================

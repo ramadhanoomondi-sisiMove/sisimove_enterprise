@@ -99,7 +99,10 @@ import { Injectable } from '@nestjs/common';
 
 import { Prisma, type Asset as PrismaAsset } from '@prisma/client';
 
-import { PrismaService } from '../../../../../../infrastructure/database/prisma/prisma.service';
+import {
+  PrismaTransactionContext,
+  type PrismaClientLike,
+} from '../../../../../../infrastructure/database/prisma/prisma-transaction.context';
 
 // -----------------------------------------------------------------------------
 // Repository Contract
@@ -176,14 +179,27 @@ export class PrismaAssetRepository implements AssetRepository {
   // ===========================================================================
 
   /**
-   * Prisma access is provided through the application's NestJS-managed
-   * PrismaService.
+   * Resolves Prisma access through the ambient transaction context.
    *
-   * PrismaModule owns the lifecycle of PrismaService and exports it to
-   * consuming modules, allowing this repository to participate correctly in
-   * NestJS dependency injection.
+   * When a UnitOfWork is active, all Asset repository operations use the
+   * transaction-scoped Prisma client. Outside a UnitOfWork, the context falls
+   * back to the root PrismaService.
+   *
+   * Physical Asset upload is performed before verification approval. This
+   * repository transaction participation covers Asset metadata changes, such
+   * as changing visibility after approval; it does not perform or repeat file
+   * storage operations.
    */
-  public constructor(private readonly prisma: PrismaService) {}
+  public constructor(
+    private readonly transactionContext: PrismaTransactionContext,
+  ) {}
+
+  /**
+   * Returns the Prisma client appropriate for the current execution context.
+   */
+  private get prisma(): PrismaClientLike {
+    return this.transactionContext.getClient();
+  }
 
   // ===========================================================================
   // Persistence

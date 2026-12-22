@@ -1,3 +1,6 @@
+
+// -----------------------------------------------------------------------------
+// Path: src/features/trust/models/public-trust-badge.ts
 // -----------------------------------------------------------------------------
 // sisiMove — Public Trust Badge
 // -----------------------------------------------------------------------------
@@ -28,6 +31,40 @@
 // -----------------------------------------------------------------------------
 
 // -----------------------------------------------------------------------------
+// Public Trust Badge Type
+// -----------------------------------------------------------------------------
+
+export type PublicTrustBadgeType =
+  | "IDENTITY_VERIFIED"
+  | "PHONE_VERIFIED"
+  | "EXPERIENCED_PROVIDER"
+  | "EXPERIENCED_TRAVELLER"
+  | "RELIABLE_PROVIDER"
+  | "RELIABLE_TRAVELLER"
+  | "HIGHLY_RATED";
+
+// -----------------------------------------------------------------------------
+// Public Trust Badge Asset
+// -----------------------------------------------------------------------------
+
+export interface PublicTrustBadgeAsset {
+  /**
+   * Stable public Asset identifier.
+   */
+  publicId: string;
+
+  /**
+   * Safe renderable URL resolved by the public Asset boundary.
+   */
+  url: string;
+
+  /**
+   * Optional accessible alternative text.
+   */
+  alt: string | null;
+}
+
+// -----------------------------------------------------------------------------
 // Public Trust Badge
 // -----------------------------------------------------------------------------
 
@@ -49,11 +86,6 @@ export interface PublicTrustBadge {
 
   /**
    * Human-readable badge name.
-   *
-   * Example:
-   *
-   *     Identity verified
-   *     Reliable provider
    */
   name: string;
 
@@ -69,53 +101,4 @@ export interface PublicTrustBadge {
    * renderable representation before it reaches this model.
    */
   asset: PublicTrustBadgeAsset | null;
-}
-
-// -----------------------------------------------------------------------------
-// Public Trust Badge Type
-// -----------------------------------------------------------------------------
-//
-// These values correspond to TrustBadgeType in the backend.
-//
-// Keeping this type local to the frontend preserves the feature boundary and
-// prevents UI code from depending on backend/Prisma implementation details.
-//
-// -----------------------------------------------------------------------------
-
-export type PublicTrustBadgeType =
-  | "IDENTITY_VERIFIED"
-  | "PHONE_VERIFIED"
-  | "EXPERIENCED_PROVIDER"
-  | "EXPERIENCED_TRAVELLER"
-  | "RELIABLE_PROVIDER"
-  | "RELIABLE_TRAVELLER"
-  | "HIGHLY_RATED";
-
-// -----------------------------------------------------------------------------
-// Public Trust Badge Asset
-// -----------------------------------------------------------------------------
-//
-// Only information required to render the badge image belongs here.
-//
-// Storage-provider information, bucket names, object keys, ownership,
-// lifecycle state, internal Asset IDs, and other storage metadata remain
-// inside the Asset domain.
-//
-// -----------------------------------------------------------------------------
-
-export interface PublicTrustBadgeAsset {
-  /**
-   * Stable public Asset identifier.
-   */
-  publicId: string;
-
-  /**
-   * Safe renderable URL resolved by the public Asset boundary.
-   */
-  url: string;
-
-  /**
-   * Optional accessible alternative text.
-   */
-  alt: string | null;
 }

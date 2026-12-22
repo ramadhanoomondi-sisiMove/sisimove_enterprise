@@ -76,3 +76,7 @@ export type {
   JourneyGetSupportActionProps,
 } from './journey-get-support-action';
 
+
+export { JourneyProvider } from "./journey-provider";
+export type { JourneyProviderProps } from "./journey-provider";
+

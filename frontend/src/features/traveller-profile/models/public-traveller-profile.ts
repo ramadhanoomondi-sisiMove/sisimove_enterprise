@@ -32,6 +32,12 @@
 // The composition boundary is responsible for deciding which public
 // information is available on the Traveller Profile page.
 //
+// Publication invariant:
+//
+// - A traveller cannot publish a Journey without an approved profile photo.
+// - Therefore, a traveller included in this public profile composition must
+//   have a non-null avatar.
+//
 // It must not expose:
 //
 // - internal Identity identifiers;
@@ -51,14 +57,36 @@ import type { PublicTravellerTrust } from '@/features/trust/models/public-travel
 import type { PublicJourney } from '@/features/journey/models';
 
 // -----------------------------------------------------------------------------
+// Public Traveller Profile Traveller
+// -----------------------------------------------------------------------------
+
+/**
+ * Traveller projection used by the public profile composition.
+ *
+ * The underlying PublicTraveller model permits a nullable avatar because
+ * other contexts may retrieve a traveller before profile-photo approval.
+ *
+ * This public profile composition requires an avatar because its publication
+ * invariant guarantees an approved profile photo.
+ */
+export type PublicTravellerProfileTraveller = Omit<
+  PublicTraveller,
+  'avatar'
+> & {
+  avatar: NonNullable<PublicTraveller['avatar']>;
+};
+
+// -----------------------------------------------------------------------------
 // Public Traveller Profile
 // -----------------------------------------------------------------------------
 
 export interface PublicTravellerProfile {
   /**
    * Public Traveller Profile representation.
+   *
+   * The avatar is mandatory in this composition.
    */
-  traveller: PublicTraveller;
+  traveller: PublicTravellerProfileTraveller;
 
   /**
    * Public trust information for the traveller.

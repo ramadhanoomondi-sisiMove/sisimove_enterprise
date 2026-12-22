@@ -1,3 +1,8 @@
+
+import {
+  NotificationPanel,
+} from '@/components/notification/notification-panel';
+
 // -----------------------------------------------------------------------------
 // sisiMove — Notifications Page
 // -----------------------------------------------------------------------------
@@ -18,17 +23,22 @@
 // - notification business logic.
 //
 // NotificationPanel owns the notification collection query and supplies the
-// resulting collection to the presentation-only NotificationList component.
+// complete collection to the presentation-only NotificationList component.
+//
+// Display:
+//
+// - no compact notification limit;
+// - all notifications returned by the backend are displayed;
+// - NotificationList provides internal vertical scrolling;
+// - no backend pagination or API changes are required.
+//
 // -----------------------------------------------------------------------------
-
-import {
-  NotificationPanel,
-} from '@/components/notification/notification-panel';
 
 export default function NotificationsPage() {
   return (
     <main className="page-container py-6 sm:py-8">
       <div className="mx-auto max-w-3xl">
+        {/* Page Header */}
         <header className="mb-5">
           <h1 className="text-xl font-semibold tracking-tight text-[var(--foreground)] sm:text-2xl">
             Notifications
@@ -39,9 +49,12 @@ export default function NotificationsPage() {
           </p>
         </header>
 
-        <NotificationPanel />
+        {/* Complete Notification Collection */}
+        <NotificationPanel
+          unlimited
+          showViewAll={false}
+        />
       </div>
     </main>
   );
 }
-

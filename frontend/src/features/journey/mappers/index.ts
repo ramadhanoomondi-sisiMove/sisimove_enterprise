@@ -20,6 +20,9 @@ export type { JourneyCapacityResponse } from "./journey-capacity.mapper";
 export { JourneyPricingMapper } from "./journey-pricing.mapper";
 export type { JourneyPricingResponse } from "./journey-pricing.mapper";
 
+export { JourneyBookingCommissionMapper } from "./journey-booking-commission.mapper";
+export type { JourneyBookingCommissionResponse } from "./journey-booking-commission.mapper";
+
 export { JourneyPreferencesMapper } from "./journey-preferences.mapper";
 export type { JourneyPreferencesResponse } from "./journey-preferences.mapper";
 

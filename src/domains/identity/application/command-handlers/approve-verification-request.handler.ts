@@ -28,12 +28,14 @@
 // - approves the request through VerificationAggregate;
 // - resolves and validates the referenced Asset;
 // - changes visibility only for PROFILE_PHOTO;
-// - saves both aggregates inside one UnitOfWork;
-// - publishes aggregate domain events through the transactional outbox.
+// - assigns the approved photo to the matching TravellerProfile avatar;
+// - saves all changed aggregates inside one UnitOfWork;
+// - publishes Verification domain events through the transactional outbox.
 //
 // The handler does not construct or mutate VerificationRequestEntity directly,
-// modify Identity or TravellerProfile, send notifications, or perform storage
-// operations.
+// send notifications, or perform storage operations. TravellerProfile avatar
+// assignment is performed directly through its aggregate and repository; it
+// does not depend on an event consumer.
 // -----------------------------------------------------------------------------
 
 import { Inject, Injectable } from '@nestjs/common';
@@ -78,6 +80,19 @@ import {
   AssetVisibility,
 } from '../../../assets/domain/value-objects';
 
+// -----------------------------------------------------------------------------
+// Social — Traveller Profile
+// -----------------------------------------------------------------------------
+
+import { TRAVELLER_PROFILE_TOKENS } from '../../../social/application/traveller-profile.tokens';
+
+import type { TravellerProfileRepository } from '../../../social/domain/repositories/traveller-profile.repository';
+
+import {
+  AvatarAssetPublicId,
+  MemberPublicId,
+} from '../../../social/domain/value-objects';
+
 // =============================================================================
 // Handler
 // =============================================================================
@@ -94,6 +109,9 @@ export class ApproveVerificationRequestHandler implements CommandHandler<
     @Inject(ASSET_TOKENS.REPOSITORIES.ASSET)
     private readonly assetRepository: AssetRepository,
 
+    @Inject(TRAVELLER_PROFILE_TOKENS.REPOSITORY)
+    private readonly travellerProfileRepository: TravellerProfileRepository,
+
     @Inject(UNIT_OF_WORK)
     private readonly unitOfWork: UnitOfWork,
 
@@ -103,7 +121,8 @@ export class ApproveVerificationRequestHandler implements CommandHandler<
 
   /**
    * Approves one pending request and coordinates any permitted Asset
-   * visibility transition in the same UnitOfWork.
+   * visibility transition and TravellerProfile avatar assignment in the same
+   * UnitOfWork.
    *
    * The Verification aggregate remains the authority for approval rules.
    *
@@ -231,7 +250,7 @@ export class ApproveVerificationRequestHandler implements CommandHandler<
       }
 
       // -----------------------------------------------------------------------
-      // 8. Apply the permitted Asset visibility transition
+      // 8. Apply the permitted Asset visibility transition and avatar update
       // -----------------------------------------------------------------------
       //
       // A profile photo is the only verification evidence that may become
@@ -244,6 +263,35 @@ export class ApproveVerificationRequestHandler implements CommandHandler<
         asset.changeVisibility(AssetVisibility.create('PUBLIC'));
 
         await this.assetRepository.save(asset);
+
+        // ---------------------------------------------------------------------
+        // 8a. Assign the approved Asset to the owning TravellerProfile
+        // ---------------------------------------------------------------------
+        //
+        // The Identity verification's identity public ID is the member public
+        // ID used by the Social TravellerProfile repository.
+        //
+        // This is a direct synchronous aggregate update. No domain-event
+        // consumer is required to perform the avatar assignment.
+        // ---------------------------------------------------------------------
+
+        const travellerProfile =
+          await this.travellerProfileRepository.findByMemberPublicId(
+            new MemberPublicId(verification.identityPublicId.value),
+          );
+
+        if (travellerProfile === null) {
+          throw new VerificationInvariantException(
+            `Traveller profile for identity ${verification.identityPublicId.value} was not found; the profile photo cannot be assigned.`,
+          );
+        }
+
+        travellerProfile.setAvatar(
+          new AvatarAssetPublicId(request.assetPublicId.value),
+          command.correlationId,
+        );
+
+        await this.travellerProfileRepository.save(travellerProfile);
       }
 
       // -----------------------------------------------------------------------

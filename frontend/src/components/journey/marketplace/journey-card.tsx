@@ -1,56 +1,51 @@
-// -----------------------------------------------------------------------------
-// Path: src/features/journey/components/journey-card.tsx
-// -----------------------------------------------------------------------------
-//
-// sisiMove — Public Journey Marketplace Card
-//
-// PublicJourney-aligned marketplace presentation.
-//
-// Composition:
-//
-//   ┌──────────────┬───────────────────────┬────────────────────────┬─────────────┐
-//   │   SCHEDULE   │      ROUTE / @USER    │                        │    PRICE    │
-//   │              │                       │     VEHICLE IMAGE      │   / SEATS   │
-//   │              │                       │                        │             │
-//   │              │                       │                        │             │
-//   │              │                       │                        │             │
-//   │              │                       │────────────────────────│             │
-//   │              │                       │ Vehicle summary        │             │
-//   ├──────────────┴───────────────────────┴────────────────────────┴─────────────┤
-//   │ Route context                                                   Actions      │
-//   └─────────────────────────────────────────────────────────────────────────────┘
-//
-// Design contract:
-//
-// - Consumes only the PublicJourney read model.
-// - Uses only fields actually exposed by PublicTraveller.
-// - One horizontal composition at every viewport size.
-// - Compact proportional marketplace surface.
-// - Shared Journey presentation components remain the visual source of truth.
-// - Route is the primary visual anchor.
-// - Provider handle is prominent and uses @handle.
-// - No provider avatar.
-// - Vehicle image is a primary marketplace visual.
-// - The vehicle image owns the available vehicle column space.
-// - Vehicle summary remains as a compact one-line footer beneath the image.
-// - Vehicle Asset URL comes from the resolved PublicJourney vehicle projection.
-// - Price is the commercial anchor.
-// - Capacity is an immediate availability signal.
-// - Footer remains compact and horizontal.
-// - No mobile-only stacking.
-// - No Asset URL construction.
-// - No routing/authentication/booking orchestration.
-// - All visual dimensions scale uniformly through clamp().
-// - Price column receives enough proportional width to remain visible.
-// - Content is allowed to shrink internally without forcing the card
-//   into an additional layout mode.
-//
-// -----------------------------------------------------------------------------
 
 "use client";
 
+// -----------------------------------------------------------------------------
+// Path: src/features/journey/components/journey-card.tsx
+// -----------------------------------------------------------------------------
+// sisiMove — Public Journey Marketplace Card
+// -----------------------------------------------------------------------------
+//
+// Purpose:
+//
+// Present a published Journey as a clear, trustworthy and actionable
+// marketplace listing.
+//
+// Conversion priorities:
+//
+// 1. Make the origin and destination immediately recognizable.
+// 2. Make departure date and time easy to scan.
+// 3. Establish provider trust through the shared JourneyProvider.
+// 4. Show the vehicle visually.
+// 5. Make the passenger price and available seats prominent.
+// 6. Keep booking accessible without competing with the journey information.
+//
+// Design principles:
+//
+// - Consumes only the PublicJourney read model.
+// - Uses shared Journey presentation components.
+// - Uses the shared JourneyProvider for provider identity and Trust.
+// - Uses resolved public Asset URLs supplied by the backend.
+// - Does not construct Asset URLs.
+// - Does not fetch data or perform business operations.
+// - Does not own routing, authentication or booking orchestration.
+// - Keeps the marketplace composition horizontal.
+// - Allows content to shrink without overflowing its columns.
+// - Uses the sisiMove design tokens.
+// - Maintains a clear visual hierarchy.
+// - Respects reduced-motion preferences through CSS transitions.
+//
+// -----------------------------------------------------------------------------
+
 import Image from "next/image";
-import { Clock3, UsersRound } from "lucide-react";
+
+import {
+  ArrowRight,
+  Clock3,
+  MapPin,
+  UsersRound,
+} from "lucide-react";
 
 import { Card } from "@/components/ui";
 
@@ -64,13 +59,14 @@ import {
   JourneyCapacitySummary,
   JourneyDate,
   JourneyPrice,
+  JourneyProvider,
   JourneyRoute,
   JourneyVehicleSummary,
 } from "../shared";
 
-// -----------------------------------------------------------------------------
+// =============================================================================
 // Props
-// -----------------------------------------------------------------------------
+// =============================================================================
 
 export interface JourneyCardProps {
   readonly journey: PublicJourney;
@@ -100,9 +96,9 @@ export interface JourneyCardProps {
   readonly bookingLabel?: string;
 }
 
-// -----------------------------------------------------------------------------
+// =============================================================================
 // Component
-// -----------------------------------------------------------------------------
+// =============================================================================
 
 export function JourneyCard({
   journey,
@@ -115,62 +111,38 @@ export function JourneyCard({
   viewDisabled = false,
   shareDisabled = false,
   bookDisabled = false,
-  viewLabel = "View",
+  viewLabel = "View details",
   shareLabel = "Share",
-  bookLabel = "Book Journey",
+  bookLabel = "Book seat",
   bookingLabel = "Booking…",
 }: JourneyCardProps) {
   const isCompact = emphasis === "compact";
 
   // ---------------------------------------------------------------------------
-  // Vehicle Asset
+  // Vehicle presentation
   // ---------------------------------------------------------------------------
 
   const vehicleImageUrl =
     journey.vehicle.asset?.url?.trim() || null;
 
-  // ---------------------------------------------------------------------------
-  // Public Traveller
-  // ---------------------------------------------------------------------------
-
-  const rawProviderHandle =
-    journey.provider.traveller.handle.trim();
-
-  const providerHandle =
-    rawProviderHandle.startsWith("@")
-      ? rawProviderHandle
-      : `@${rawProviderHandle}`;
-
-  const providerCountry =
-    journey.provider.traveller.countryCode.trim();
-
-  const waypointCount =
-    journey.route.waypoints.length;
+  const vehicleLabel =
+    [
+      journey.vehicle.make,
+      journey.vehicle.model,
+    ]
+      .map((value) => value.trim())
+      .filter(Boolean)
+      .join(" ") || "Journey vehicle";
 
   // ---------------------------------------------------------------------------
-  // Vehicle
+  // Journey schedule
   // ---------------------------------------------------------------------------
 
-  const vehicleLabel = [
-    journey.vehicle.make,
-    journey.vehicle.model,
-  ]
-    .map((value) => value.trim())
-    .filter((value) => value.length > 0)
-    .join(" ") || "Journey vehicle";
+  const departureAt = journey.schedule.departureAt;
 
-  // ---------------------------------------------------------------------------
-  // Schedule
-  // ---------------------------------------------------------------------------
+  const arrivalAt = journey.schedule.arrivalAt;
 
-  const departureAt =
-    journey.schedule.departureAt;
-
-  const arrivalAt =
-    journey.schedule.arrivalAt;
-
-  const departureTime =
-    formatTime(departureAt);
+  const departureTime = formatTime(departureAt);
 
   const arrivalTime =
     arrivalAt !== null
@@ -178,36 +150,46 @@ export function JourneyCard({
       : null;
 
   // ---------------------------------------------------------------------------
-  // Uniform responsive sizing
-  // ---------------------------------------------------------------------------
-  //
-  // Everything scales continuously with the viewport.
-  //
-  // No mobile stacking.
-  // No breakpoint-only resizing.
-  //
+  // Route
   // ---------------------------------------------------------------------------
 
-  const horizontalPadding = isCompact
-    ? "px-[clamp(0.35rem,1.05vw,0.95rem)]"
-    : "px-[clamp(0.42rem,1.2vw,1.1rem)]";
+  const originName = journey.route.origin.name;
 
-  const verticalPadding = isCompact
-    ? "py-[clamp(0.32rem,0.9vw,0.8rem)]"
-    : "py-[clamp(0.4rem,1.1vw,1rem)]";
+  const destinationName = journey.route.destination.name;
 
-  const sectionLabel = cn(
-    "mb-[clamp(0.12rem,0.45vw,0.4rem)]",
-    "text-[clamp(0.3rem,0.52vw,0.5rem)]",
+  const waypointCount = journey.route.waypoints.length;
+
+  // ---------------------------------------------------------------------------
+  // Availability
+  // ---------------------------------------------------------------------------
+
+  const availableSeats = journey.capacity.availableSeats;
+
+  const hasAvailableSeats = availableSeats > 0;
+
+  const availabilityLabel =
+    availableSeats === 1
+      ? "1 seat available"
+      : `${availableSeats} seats available`;
+
+  // ---------------------------------------------------------------------------
+  // Layout sizing
+  // ---------------------------------------------------------------------------
+
+  const sectionPadding = isCompact
+    ? "p-[clamp(0.45rem,1.1vw,0.9rem)]"
+    : "p-[clamp(0.65rem,1.35vw,1.15rem)]";
+
+  const sectionLabelClass = cn(
+    "mb-2",
+    "flex min-w-0 items-center gap-1.5",
+    "text-[0.65rem]",
     "font-semibold",
     "uppercase",
-    "tracking-[clamp(0.04em,0.08em,0.08em)]",
+    "tracking-[0.08em]",
     "leading-none",
     "text-[var(--foreground-muted)]",
   );
-
-  const bodyGap =
-    "gap-[clamp(0.1rem,0.35vw,0.35rem)]";
 
   // ---------------------------------------------------------------------------
   // Render
@@ -217,192 +199,134 @@ export function JourneyCard({
     <Card
       padding="none"
       className={cn(
+        "group",
         "w-full",
         "min-w-0",
-        "max-w-full",
         "overflow-hidden",
-        "rounded-[clamp(0.45rem,0.95vw,0.9rem)]",
-        "border",
-        "border-[var(--border)]",
+        "rounded-xl",
+        "border border-[var(--border)]",
         "bg-[var(--surface)]",
-        "shadow-[var(--shadow-md)]",
-        "transition-all",
+        "shadow-[var(--shadow-sm)]",
+        "transition-[border-color,box-shadow,transform]",
         "duration-200",
-        "hover:-translate-y-px",
+        "hover:-translate-y-0.5",
         "hover:border-[var(--border-strong)]",
-        "hover:shadow-[var(--shadow-lg)]",
+        "hover:shadow-[var(--shadow-md)]",
         className,
       )}
     >
       <article
-        className="min-w-0 max-w-full"
-        aria-label={[
-          "Journey",
-          "from",
-          journey.route.origin.name,
-          "to",
-          journey.route.destination.name,
-        ].join(" ")}
+        aria-label={`Journey from ${originName} to ${destinationName}`}
+        className="min-w-0"
       >
-        {/* -------------------------------------------------------------------
-            Marketplace body
-
-            Schedule | Route / Provider | Vehicle | Price / Capacity
-
-            The proportions remain fixed while every internal dimension
-            scales continuously.
-            ------------------------------------------------------------------- */}
+        {/* =================================================================
+            MAIN MARKETPLACE CONTENT
+            ================================================================= */}
 
         <div
           className={cn(
             "grid",
             "w-full",
             "min-w-0",
-            "grid-cols-[16%_29%_35%_20%]",
+            "grid-cols-[minmax(0,0.9fr)_minmax(0,1.55fr)_minmax(0,1.55fr)_minmax(0,1.05fr)]",
+            "divide-x divide-[var(--border-subtle)]",
           )}
         >
-          {/* -----------------------------------------------------------------
-              Schedule
-              ----------------------------------------------------------------- */}
+          {/* ===============================================================
+              DEPARTURE
+              =============================================================== */}
 
           <section
-            aria-label="Journey departure"
+            aria-label="Departure schedule"
             className={cn(
-              "flex",
-              "min-w-0",
-              "items-center",
-              "border-r",
-              "border-[var(--border-subtle)]",
-              horizontalPadding,
-              verticalPadding,
+              "flex min-w-0 items-center",
+              sectionPadding,
             )}
           >
-            <div className="w-full min-w-0">
-              <div
-                className={cn(
-                  "flex",
-                  "min-w-0",
-                  "items-center",
-                  "justify-center",
-                  bodyGap,
-                  sectionLabel,
-                )}
-              >
+            <div className="w-full min-w-0 text-center">
+              <div className={sectionLabelClass}>
                 <Clock3
                   aria-hidden="true"
-                  className="size-[clamp(0.35rem,0.7vw,0.65rem)] shrink-0 text-[var(--brand)]"
+                  className="size-3.5 shrink-0 text-[var(--brand)]"
                 />
 
-                <span className="min-w-0 truncate">
+                <span className="truncate">
                   Departure
                 </span>
               </div>
 
-              <div className="min-w-0 text-center">
-                <JourneyDate
-                  schedule={journey.schedule}
-                  className="mx-auto w-full"
-                />
+              <JourneyDate
+                schedule={journey.schedule}
+                className="mx-auto w-full"
+              />
 
-                <div
-                  className={cn(
-                    "mt-[clamp(0.18rem,0.6vw,0.55rem)]",
-                    "flex",
-                    "min-w-0",
-                    "items-center",
-                    "justify-center",
-                    "gap-[clamp(0.1rem,0.35vw,0.35rem)]",
-                  )}
-                >
+              <time
+                dateTime={departureAt}
+                className={cn(
+                  "mt-2 block",
+                  "truncate",
+                  "text-[clamp(0.8rem,1.25vw,1.15rem)]",
+                  "font-bold",
+                  "leading-tight",
+                  "tracking-tight",
+                  "text-[var(--foreground)]",
+                )}
+              >
+                {departureTime}
+              </time>
+
+              {arrivalAt !== null && arrivalTime ? (
+                <div className="mt-1 flex min-w-0 items-center justify-center gap-1">
+                  <ArrowRight
+                    aria-hidden="true"
+                    className="size-3 shrink-0 text-[var(--foreground-subtle)]"
+                  />
+
                   <time
-                    dateTime={departureAt}
-                    className={cn(
-                      "min-w-0",
-                      "truncate",
-                      "text-[clamp(0.42rem,0.88vw,0.82rem)]",
-                      "font-extrabold",
-                      "leading-none",
-                      "tracking-tight",
-                      "text-[var(--foreground)]",
-                    )}
+                    dateTime={arrivalAt}
+                    className="truncate text-xs font-medium text-[var(--foreground-secondary)]"
                   >
-                    {departureTime}
+                    {arrivalTime}
                   </time>
-
-                  {arrivalAt !== null ? (
-                    <>
-                      <span
-                        aria-hidden="true"
-                        className="shrink-0 text-[clamp(0.3rem,0.6vw,0.58rem)] text-[var(--foreground-subtle)]"
-                      >
-                        →
-                      </span>
-
-                      <time
-                        dateTime={arrivalAt}
-                        className={cn(
-                          "min-w-0",
-                          "truncate",
-                          "text-[clamp(0.36rem,0.72vw,0.68rem)]",
-                          "font-semibold",
-                          "leading-none",
-                          "text-[var(--foreground-secondary)]",
-                        )}
-                      >
-                        {arrivalTime}
-                      </time>
-                    </>
-                  ) : null}
                 </div>
+              ) : null}
 
-                <span
-                  className={cn(
-                    "mt-[clamp(0.1rem,0.35vw,0.3rem)]",
-                    "block",
-                    "max-w-full",
-                    "truncate",
-                    "text-[clamp(0.28rem,0.48vw,0.48rem)]",
-                    "font-semibold",
-                    "uppercase",
-                    "tracking-[0.07em]",
-                    "leading-none",
-                    "text-[var(--foreground-muted)]",
-                  )}
-                >
-                  {journey.schedule.timezone}
-                </span>
-              </div>
+              <span
+                className={cn(
+                  "mt-2 block",
+                  "truncate",
+                  "text-[0.6rem]",
+                  "font-medium",
+                  "text-[var(--foreground-muted)]",
+                )}
+              >
+                {journey.schedule.timezone}
+              </span>
             </div>
           </section>
 
-          {/* -----------------------------------------------------------------
-              Route + Provider
-              ----------------------------------------------------------------- */}
+          {/* ===============================================================
+              ROUTE AND PROVIDER
+              =============================================================== */}
 
           <section
             aria-label="Journey route and provider"
             className={cn(
-              "flex",
-              "min-w-0",
-              "items-center",
-              "justify-center",
-              horizontalPadding,
-              verticalPadding,
+              "flex min-w-0 items-center",
+              sectionPadding,
             )}
           >
             <div className="w-full min-w-0">
-              <div className={sectionLabel}>
-                Route
+              <div className={sectionLabelClass}>
+                <MapPin
+                  aria-hidden="true"
+                  className="size-3.5 shrink-0 text-[var(--brand)]"
+                />
+
+                <span>Journey route</span>
               </div>
 
-              <div
-                className={cn(
-                  "mx-auto",
-                  "w-full",
-                  "max-w-[clamp(7rem,21vw,18rem)]",
-                  "min-w-0",
-                )}
-              >
+              <div className="mx-auto w-full min-w-0">
                 <JourneyRoute
                   route={journey.route}
                   showWaypoints={false}
@@ -411,102 +335,47 @@ export function JourneyCard({
 
               <div
                 className={cn(
-                  "mt-[clamp(0.2rem,0.7vw,0.65rem)]",
-                  "border-t",
-                  "border-[var(--border-subtle)]",
-                  "pt-[clamp(0.18rem,0.52vw,0.5rem)]",
+                  "mt-3",
+                  "border-t border-[var(--border-subtle)]",
+                  "pt-3",
                 )}
               >
-                <div
+                <JourneyProvider
+                  provider={journey.provider}
+                  emphasis="compact"
+                  showBadges
+                  showStatistics
+                />
+              </div>
+
+              {waypointCount > 0 ? (
+                <p
                   className={cn(
-                    "flex",
-                    "min-w-0",
-                    "items-center",
-                    "justify-center",
-                    "gap-[clamp(0.1rem,0.35vw,0.35rem)]",
+                    "mt-2",
+                    "text-center",
+                    "text-[0.65rem]",
+                    "font-medium",
+                    "text-[var(--foreground-muted)]",
                   )}
                 >
-                  <span
-                    className={cn(
-                      "min-w-0",
-                      "truncate",
-                      "text-[clamp(0.4rem,0.8vw,0.76rem)]",
-                      "font-bold",
-                      "leading-none",
-                      "text-[var(--brand)]",
-                    )}
-                  >
-                    {providerHandle}
-                  </span>
-
-                  {providerCountry ? (
-                    <>
-                      <span
-                        aria-hidden="true"
-                        className="shrink-0 text-[clamp(0.28rem,0.5vw,0.5rem)] text-[var(--foreground-subtle)]"
-                      >
-                        ·
-                      </span>
-
-                      <span
-                        className={cn(
-                          "shrink-0",
-                          "text-[clamp(0.28rem,0.5vw,0.5rem)]",
-                          "font-semibold",
-                          "uppercase",
-                          "leading-none",
-                          "tracking-[0.06em]",
-                          "text-[var(--foreground-muted)]",
-                        )}
-                      >
-                        {providerCountry}
-                      </span>
-                    </>
-                  ) : null}
-                </div>
-
-                {waypointCount > 0 ? (
-                  <div
-                    className={cn(
-                      "mt-[clamp(0.08rem,0.3vw,0.3rem)]",
-                      "flex",
-                      "min-w-0",
-                      "items-center",
-                      "justify-center",
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        "min-w-0",
-                        "truncate",
-                        "text-[clamp(0.26rem,0.46vw,0.46rem)]",
-                        "leading-none",
-                        "text-[var(--foreground-muted)]",
-                      )}
-                    >
-                      {waypointCount}{" "}
-                      {waypointCount === 1
-                        ? "waypoint"
-                        : "waypoints"}
-                    </span>
-                  </div>
-                ) : null}
-              </div>
+                  {waypointCount}{" "}
+                  {waypointCount === 1
+                    ? "intermediate stop"
+                    : "intermediate stops"}
+                </p>
+              ) : null}
             </div>
           </section>
 
-          {/* -----------------------------------------------------------------
-              Vehicle
-              ----------------------------------------------------------------- */}
+          {/* ===============================================================
+              VEHICLE
+              =============================================================== */}
 
           <section
             aria-label="Journey vehicle"
             className={cn(
               "min-w-0",
-              "border-l",
-              "border-[var(--border-subtle)]",
-              horizontalPadding,
-              verticalPadding,
+              sectionPadding,
             )}
           >
             <div className="flex min-w-0 flex-col">
@@ -517,11 +386,9 @@ export function JourneyCard({
                   "w-full",
                   "min-w-0",
                   "overflow-hidden",
-                  "rounded-[clamp(0.4rem,0.9vw,0.85rem)]",
-                  "border",
-                  "border-[var(--border)]",
+                  "rounded-lg",
+                  "border border-[var(--border)]",
                   "bg-[var(--background-subtle)]",
-                  "shadow-[var(--shadow-sm)]",
                 )}
               >
                 {vehicleImageUrl ? (
@@ -530,51 +397,36 @@ export function JourneyCard({
                     alt={vehicleLabel}
                     fill
                     sizes="(max-width: 640px) 35vw, (max-width: 1024px) 320px, 420px"
-                    className="object-cover"
                     unoptimized
+                    className={cn(
+                      "object-cover",
+                      "transition-transform duration-300",
+                      "group-hover:scale-[1.02]",
+                    )}
                   />
                 ) : (
                   <div
                     className={cn(
-                      "flex",
-                      "size-full",
-                      "flex-col",
-                      "items-center",
-                      "justify-center",
-                      "gap-[clamp(0.15rem,0.5vw,0.4rem)]",
+                      "flex size-full",
+                      "items-center justify-center",
                       "bg-[var(--brand-soft)]",
                     )}
                   >
                     <span
                       aria-hidden="true"
-                      className="text-[clamp(1rem,3.5vw,3rem)]"
+                      className="text-3xl"
                     >
                       🚙
                     </span>
 
-                    <span
-                      className={cn(
-                        "text-[clamp(0.26rem,0.5vw,0.5rem)]",
-                        "font-semibold",
-                        "uppercase",
-                        "tracking-[0.06em]",
-                        "text-[var(--foreground-muted)]",
-                      )}
-                    >
-                      No photo
+                    <span className="sr-only">
+                      No vehicle photo available
                     </span>
                   </div>
                 )}
               </div>
 
-              <div
-                className={cn(
-                  "min-w-0",
-                  "border-t",
-                  "border-[var(--border-subtle)]",
-                  "pt-[clamp(0.18rem,0.58vw,0.55rem)]",
-                )}
-              >
+              <div className="mt-3 min-w-0">
                 <JourneyVehicleSummary
                   vehicle={journey.vehicle}
                 />
@@ -582,161 +434,126 @@ export function JourneyCard({
             </div>
           </section>
 
-          {/* -----------------------------------------------------------------
-              Price + Capacity
-              ----------------------------------------------------------------- */}
+          {/* ===============================================================
+              PRICE AND CAPACITY
+              =============================================================== */}
 
           <section
             aria-label="Journey price and availability"
             className={cn(
-              "flex",
-              "min-w-0",
-              "items-center",
-              "border-l",
-              "border-[var(--border-subtle)]",
-              horizontalPadding,
-              verticalPadding,
+              "flex min-w-0 items-center",
+              sectionPadding,
             )}
           >
             <div className="w-full min-w-0">
-              <div className={sectionLabel}>
-                Price
+              <div className={sectionLabelClass}>
+                <UsersRound
+                  aria-hidden="true"
+                  className="size-3.5 shrink-0 text-[var(--brand)]"
+                />
+
+                <span>Price</span>
               </div>
 
-              <div className="min-w-0 max-w-full overflow-hidden">
+              <div className="min-w-0 max-w-full">
                 <JourneyPrice
                   pricing={journey.pricing}
-                  className={cn(
-                    "min-w-0",
-                    "max-w-full",
-                    "gap-[clamp(0.14rem,0.5vw,0.45rem)]",
-                  )}
+                  bookingCommission={journey.bookingCommission}
+                  className="min-w-0 max-w-full"
                 />
               </div>
 
               <div
                 className={cn(
-                  "mt-[clamp(0.18rem,0.62vw,0.55rem)]",
-                  "border-t",
-                  "border-[var(--border-subtle)]",
-                  "pt-[clamp(0.18rem,0.52vw,0.48rem)]",
+                  "mt-4",
+                  "rounded-lg",
+                  "border border-[var(--border-subtle)]",
+                  "bg-[var(--background-subtle)]",
+                  "p-2.5",
                 )}
               >
                 <div
                   className={cn(
-                    "flex",
-                    "min-w-0",
-                    "items-center",
-                    "gap-[clamp(0.1rem,0.35vw,0.35rem)]",
+                    "flex min-w-0 items-center gap-1.5",
+                    "text-xs font-semibold",
+                    hasAvailableSeats
+                      ? "text-[var(--success)]"
+                      : "text-[var(--danger)]",
                   )}
                 >
                   <UsersRound
                     aria-hidden="true"
-                    className="size-[clamp(0.4rem,0.78vw,0.72rem)] shrink-0 text-[var(--brand)]"
+                    className="size-3.5 shrink-0"
                   />
 
-                  <span
-                    className={cn(
-                      "min-w-0",
-                      "truncate",
-                      "text-[clamp(0.34rem,0.62vw,0.58rem)]",
-                      "font-semibold",
-                      "leading-tight",
-                      "text-[var(--foreground)]",
-                    )}
-                  >
-                    {journey.capacity.availableSeats}{" "}
-                    {journey.capacity.availableSeats === 1
-                      ? "seat"
-                      : "seats"}{" "}
-                    available
+                  <span className="min-w-0 truncate">
+                    {availabilityLabel}
                   </span>
                 </div>
 
                 <JourneyCapacitySummary
                   capacity={journey.capacity}
-                  className={cn(
-                    "mt-[clamp(0.08rem,0.26vw,0.25rem)]",
-                    "gap-x-[clamp(0.1rem,0.35vw,0.35rem)]",
-                  )}
+                  className="mt-2 gap-x-2"
                 />
               </div>
             </div>
           </section>
         </div>
 
-        {/* -------------------------------------------------------------------
-            Footer
-            ------------------------------------------------------------------- */}
+        {/* =================================================================
+            CONVERSION FOOTER
+            ================================================================= */}
 
         <footer
           className={cn(
-            "flex",
-            "min-w-0",
-            "items-center",
-            "justify-between",
-            "gap-[clamp(0.2rem,0.8vw,0.75rem)]",
-            "border-t",
-            "border-[var(--border)]",
+            "flex min-w-0 items-center justify-between",
+            "gap-3",
+            "border-t border-[var(--border)]",
             "bg-[var(--background-brand)]",
-            "px-[clamp(0.35rem,1.05vw,0.95rem)]",
-            "py-[clamp(0.2rem,0.55vw,0.48rem)]",
+            "px-3 py-2.5",
+            isCompact && "py-2",
           )}
         >
-          <div className="min-w-0 flex-1">
-            <div
+          {/* Route reminder */}
+
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <span
+              aria-hidden="true"
+              className="size-2 shrink-0 rounded-full bg-[var(--success)]"
+            />
+
+            <span
               className={cn(
-                "flex",
-                "min-w-0",
-                "items-center",
-                "gap-[clamp(0.1rem,0.35vw,0.35rem)]",
-                "overflow-hidden",
+                "min-w-0 truncate",
+                "text-xs font-semibold",
+                "text-[var(--foreground-secondary)]",
               )}
             >
-              <span
-                aria-hidden="true"
-                className="size-[clamp(0.18rem,0.4vw,0.36rem)] shrink-0 rounded-full bg-[var(--success)]"
-              />
+              {originName}
+            </span>
 
-              <span
-                className={cn(
-                  "min-w-0",
-                  "truncate",
-                  "text-[clamp(0.3rem,0.56vw,0.54rem)]",
-                  "font-semibold",
-                  "leading-none",
-                  "text-[var(--success)]",
-                )}
-              >
-                {journey.route.origin.name}
-              </span>
+            <ArrowRight
+              aria-hidden="true"
+              className="size-3.5 shrink-0 text-[var(--foreground-subtle)]"
+            />
 
-              <span
-                aria-hidden="true"
-                className="shrink-0 text-[clamp(0.32rem,0.6vw,0.58rem)] text-[var(--foreground-subtle)]"
-              >
-                →
-              </span>
+            <span
+              aria-hidden="true"
+              className="size-2 shrink-0 rounded-full bg-[var(--danger)]"
+            />
 
-              <span
-                aria-hidden="true"
-                className="size-[clamp(0.18rem,0.4vw,0.36rem)] shrink-0 rounded-full bg-[var(--danger)]"
-              />
-
-              <span
-                className={cn(
-                  "min-w-0",
-                  "truncate",
-                  "text-[clamp(0.3rem,0.56vw,0.54rem)]",
-                  "font-semibold",
-                  "leading-none",
-                  "text-[var(--danger)]",
-                )}
-              >
-                {journey.route.destination.name}
-              </span>
-            </div>
+            <span
+              className={cn(
+                "min-w-0 truncate",
+                "text-xs font-semibold",
+                "text-[var(--foreground-secondary)]",
+              )}
+            >
+              {destinationName}
+            </span>
           </div>
+
+          {/* Journey actions */}
 
           <div className="min-w-0 shrink-0">
             <JourneyActions
@@ -746,7 +563,7 @@ export function JourneyCard({
               isBooking={isBooking}
               viewDisabled={viewDisabled}
               shareDisabled={shareDisabled}
-              bookDisabled={bookDisabled}
+              bookDisabled={bookDisabled || !hasAvailableSeats}
               emphasis="compact"
               viewLabel={viewLabel}
               shareLabel={shareLabel}
@@ -760,3 +577,5 @@ export function JourneyCard({
     </Card>
   );
 }
+
+export default JourneyCard;

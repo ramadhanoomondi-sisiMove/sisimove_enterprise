@@ -1,4 +1,6 @@
 // -----------------------------------------------------------------------------
+// Path: src/features/traveller-profile/models/public-traveller.ts
+// -----------------------------------------------------------------------------
 // sisiMove — Public Traveller
 // -----------------------------------------------------------------------------
 //
@@ -27,17 +29,13 @@
 export interface PublicTraveller {
   /**
    * Stable public identifier for the Traveller Profile.
-   *
-   * This is safe to use when referencing the public traveller resource.
    */
   publicId: string;
 
   /**
    * Public traveller handle.
    *
-   * Example:
-   *
-   *     john_doe
+   * Example: john_doe
    */
   handle: string;
 
@@ -49,30 +47,21 @@ export interface PublicTraveller {
   /**
    * Public avatar associated with the Traveller Profile.
    *
-   * The avatar is resolved from the Asset domain into a renderable public
-   * representation.
+   * Nullable at the base read-model level. Compositions that require an
+   * approved profile photo must enforce that requirement separately.
    */
   avatar: PublicTravellerAvatar | null;
 
   /**
    * ISO 3166-1 alpha-2 country code.
    *
-   * Example:
-   *
-   *     KE
+   * Example: KE
    */
   countryCode: string;
 }
 
 // -----------------------------------------------------------------------------
 // Public Traveller Avatar
-// -----------------------------------------------------------------------------
-//
-// This deliberately contains only information required to render the avatar.
-//
-// Storage-provider information, object keys, buckets, ownership references,
-// internal Asset IDs, and Asset lifecycle state remain behind the public Asset
-// boundary.
 // -----------------------------------------------------------------------------
 
 export interface PublicTravellerAvatar {
