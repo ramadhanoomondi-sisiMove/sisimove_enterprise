@@ -1,13 +1,23 @@
+
 // -----------------------------------------------------------------------------
 // sisiMove — Verification Queue Table
 // -----------------------------------------------------------------------------
 //
 // Responsibilities:
 // - Render verification records in an accessible table.
-// - Display status, level, evidence completion, and timestamps.
+// - Display aggregate verification status and level.
+// - Display submitted evidence requests and their individual review statuses.
+// - Display the number of evidence requests awaiting administrator review.
+// - Display verification timestamps.
 // - Support loading, empty, and error states.
 // - Delegate record navigation to the parent component.
 // - Perform no API calls or verification mutations.
+//
+// Important:
+// - VerificationRequest belongs to its owning Verification aggregate.
+// - Request approval does not automatically grant aggregate verification.
+// - Only PENDING requests count as awaiting administrator review.
+// - Evidence assets are not accessed directly by this component.
 //
 // -----------------------------------------------------------------------------
 
@@ -29,8 +39,11 @@ import {
   verificationQueueColumns,
 } from "./verification-queue-columns";
 
-import type { VerificationApiResponse } from "@/features/admin/verifications/types/verification-api.types";
-
+import type {
+  VerificationApiResponse,
+  VerificationRequestApiStatus,
+  VerificationRequestApiType,
+} from "@/features/admin/verifications/types/verification-api.types";
 
 // -----------------------------------------------------------------------------
 // Types
@@ -41,7 +54,9 @@ export interface VerificationQueueTableProps {
   isLoading?: boolean;
   error?: string | null;
   onRetry?: () => void;
-  onOpenVerification?: (verification: VerificationApiResponse) => void;
+  onOpenVerification?: (
+    verification: VerificationApiResponse,
+  ) => void;
   className?: string;
 }
 
@@ -49,7 +64,9 @@ export interface VerificationQueueTableProps {
 // Formatting
 // -----------------------------------------------------------------------------
 
-function formatDate(value: string | null | undefined): string {
+function formatDate(
+  value: string | null | undefined,
+): string {
   if (!value) {
     return "—";
   }
@@ -66,57 +83,164 @@ function formatDate(value: string | null | undefined): string {
   }).format(date);
 }
 
+// -----------------------------------------------------------------------------
+// Evidence labels
+// -----------------------------------------------------------------------------
+
+const evidenceTypeLabels: Record<
+  VerificationRequestApiType,
+  string
+> = {
+  PROFILE_PHOTO: "Profile photo",
+  GOVERNMENT_ID: "Government ID",
+  DRIVER_LICENSE: "Driver license",
+};
+
+// -----------------------------------------------------------------------------
+// Request status presentation
+// -----------------------------------------------------------------------------
+
+const requestStatusClasses: Record<
+  VerificationRequestApiStatus,
+  string
+> = {
+  PENDING: [
+    "border-[var(--warning)]/30",
+    "bg-[var(--warning)]/10",
+    "text-[var(--warning)]",
+  ].join(" "),
+
+  APPROVED: [
+    "border-[var(--success)]/30",
+    "bg-[var(--success)]/10",
+    "text-[var(--success)]",
+  ].join(" "),
+
+  REJECTED: [
+    "border-[var(--danger)]/30",
+    "bg-[var(--danger)]/10",
+    "text-[var(--danger)]",
+  ].join(" "),
+
+  CANCELLED: [
+    "border-[var(--border)]",
+    "bg-[var(--background-muted)]",
+    "text-[var(--foreground-secondary)]",
+  ].join(" "),
+};
+
+function EvidenceRequestStatus({
+  status,
+}: {
+  status: VerificationRequestApiStatus;
+}) {
+  return (
+    <span
+      className={[
+        "inline-flex",
+        "min-h-5",
+        "items-center",
+        "rounded-full",
+        "border",
+        "px-2",
+        "py-0.5",
+        "text-[10px]",
+        "font-semibold",
+        "uppercase",
+        "tracking-wide",
+        requestStatusClasses[status],
+      ].join(" ")}
+    >
+      {status}
+    </span>
+  );
+}
+
+// -----------------------------------------------------------------------------
+// Evidence summary
+// -----------------------------------------------------------------------------
+
 function EvidenceSummary({
   verification,
 }: {
   verification: VerificationApiResponse;
 }) {
-  const evidence = [
-    {
-      label: "Profile photo",
-      verified: verification.profilePhotoVerified,
-    },
-    {
-      label: "Government ID",
-      verified: verification.governmentIdVerified,
-    },
-    {
-      label: "Driver license",
-      verified: verification.driverLicenseVerified,
-    },
-  ];
+  const requests = verification.requests;
 
-  const verifiedCount = evidence.filter(
-    (item) => item.verified,
-  ).length;
+  if (requests.length === 0) {
+    return (
+      <span className="text-sm text-[var(--foreground-muted)]">
+        No evidence submitted
+      </span>
+    );
+  }
 
   return (
     <div
-      className="space-y-1"
-      aria-label={`${verifiedCount} of ${evidence.length} evidence categories verified`}
+      className="min-w-[190px] space-y-2"
+      aria-label={`${requests.length} evidence requests submitted`}
     >
-      <p className="text-sm font-medium text-[var(--foreground)]">
-        {verifiedCount} of {evidence.length}
-      </p>
+      {requests.map((request) => (
+        <div
+          key={request.publicId}
+          className="space-y-1"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-medium text-[var(--foreground)]">
+              {evidenceTypeLabels[request.type]}
+            </span>
 
-      <div className="flex flex-wrap gap-1">
-        {evidence.map((item) => (
-          <span
-            key={item.label}
-            title={`${item.label}: ${item.verified ? "Verified" : "Not verified"}`}
-            className={[
-              "inline-block",
-              "h-1.5",
-              "w-6",
-              "rounded-full",
-              item.verified
-                ? "bg-[var(--success)]"
-                : "bg-[var(--background-muted)]",
-            ].join(" ")}
-          />
-        ))}
-      </div>
+            <EvidenceRequestStatus status={request.status} />
+          </div>
+
+          <p className="break-all text-[10px] text-[var(--foreground-muted)]">
+            {request.publicId}
+          </p>
+        </div>
+      ))}
     </div>
+  );
+}
+
+// -----------------------------------------------------------------------------
+// Pending review count
+// -----------------------------------------------------------------------------
+
+function PendingReviewCount({
+  count,
+}: {
+  count: number;
+}) {
+  if (count === 0) {
+    return (
+      <span className="text-sm text-[var(--foreground-muted)]">
+        0
+      </span>
+    );
+  }
+
+  return (
+    <span
+      aria-label={`${count} evidence requests awaiting review`}
+      className={[
+        "inline-flex",
+        "min-w-7",
+        "min-h-7",
+        "items-center",
+        "justify-center",
+        "rounded-full",
+        "border",
+        "border-[var(--warning)]/30",
+        "bg-[var(--warning)]/10",
+        "px-2",
+        "text-xs",
+        "font-semibold",
+        "tabular-nums",
+        "text-[var(--warning)]",
+      ].join(" ")}
+    >
+      {count.toLocaleString()}
+    </span>
   );
 }
 
@@ -133,7 +257,9 @@ export function VerificationQueueTable({
   className,
 }: VerificationQueueTableProps) {
   if (isLoading) {
-    return <VerificationQueueSkeleton className={className} />;
+    return (
+      <VerificationQueueSkeleton className={className} />
+    );
   }
 
   if (error) {
@@ -173,10 +299,15 @@ export function VerificationQueueTable({
         .join(" ")}
     >
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[850px] border-collapse text-left">
+        <table className="w-full min-w-[1050px] border-collapse text-left">
           <caption className="sr-only">
-            Verification review queue
+            Verification review queue showing aggregate verification
+            status and individual evidence request review statuses.
           </caption>
+
+          {/* ----------------------------------------------------------------- */}
+          {/* Table header */}
+          {/* ----------------------------------------------------------------- */}
 
           <thead className="bg-[var(--background-muted)]">
             <tr>
@@ -193,7 +324,9 @@ export function VerificationQueueTable({
                     "uppercase",
                     "tracking-wide",
                     "text-[var(--foreground-secondary)]",
-                    column.hideOnMobile ? "hidden md:table-cell" : "",
+                    column.hideOnMobile
+                      ? "hidden md:table-cell"
+                      : "",
                   ]
                     .filter(Boolean)
                     .join(" ")}
@@ -204,12 +337,17 @@ export function VerificationQueueTable({
             </tr>
           </thead>
 
+          {/* ----------------------------------------------------------------- */}
+          {/* Table body */}
+          {/* ----------------------------------------------------------------- */}
+
           <tbody className="divide-y divide-[var(--border-subtle)]">
             {verifications.map((verification) => {
-              const evidenceCount = getVerificationQueueColumnValue(
-                verification,
-                "evidence",
-              );
+              const pendingReviewCount =
+                getVerificationQueueColumnValue(
+                  verification,
+                  "pendingReviews",
+                );
 
               return (
                 <tr
@@ -219,7 +357,10 @@ export function VerificationQueueTable({
                     "hover:bg-[var(--background-subtle)]",
                   ].join(" ")}
                 >
+                  {/* ------------------------------------------------------- */}
                   {/* Identity */}
+                  {/* ------------------------------------------------------- */}
+
                   <td className="px-4 py-4">
                     <div className="min-w-0 space-y-1">
                       <p className="break-all text-sm font-medium text-[var(--foreground)]">
@@ -232,39 +373,70 @@ export function VerificationQueueTable({
                     </div>
                   </td>
 
+                  {/* ------------------------------------------------------- */}
                   {/* Aggregate status */}
+                  {/* ------------------------------------------------------- */}
+
                   <td className="px-4 py-4">
                     <VerificationStatusBadge
                       status={verification.status}
                     />
                   </td>
 
-                  {/* Level */}
+                  {/* ------------------------------------------------------- */}
+                  {/* Verification level */}
+                  {/* ------------------------------------------------------- */}
+
                   <td className="hidden px-4 py-4 md:table-cell">
                     <VerificationLevelBadge
                       level={verification.level}
                     />
                   </td>
 
-                  {/* Evidence */}
+                  {/* ------------------------------------------------------- */}
+                  {/* Evidence requests */}
+                  {/* ------------------------------------------------------- */}
+
                   <td className="hidden px-4 py-4 md:table-cell">
-                    <EvidenceSummary verification={verification} />
-                    <span className="sr-only">
-                      {String(evidenceCount)} verified evidence categories
-                    </span>
+                    <EvidenceSummary
+                      verification={verification}
+                    />
                   </td>
 
+                  {/* ------------------------------------------------------- */}
+                  {/* Pending evidence reviews */}
+                  {/* ------------------------------------------------------- */}
+
+                  <td className="px-4 py-4">
+                    <PendingReviewCount
+                      count={
+                        typeof pendingReviewCount === "number"
+                          ? pendingReviewCount
+                          : 0
+                      }
+                    />
+                  </td>
+
+                  {/* ------------------------------------------------------- */}
                   {/* Created date */}
+                  {/* ------------------------------------------------------- */}
+
                   <td className="px-4 py-4 text-sm text-[var(--foreground-secondary)]">
                     {formatDate(verification.createdAt)}
                   </td>
 
+                  {/* ------------------------------------------------------- */}
                   {/* Last reviewed */}
+                  {/* ------------------------------------------------------- */}
+
                   <td className="hidden px-4 py-4 text-sm text-[var(--foreground-secondary)] md:table-cell">
                     {formatDate(verification.lastReviewedAt)}
                   </td>
 
+                  {/* ------------------------------------------------------- */}
                   {/* Actions */}
+                  {/* ------------------------------------------------------- */}
+
                   <td className="px-4 py-4">
                     {onOpenVerification ? (
                       <button
@@ -304,6 +476,10 @@ export function VerificationQueueTable({
           </tbody>
         </table>
       </div>
+
+      {/* ------------------------------------------------------------------- */}
+      {/* Table footer */}
+      {/* ------------------------------------------------------------------- */}
 
       <div className="border-t border-[var(--border-subtle)] px-4 py-3">
         <p className="text-xs text-[var(--foreground-muted)]">

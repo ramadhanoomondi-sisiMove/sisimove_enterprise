@@ -9,8 +9,9 @@
 //
 // Responsibilities:
 // - load notifications through the Admin Notifications query;
+// - resolve the authenticated administrator identity;
+// - display unread notifications addressed to the current administrator;
 // - derive unread state from backend-authoritative notification status;
-// - display the unread notification count;
 // - animate the bell when unread notifications exist;
 // - play a short chime when a new unread notification arrives;
 // - navigate to the Admin Notifications Control Center.
@@ -20,6 +21,10 @@
 //     AdminNotificationStatus.SENT === unread
 //
 // PENDING is intentionally NOT considered unread.
+//
+// Recipient rule:
+//
+//     notification.recipientPublicId === session.identityPublicId
 //
 // Audio behaviour:
 // - existing notifications do not trigger sound on initial load;
@@ -31,6 +36,7 @@
 
 import {
   useEffect,
+  useMemo,
   useRef,
   type ComponentPropsWithoutRef,
 } from 'react';
@@ -46,6 +52,10 @@ import {
 import {
   AdminNotificationStatus,
 } from '@/features/admin/communications/notifications/models';
+
+import {
+  useAuthentication,
+} from '@/features/authentication/state';
 
 import {
   ADMIN_ROUTES,
@@ -197,6 +207,23 @@ export function AdminNotificationBell({
   ...props
 }: AdminNotificationBellProps) {
   // ---------------------------------------------------------------------------
+  // Authentication
+  // ---------------------------------------------------------------------------
+
+  const {
+    isAuthenticated,
+    session,
+  } = useAuthentication();
+
+  const currentAdminPublicId =
+    isAuthenticated
+      ? session?.identityPublicId ?? ''
+      : '';
+
+  const hasAuthenticatedIdentity =
+    currentAdminPublicId.length > 0;
+
+  // ---------------------------------------------------------------------------
   // Admin Notification Query
   // ---------------------------------------------------------------------------
 
@@ -204,6 +231,29 @@ export function AdminNotificationBell({
     notifications,
     isLoading,
   } = useAdminNotifications();
+
+  // ---------------------------------------------------------------------------
+  // Recipient Notifications
+  // ---------------------------------------------------------------------------
+
+  const recipientNotifications = useMemo(
+    () => {
+      if (!hasAuthenticatedIdentity) {
+        return [];
+      }
+
+      return notifications.filter(
+        (notification) =>
+          notification.recipientPublicId ===
+          currentAdminPublicId,
+      );
+    },
+    [
+      notifications,
+      currentAdminPublicId,
+      hasAuthenticatedIdentity,
+    ],
+  );
 
   // ---------------------------------------------------------------------------
   // Audio References
@@ -299,15 +349,26 @@ export function AdminNotificationBell({
   }, []);
 
   // ---------------------------------------------------------------------------
+  // Reset Notification Baseline When Identity Changes
+  // ---------------------------------------------------------------------------
+
+  useEffect(() => {
+    seenNotificationIdsRef.current = null;
+  }, [currentAdminPublicId]);
+
+  // ---------------------------------------------------------------------------
   // Detect Newly Received Unread Notifications
   // ---------------------------------------------------------------------------
 
   useEffect(() => {
-    if (isLoading) {
+    if (
+      isLoading ||
+      !hasAuthenticatedIdentity
+    ) {
       return;
     }
 
-    const currentIds = notifications.map(
+    const currentIds = recipientNotifications.map(
       (notification) => notification.publicId,
     );
 
@@ -324,7 +385,7 @@ export function AdminNotificationBell({
       seenNotificationIdsRef.current;
 
     const hasNewUnreadNotification =
-      notifications.some(
+      recipientNotifications.some(
         (notification) =>
           notification.status ===
             AdminNotificationStatus.SENT &&
@@ -346,13 +407,17 @@ export function AdminNotificationBell({
         audioContextRef.current,
       );
     }
-  }, [notifications, isLoading]);
+  }, [
+    recipientNotifications,
+    isLoading,
+    hasAuthenticatedIdentity,
+  ]);
 
   // ---------------------------------------------------------------------------
   // Unread State
   // ---------------------------------------------------------------------------
 
-  const unreadCount = notifications.filter(
+  const unreadCount = recipientNotifications.filter(
     (notification) =>
       notification.status ===
       AdminNotificationStatus.SENT,
@@ -383,7 +448,11 @@ export function AdminNotificationBell({
       {...props}
       href={href}
       aria-label={accessibleLabel}
-      aria-busy={isLoading || undefined}
+      aria-busy={
+        isLoading ||
+        !hasAuthenticatedIdentity ||
+        undefined
+      }
       className={cn(
         'relative',
         'inline-flex',
@@ -422,9 +491,10 @@ export function AdminNotificationBell({
           <UnreadCountBadge count={unreadCount} />
         )}
 
-        {!hasUnreadNotifications && isLoading && (
-          <LoadingIndicator />
-        )}
+        {!hasUnreadNotifications &&
+          (isLoading || !hasAuthenticatedIdentity) && (
+            <LoadingIndicator />
+          )}
       </span>
 
       {showLabel && (
@@ -438,15 +508,17 @@ export function AdminNotificationBell({
         aria-live="polite"
         aria-atomic="true"
       >
-        {isLoading
-          ? 'Loading admin notification status.'
-          : hasUnreadNotifications
-            ? `${unreadCount} unread ${
-                unreadCount === 1
-                  ? 'notification'
-                  : 'notifications'
-              } available.`
-            : 'No unread admin notifications.'}
+        {!hasAuthenticatedIdentity
+          ? 'Waiting for authenticated administrator identity.'
+          : isLoading
+            ? 'Loading admin notification status.'
+            : hasUnreadNotifications
+              ? `${unreadCount} unread ${
+                  unreadCount === 1
+                    ? 'notification'
+                    : 'notifications'
+                } available.`
+              : 'No unread admin notifications.'}
       </span>
     </Link>
   );

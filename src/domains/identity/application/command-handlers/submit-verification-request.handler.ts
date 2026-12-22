@@ -20,6 +20,10 @@
 // - Physical storage upload occurs before the database transaction.
 // - Verification creation, request creation, avatar linking, and final reload
 //   occur inside one UnitOfWork.
+// - Domain-event publication is delegated to the aggregate-mutating command
+//   handlers and participates in the ambient UnitOfWork transaction.
+// - The transactional outbox makes the events available for dispatch only
+//   after the UnitOfWork commits successfully.
 //
 // The storage upload cannot participate in the Prisma transaction. If the
 // database transaction fails after upload, the Asset remains private and may
@@ -35,6 +39,14 @@
 //
 // This handler coordinates existing application handlers. It does not
 // construct or mutate any of those aggregates or their entities directly.
+//
+// Domain-event ownership:
+//
+// - CreateVerificationHandler publishes VerificationCreatedEvent when a new
+//   Verification aggregate is created.
+// - CreateVerificationRequestHandler publishes
+//   VerificationRequestCreatedEvent and VerificationRequestSubmittedEvent.
+// - This orchestrator does not pull or publish domain events itself.
 //
 // IMPORTANT PRIVACY RULE:
 //
@@ -226,9 +238,17 @@ export class SubmitVerificationRequestHandler implements CommandHandler<
     // 2. Execute database-backed operations atomically.
     // -------------------------------------------------------------------------
     //
-    // The called command/query handlers use repositories that participate in
-    // this ambient UnitOfWork transaction. They do not create nested database
-    // transactions.
+    // The called application handlers and repositories participate in this
+    // ambient UnitOfWork transaction.
+    //
+    // Neither CreateVerificationHandler nor
+    // CreateVerificationRequestHandler creates an independent transaction.
+    //
+    // Each aggregate-mutating command handler publishes its own domain events
+    // through EventPublisher. Those publications participate in this
+    // transaction through the transactional outbox.
+    //
+    // This orchestrator does not publish events directly.
     // -------------------------------------------------------------------------
 
     return this.unitOfWork.execute(async () => {
@@ -244,6 +264,16 @@ export class SubmitVerificationRequestHandler implements CommandHandler<
       // -----------------------------------------------------------------------
       // 2.2 Create Verification when it does not yet exist.
       // -----------------------------------------------------------------------
+      //
+      // CreateVerificationHandler:
+      // - creates the Verification aggregate through its factory;
+      // - persists the aggregate;
+      // - pulls VerificationCreatedEvent from that aggregate;
+      // - publishes the event through the transactional outbox.
+      //
+      // Event publication is owned by CreateVerificationHandler, not this
+      // orchestrator.
+      // -----------------------------------------------------------------------
 
       if (verification === null) {
         verification = await this.createVerification(command);
@@ -258,9 +288,16 @@ export class SubmitVerificationRequestHandler implements CommandHandler<
       // 2.3 Create and submit the request through its command handler.
       // -----------------------------------------------------------------------
       //
-      // The handler delegates request construction, lifecycle validation,
-      // uniqueness, aggregate ownership, and domain-event recording to
-      // VerificationAggregate.createRequest().
+      // CreateVerificationRequestHandler:
+      // - resolves the owning Verification aggregate;
+      // - delegates request creation and submission to aggregate.createRequest();
+      // - persists the complete Verification aggregate;
+      // - pulls the aggregate's recorded domain events;
+      // - publishes VerificationRequestCreatedEvent and
+      //   VerificationRequestSubmittedEvent through the transactional outbox.
+      //
+      // This orchestrator does not construct VerificationRequestEntity,
+      // mutate VerificationAggregate, or publish its domain events directly.
       // -----------------------------------------------------------------------
 
       await this.createVerificationRequestHandler.execute(
@@ -283,6 +320,9 @@ export class SubmitVerificationRequestHandler implements CommandHandler<
       // The authenticated owner must be able to retrieve their own pending
       // avatar through the owner-authorized private Asset path. This operation
       // does not make the Asset publicly readable.
+      //
+      // TravellerProfile mutation remains delegated to its application
+      // command handler.
       // -----------------------------------------------------------------------
 
       if (command.type.isProfilePhoto()) {
@@ -294,6 +334,13 @@ export class SubmitVerificationRequestHandler implements CommandHandler<
 
       // -----------------------------------------------------------------------
       // 2.5 Reload the complete aggregate inside the UnitOfWork.
+      // -----------------------------------------------------------------------
+      //
+      // The command handlers have already persisted their aggregate changes
+      // and published their domain events through the transactional outbox.
+      //
+      // This reload is for the response only. It is not used to obtain or
+      // publish domain events.
       // -----------------------------------------------------------------------
 
       const completedVerification =
@@ -449,6 +496,9 @@ export class SubmitVerificationRequestHandler implements CommandHandler<
 
   /**
    * Delegates Verification creation to its dedicated application handler.
+   *
+   * CreateVerificationHandler owns persistence and publication of the
+   * VerificationCreatedEvent.
    */
   private async createVerification(
     command: SubmitVerificationRequestCommand,

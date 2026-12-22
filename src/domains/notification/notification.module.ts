@@ -23,6 +23,7 @@
 // - application command handlers;
 // - internal application operations;
 // - application query handlers;
+// - application event subscribers;
 // - domain event rehydration registry.
 //
 // Domain behavior remains inside:
@@ -33,92 +34,6 @@
 // - NotificationPreferenceAggregate;
 // - NotificationPreferenceEntity.
 //
-// Application handlers coordinate use cases and depend only on:
-//
-// - NotificationRepository;
-// - NotificationPreferenceRepository.
-//
-// Infrastructure implements those abstractions through:
-//
-// - PrismaNotificationRepository;
-// - PrismaNotificationPreferenceRepository.
-//
-// -----------------------------------------------------------------------------
-//
-// Aggregate boundaries:
-//
-// NotificationAggregate
-// ├── NotificationEntity
-// └── NotificationDeliveryEntity[]
-//
-// NotificationPreferenceAggregate
-// └── NotificationPreferenceEntity
-//
-// NotificationDeliveryEntity is a child entity of NotificationAggregate and
-// is NOT registered as an independent aggregate repository.
-//
-// -----------------------------------------------------------------------------
-//
-// Application command handlers:
-//
-// Notification:
-//
-// - CreateNotificationHandler
-// - SendNotificationHandler
-// - ReadNotificationHandler
-// - FailNotificationHandler
-// - CancelNotificationHandler
-//
-// Notification Delivery:
-//
-// - CreateNotificationDeliveryHandler
-// - SendNotificationDeliveryHandler
-// - DeliverNotificationDeliveryHandler
-// - FailNotificationDeliveryHandler
-// - CancelNotificationDeliveryHandler
-//
-// Notification Preference:
-//
-// - CreateNotificationPreferenceHandler
-// - UpdateNotificationPreferenceHandler
-//
-// -----------------------------------------------------------------------------
-//
-// Internal application operations:
-//
-// - RecordNotificationDeliveryAttemptHandler
-//
-// This operation is registered privately within NotificationModule.
-// It is not exported through the public command-handler index or exposed
-// through the REST presentation layer.
-//
-// -----------------------------------------------------------------------------
-//
-// Application query handlers:
-//
-// Notification:
-//
-// - GetNotificationHandler
-// - GetNotificationsHandler
-// - GetNotificationsByRecipientHandler
-// - GetNotificationsByReferenceHandler
-// - GetNotificationsByEventHandler
-//
-// Notification Delivery:
-//
-// - GetNotificationDeliveriesHandler
-// - GetNotificationDeliveriesByNotificationHandler
-//
-// Notification Preference:
-//
-// - GetNotificationPreferenceHandler
-// - GetNotificationPreferenceByMemberHandler
-// - GetNotificationPreferencesHandler
-//
-// -----------------------------------------------------------------------------
-
-// -----------------------------------------------------------------------------
-// NestJS
 // -----------------------------------------------------------------------------
 
 import { Module } from '@nestjs/common';
@@ -129,6 +44,7 @@ import { Module } from '@nestjs/common';
 
 import { PrismaModule } from '../../infrastructure/database/prisma/prisma.module';
 import { IdentityModule } from '../identity/identity.module';
+
 // -----------------------------------------------------------------------------
 // Infrastructure — Events
 // -----------------------------------------------------------------------------
@@ -171,6 +87,11 @@ import { NotificationCreatedSubscriber } from './application/subscribers/notific
 import { AuthenticationActivatedSubscriber } from './application/subscribers/authentication-activated.subscriber';
 
 import { NewUserRegisteredAdminSubscriber } from './application/subscribers/new-user-registered-admin.subscriber';
+
+import { VerificationRequestSubmittedUserSubscriber } from './application/subscribers/verification-request-submitted-user.subscriber';
+
+import { VerificationRequestSubmittedAdminSubscriber } from './application/subscribers/verification-request-submitted-admin.subscriber';
+
 // -----------------------------------------------------------------------------
 // Application — Services
 // -----------------------------------------------------------------------------
@@ -252,8 +173,14 @@ import {
     // =========================================================================
 
     NotificationCreatedSubscriber,
+
     AuthenticationActivatedSubscriber,
+
     NewUserRegisteredAdminSubscriber,
+
+    VerificationRequestSubmittedUserSubscriber,
+
+    VerificationRequestSubmittedAdminSubscriber,
 
     // =========================================================================
     // Domain Events — Rehydration Registry
@@ -335,13 +262,6 @@ import {
     // =========================================================================
     // Notification Delivery — Internal Application Operations
     // =========================================================================
-
-    // This handler is available for internal delivery workflows only.
-    //
-    // It is deliberately registered by its class rather than through the
-    // public command-handler token collection.
-    //
-    // It is not exported from NotificationModule.
 
     RecordNotificationDeliveryAttemptHandler,
 
@@ -443,11 +363,6 @@ import {
   // ===========================================================================
   // Exports
   // ===========================================================================
-
-  // Expose application-facing public tokens only.
-  //
-  // Concrete Prisma repositories and internal application operations remain
-  // private to NotificationModule.
 
   exports: [
     // =========================================================================

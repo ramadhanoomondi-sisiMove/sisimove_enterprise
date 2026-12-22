@@ -1,18 +1,29 @@
+
 // -----------------------------------------------------------------------------
 // sisiMove — Verification Overview Cards
 // -----------------------------------------------------------------------------
 //
 // Responsibilities:
-// - Summarize verification records by status.
+// - Summarize verification records by aggregate status.
+// - Summarize submitted evidence requests awaiting admin review.
 // - Present consistent overview metrics for the admin verification workspace.
 // - Remain presentational; data fetching belongs in the parent or query hook.
+//
+// Important:
+// - Aggregate status and evidence request status are separate lifecycles.
+// - Pending evidence reviews count requests with PENDING status.
+// - Approved evidence requests do not automatically grant verification.
+// - Metrics represent the supplied dataset, not necessarily all platform data.
 //
 // -----------------------------------------------------------------------------
 
 "use client";
 
 import { Card, Skeleton } from "@/components/ui";
-import type { VerificationApiResponse } from "@/features/admin/verifications/types/verification-api.types";
+
+import type {
+  VerificationApiResponse,
+} from "@/features/admin/verifications/types/verification-api.types";
 
 // -----------------------------------------------------------------------------
 // Types
@@ -55,13 +66,22 @@ function VerificationOverviewCardsSkeleton({
     <div
       aria-label="Loading verification overview"
       role="status"
-      className={["grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4", className]
+      className={[
+        "grid",
+        "grid-cols-1",
+        "gap-4",
+        "sm:grid-cols-2",
+        "xl:grid-cols-5",
+        className,
+      ]
         .filter(Boolean)
         .join(" ")}
     >
-      <span className="sr-only">Loading verification overview…</span>
+      <span className="sr-only">
+        Loading verification overview…
+      </span>
 
-      {Array.from({ length: 4 }, (_, index) => (
+      {Array.from({ length: 5 }, (_, index) => (
         <Card key={index} padding="md">
           <div className="space-y-3">
             <Skeleton className="h-4 w-32" />
@@ -75,30 +95,48 @@ function VerificationOverviewCardsSkeleton({
 }
 
 // -----------------------------------------------------------------------------
-// Component
+// Metric calculation
 // -----------------------------------------------------------------------------
 
-export function VerificationOverviewCards({
-  verifications,
-  isLoading = false,
-  className,
-}: VerificationOverviewCardsProps) {
-  if (isLoading) {
-    return <VerificationOverviewCardsSkeleton className={className} />;
-  }
-
+function getVerificationOverviewMetrics(
+  verifications: VerificationApiResponse[],
+): OverviewMetric[] {
   const total = verifications.length;
-  const pending = verifications.filter(
+
+  // ---------------------------------------------------------------------------
+  // Aggregate-level metrics
+  // ---------------------------------------------------------------------------
+
+  const pendingVerifications = verifications.filter(
     (item) => item.status === "PENDING",
   ).length;
+
   const verified = verifications.filter(
     (item) => item.status === "VERIFIED",
   ).length;
+
   const rejected = verifications.filter(
     (item) => item.status === "REJECTED",
   ).length;
 
-  const metrics: OverviewMetric[] = [
+  // ---------------------------------------------------------------------------
+  // Request-level metrics
+  // ---------------------------------------------------------------------------
+
+  // Count individual evidence requests awaiting administrator review.
+  // One verification aggregate may own multiple pending requests.
+  const pendingEvidenceReviews = verifications.reduce(
+    (totalRequests, verification) => {
+      const pendingRequests = verification.requests.filter(
+        (request) => request.status === "PENDING",
+      ).length;
+
+      return totalRequests + pendingRequests;
+    },
+    0,
+  );
+
+  return [
     {
       label: "Total verifications",
       value: total,
@@ -106,9 +144,15 @@ export function VerificationOverviewCards({
       tone: "default",
     },
     {
-      label: "Pending review",
-      value: pending,
-      description: "Awaiting a verification decision",
+      label: "Pending verifications",
+      value: pendingVerifications,
+      description: "Awaiting an aggregate-level decision",
+      tone: "warning",
+    },
+    {
+      label: "Pending evidence reviews",
+      value: pendingEvidenceReviews,
+      description: "Submitted evidence requests awaiting review",
       tone: "warning",
     },
     {
@@ -124,6 +168,26 @@ export function VerificationOverviewCards({
       tone: "danger",
     },
   ];
+}
+
+// -----------------------------------------------------------------------------
+// Component
+// -----------------------------------------------------------------------------
+
+export function VerificationOverviewCards({
+  verifications,
+  isLoading = false,
+  className,
+}: VerificationOverviewCardsProps) {
+  if (isLoading) {
+    return (
+      <VerificationOverviewCardsSkeleton
+        className={className}
+      />
+    );
+  }
+
+  const metrics = getVerificationOverviewMetrics(verifications);
 
   return (
     <div
@@ -132,7 +196,7 @@ export function VerificationOverviewCards({
         "grid-cols-1",
         "gap-4",
         "sm:grid-cols-2",
-        "xl:grid-cols-4",
+        "xl:grid-cols-5",
         className,
       ]
         .filter(Boolean)

@@ -1,3 +1,4 @@
+
 // -----------------------------------------------------------------------------
 // sisiMove — Verification Filter Bar
 // -----------------------------------------------------------------------------
@@ -5,9 +6,15 @@
 // Responsibilities:
 // - Search verification records.
 // - Filter by aggregate verification status and level.
+// - Filter by evidence request status.
 // - Keep filter state controlled by the parent.
 // - Use the shared Select component and its accessible labels.
 // - Perform no API calls.
+//
+// Important:
+// - Aggregate status and request status are separate lifecycle states.
+// - Verification requests do not have an EXPIRED status.
+// - Request approval does not automatically grant aggregate verification.
 //
 // -----------------------------------------------------------------------------
 
@@ -33,14 +40,37 @@ export type VerificationLevelFilter =
   | "MEMBER"
   | "DRIVER";
 
+export type VerificationRequestStatusFilter =
+  | "ALL"
+  | "PENDING"
+  | "APPROVED"
+  | "REJECTED"
+  | "CANCELLED";
+
 export interface VerificationFilterBarProps {
   search: string;
+
+  /** Aggregate-level verification status. */
   status: VerificationStatusFilter;
+
+  /** Aggregate-level verification level. */
   level: VerificationLevelFilter;
+
+  /** Evidence request lifecycle status. */
+  requestStatus: VerificationRequestStatusFilter;
+
   onSearchChange: (value: string) => void;
+
   onStatusChange: (value: VerificationStatusFilter) => void;
+
   onLevelChange: (value: VerificationLevelFilter) => void;
+
+  onRequestStatusChange: (
+    value: VerificationRequestStatusFilter,
+  ) => void;
+
   onReset?: () => void;
+
   className?: string;
 }
 
@@ -64,6 +94,14 @@ const levelOptions: SelectOption[] = [
   { label: "Driver", value: "DRIVER" },
 ];
 
+const requestStatusOptions: SelectOption[] = [
+  { label: "All request statuses", value: "ALL" },
+  { label: "Pending review", value: "PENDING" },
+  { label: "Approved", value: "APPROVED" },
+  { label: "Rejected", value: "REJECTED" },
+  { label: "Cancelled", value: "CANCELLED" },
+];
+
 // -----------------------------------------------------------------------------
 // Component
 // -----------------------------------------------------------------------------
@@ -72,9 +110,11 @@ export function VerificationFilterBar({
   search,
   status,
   level,
+  requestStatus,
   onSearchChange,
   onStatusChange,
   onLevelChange,
+  onRequestStatusChange,
   onReset,
   className,
 }: VerificationFilterBarProps) {
@@ -93,7 +133,16 @@ export function VerificationFilterBar({
         .filter(Boolean)
         .join(" ")}
     >
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto] xl:items-end">
+      <div
+        className={[
+          "grid",
+          "grid-cols-1",
+          "gap-4",
+          "md:grid-cols-2",
+          "xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]",
+          "xl:items-end",
+        ].join(" ")}
+      >
         {/* Search */}
         <div className="min-w-0">
           <label
@@ -132,24 +181,26 @@ export function VerificationFilterBar({
           />
         </div>
 
-        {/* Aggregate status */}
+        {/* Aggregate verification status */}
         <Select
           id="verification-status-filter"
-          label="Status"
+          label="Verification status"
           options={statusOptions}
           value={status}
           onChange={(event) => {
             const value = event.currentTarget.value;
 
             if (
-              statusOptions.some((option) => option.value === value)
+              statusOptions.some(
+                (option) => option.value === value,
+              )
             ) {
               onStatusChange(value as VerificationStatusFilter);
             }
           }}
         />
 
-        {/* Verification level */}
+        {/* Aggregate verification level */}
         <Select
           id="verification-level-filter"
           label="Verification level"
@@ -159,9 +210,32 @@ export function VerificationFilterBar({
             const value = event.currentTarget.value;
 
             if (
-              levelOptions.some((option) => option.value === value)
+              levelOptions.some(
+                (option) => option.value === value,
+              )
             ) {
               onLevelChange(value as VerificationLevelFilter);
+            }
+          }}
+        />
+
+        {/* Evidence request status */}
+        <Select
+          id="verification-request-status-filter"
+          label="Evidence review"
+          options={requestStatusOptions}
+          value={requestStatus}
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+
+            if (
+              requestStatusOptions.some(
+                (option) => option.value === value,
+              )
+            ) {
+              onRequestStatusChange(
+                value as VerificationRequestStatusFilter,
+              );
             }
           }}
         />

@@ -16,6 +16,7 @@
 // - creates the aggregate through VerificationAggregate.create();
 // - verifies the aggregate retained the authoritative Identity public ID;
 // - persists the complete aggregate;
+// - publishes domain events recorded by the aggregate;
 // - returns the created aggregate.
 //
 // VerificationAggregate.create() owns entity construction, public ID
@@ -25,16 +26,22 @@
 // VerificationRequest creation is a separate application operation.
 //
 // The handler does not construct or mutate entities directly, modify Identity,
-// perform Asset/storage operations, publish domain events, send notifications,
-// or perform external side effects.
+// perform Asset/storage operations, send notifications, or perform external
+// side effects.
 //
 // The application UnitOfWork owns transaction coordination. The repository
 // participates in the ambient transaction and does not create its own.
+//
+// Domain events are published through EventPublisher and persisted through
+// the transactional outbox within the ambient UnitOfWork transaction.
 // -----------------------------------------------------------------------------
 
 import { Inject, Injectable } from '@nestjs/common';
 
 import type { CommandHandler } from '../../../../foundation/kernel/application/command-handler';
+
+import { EVENT_PUBLISHER } from '../../../../foundation/events/event-publisher.token';
+import type { EventPublisher } from '../../../../foundation/events/event-publisher.interface';
 
 import { IDENTITY_TOKENS } from '../identity.tokens';
 
@@ -58,6 +65,9 @@ export class CreateVerificationHandler implements CommandHandler<
   public constructor(
     @Inject(IDENTITY_TOKENS.REPOSITORIES.VERIFICATION)
     private readonly verificationRepository: VerificationRepository,
+
+    @Inject(EVENT_PUBLISHER)
+    private readonly eventPublisher: EventPublisher,
   ) {}
 
   /**
@@ -65,6 +75,9 @@ export class CreateVerificationHandler implements CommandHandler<
    *
    * Initial aggregate state is owned by VerificationAggregate.create().
    * No VerificationRequest is created by this use case.
+   *
+   * Domain events recorded during aggregate creation are published through
+   * the transactional event publisher after persistence.
    */
   public async execute(
     command: CreateVerificationCommand,
@@ -185,7 +198,27 @@ export class CreateVerificationHandler implements CommandHandler<
     await this.verificationRepository.create(aggregate);
 
     // -------------------------------------------------------------------------
-    // 6. Return aggregate
+    // 6. Publish aggregate domain events
+    // -------------------------------------------------------------------------
+    //
+    // VerificationAggregate.create() records VerificationCreatedEvent.
+    //
+    // Pull the event from the same aggregate instance that was persisted.
+    // EventPublisher writes it through the transactional outbox.
+    //
+    // When this handler is called inside SubmitVerificationRequestHandler's
+    // UnitOfWork, the event publication participates in that transaction.
+    // The event becomes available for dispatch only after successful commit.
+    // -------------------------------------------------------------------------
+
+    const domainEvents = aggregate.pullDomainEvents();
+
+    if (domainEvents.length > 0) {
+      await this.eventPublisher.publishAll(domainEvents);
+    }
+
+    // -------------------------------------------------------------------------
+    // 7. Return aggregate
     // -------------------------------------------------------------------------
 
     return aggregate;

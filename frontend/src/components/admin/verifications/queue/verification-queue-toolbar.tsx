@@ -1,3 +1,4 @@
+
 // -----------------------------------------------------------------------------
 // sisiMove — Verification Queue Toolbar
 // -----------------------------------------------------------------------------
@@ -5,27 +6,59 @@
 // Responsibilities:
 // - Display the verification queue heading and supporting text.
 // - Optionally display the number of records in the current result set.
+// - Optionally display the number of evidence requests awaiting review.
 // - Expose a refresh action.
 // - Remain presentational; fetching and state management belong to the parent.
+//
+// Important:
+// - resultCount represents verification aggregate records.
+// - pendingRequestCount represents individual PENDING evidence requests.
+// - These counts must not be treated as interchangeable.
 //
 // -----------------------------------------------------------------------------
 
 "use client";
 
+import type { ReactNode } from "react";
+
+// -----------------------------------------------------------------------------
+// Types
+// -----------------------------------------------------------------------------
+
 export interface VerificationQueueToolbarProps {
+  /** Toolbar heading. */
   title?: string;
+
+  /** Supporting description. */
   description?: string;
+
+  /** Number of verification aggregate records in the current result set. */
   resultCount?: number;
+
+  /** Number of individual evidence requests awaiting review. */
+  pendingRequestCount?: number;
+
+  /** Indicates that the queue is currently refreshing. */
   isRefreshing?: boolean;
+
+  /** Refresh callback supplied by the parent. */
   onRefresh?: () => void;
-  actions?: React.ReactNode;
+
+  /** Optional additional toolbar actions. */
+  actions?: ReactNode;
+
   className?: string;
 }
 
+// -----------------------------------------------------------------------------
+// Component
+// -----------------------------------------------------------------------------
+
 export function VerificationQueueToolbar({
   title = "Verification review queue",
-  description = "Review submitted verification requests and their current status.",
+  description = "Review verification records and their submitted evidence requests.",
   resultCount,
+  pendingRequestCount,
   isRefreshing = false,
   onRefresh,
   actions,
@@ -35,6 +68,11 @@ export function VerificationQueueToolbar({
     typeof resultCount === "number" &&
     Number.isFinite(resultCount) &&
     resultCount >= 0;
+
+  const hasPendingRequestCount =
+    typeof pendingRequestCount === "number" &&
+    Number.isFinite(pendingRequestCount) &&
+    pendingRequestCount >= 0;
 
   return (
     <section
@@ -51,8 +89,11 @@ export function VerificationQueueToolbar({
         .filter(Boolean)
         .join(" ")}
     >
-      {/* Heading and result count */}
-      <div className="min-w-0 space-y-1">
+      {/* ------------------------------------------------------------------- */}
+      {/* Heading and result information */}
+      {/* ------------------------------------------------------------------- */}
+
+      <div className="min-w-0 space-y-2">
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-xl font-semibold tracking-tight text-[var(--foreground)] sm:text-2xl">
             {title}
@@ -76,7 +117,29 @@ export function VerificationQueueToolbar({
                 "text-[var(--foreground-secondary)]",
               ].join(" ")}
             >
-              {resultCount.toLocaleString()}
+              {resultCount.toLocaleString()} records
+            </span>
+          )}
+
+          {hasPendingRequestCount && (
+            <span
+              aria-label={`${pendingRequestCount} evidence requests awaiting review`}
+              className={[
+                "inline-flex",
+                "min-h-6",
+                "items-center",
+                "rounded-full",
+                "border",
+                "border-[var(--border)]",
+                "bg-[var(--background-muted)]",
+                "px-2.5",
+                "text-xs",
+                "font-medium",
+                "tabular-nums",
+                "text-[var(--foreground-secondary)]",
+              ].join(" ")}
+            >
+              {pendingRequestCount.toLocaleString()} pending evidence reviews
             </span>
           )}
         </div>
@@ -88,7 +151,10 @@ export function VerificationQueueToolbar({
         )}
       </div>
 
+      {/* ------------------------------------------------------------------- */}
       {/* Toolbar actions */}
+      {/* ------------------------------------------------------------------- */}
+
       {(onRefresh || actions) && (
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           {actions}
@@ -103,6 +169,7 @@ export function VerificationQueueToolbar({
                   ? "Refreshing verification queue"
                   : "Refresh verification queue"
               }
+              aria-busy={isRefreshing}
               className={[
                 "inline-flex",
                 "min-h-10",
@@ -145,6 +212,7 @@ export function VerificationQueueToolbar({
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 />
+
                 <path
                   d="M5 10H3V8M15 10h2v2"
                   strokeLinecap="round"

@@ -15,13 +15,19 @@
 // - validates the command boundary;
 // - resolves the Verification aggregate through its owning Identity;
 // - invokes VerificationAggregate.createRequest();
-// - persists the complete Verification aggregate.
+// - persists the complete Verification aggregate;
+// - publishes domain events recorded by the aggregate.
 //
 // VerificationRequestEntity is an aggregate-owned child entity. It is never
 // constructed, mutated, or persisted independently by this handler.
 //
 // Creating a request also submits it. The aggregate records the corresponding
-// domain events; this handler does not publish events or send notifications.
+// domain events:
+// - VerificationRequestCreatedEvent;
+// - VerificationRequestSubmittedEvent.
+//
+// The handler publishes these events through the EventPublisher after the
+// aggregate has been persisted.
 //
 // Supported submission contexts are owned by VerificationAggregate:
 // - initial evidence submission while Verification is PENDING;
@@ -32,16 +38,20 @@
 //
 // This handler does not create Verification, construct entities, mutate
 // Identity or Asset, access storage, approve/reject/cancel requests, grant
-// verification, publish events, send notifications, or perform external
-// side effects.
+// verification, send notifications, or perform external side effects.
 //
 // Transaction ownership belongs to the application UnitOfWork. This handler
-// deliberately does not create a Prisma transaction.
+// deliberately does not create a Prisma transaction. Event publication must
+// participate in the ambient UnitOfWork transaction through the transactional
+// outbox.
 // -----------------------------------------------------------------------------
 
 import { Inject, Injectable } from '@nestjs/common';
 
 import type { CommandHandler } from '../../../../foundation/kernel/application/command-handler';
+
+import { EVENT_PUBLISHER } from '../../../../foundation/events/event-publisher.token';
+import type { EventPublisher } from '../../../../foundation/events/event-publisher.interface';
 
 import { IDENTITY_TOKENS } from '../identity.tokens';
 
@@ -60,6 +70,9 @@ export class CreateVerificationRequestHandler implements CommandHandler<CreateVe
   public constructor(
     @Inject(IDENTITY_TOKENS.REPOSITORIES.VERIFICATION)
     private readonly verificationRepository: VerificationRepository,
+
+    @Inject(EVENT_PUBLISHER)
+    private readonly eventPublisher: EventPublisher,
   ) {}
 
   /**
@@ -67,6 +80,9 @@ export class CreateVerificationRequestHandler implements CommandHandler<CreateVe
    *
    * A successful execution persists the updated Verification aggregate,
    * including the newly added request and all existing request history.
+   *
+   * Domain events recorded by the aggregate are published through the
+   * transactional event publisher after persistence.
    */
   public async execute(
     command: CreateVerificationRequestCommand,
@@ -176,6 +192,29 @@ export class CreateVerificationRequestHandler implements CommandHandler<CreateVe
     // -------------------------------------------------------------------------
 
     await this.verificationRepository.save(aggregate);
+
+    // -------------------------------------------------------------------------
+    // 5. Publish aggregate domain events
+    // -------------------------------------------------------------------------
+    //
+    // Pull events from the same aggregate instance that was mutated and saved.
+    //
+    // createRequest() records:
+    // - VerificationRequestCreatedEvent;
+    // - VerificationRequestSubmittedEvent.
+    //
+    // EventPublisher writes these events through the transactional outbox.
+    // They become available for dispatch after the surrounding UnitOfWork
+    // commits successfully.
+    //
+    // Do not publish events from a separately reloaded aggregate instance.
+    // -------------------------------------------------------------------------
+
+    const domainEvents = aggregate.pullDomainEvents();
+
+    if (domainEvents.length > 0) {
+      await this.eventPublisher.publishAll(domainEvents);
+    }
   }
 }
 

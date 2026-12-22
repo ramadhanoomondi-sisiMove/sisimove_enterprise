@@ -15,6 +15,10 @@ import {
   useAdminNotificationOperations,
 } from '@/features/admin/communications/notifications/hooks';
 
+import {
+  useAuthentication,
+} from '@/features/authentication/state';
+
 import type {
   AdminCreateNotificationRequest,
 } from '@/features/admin/communications/notifications/models';
@@ -24,6 +28,20 @@ import type {
 // =============================================================================
 
 export default function AdminNotificationDirectoryPage() {
+  // ---------------------------------------------------------------------------
+  // Authentication
+  // ---------------------------------------------------------------------------
+
+  const {
+    isAuthenticated,
+    session,
+  } = useAuthentication();
+
+  const currentAdminPublicId =
+    isAuthenticated
+      ? session?.identityPublicId ?? ''
+      : '';
+
   // ---------------------------------------------------------------------------
   // Create Dialog State
   // ---------------------------------------------------------------------------
@@ -80,6 +98,7 @@ export default function AdminNotificationDirectoryPage() {
   return (
     <>
       <NotificationDirectory
+        currentAdminPublicId={currentAdminPublicId}
         onCreate={handleOpenCreate}
       />
 
