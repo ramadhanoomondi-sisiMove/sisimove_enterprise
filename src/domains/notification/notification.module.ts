@@ -92,6 +92,12 @@ import { VerificationRequestSubmittedUserSubscriber } from './application/subscr
 
 import { VerificationRequestSubmittedAdminSubscriber } from './application/subscribers/verification-request-submitted-admin.subscriber';
 
+import { VerificationRequestApprovedUserSubscriber } from './application/subscribers/verification-request-approved-user.subscriber';
+
+import { VerificationRequestRejectedUserSubscriber } from './application/subscribers/verification-request-rejected-user.subscriber';
+
+import { VerificationExpiredUserSubscriber } from './application/subscribers/verification-expired-user.subscriber';
+
 // -----------------------------------------------------------------------------
 // Application — Services
 // -----------------------------------------------------------------------------
@@ -181,6 +187,12 @@ import {
     VerificationRequestSubmittedUserSubscriber,
 
     VerificationRequestSubmittedAdminSubscriber,
+
+    VerificationRequestApprovedUserSubscriber,
+
+    VerificationRequestRejectedUserSubscriber,
+
+    VerificationExpiredUserSubscriber,
 
     // =========================================================================
     // Domain Events — Rehydration Registry

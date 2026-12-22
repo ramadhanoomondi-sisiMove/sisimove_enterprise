@@ -264,16 +264,6 @@ export class SubmitVerificationRequestHandler implements CommandHandler<
       // -----------------------------------------------------------------------
       // 2.2 Create Verification when it does not yet exist.
       // -----------------------------------------------------------------------
-      //
-      // CreateVerificationHandler:
-      // - creates the Verification aggregate through its factory;
-      // - persists the aggregate;
-      // - pulls VerificationCreatedEvent from that aggregate;
-      // - publishes the event through the transactional outbox.
-      //
-      // Event publication is owned by CreateVerificationHandler, not this
-      // orchestrator.
-      // -----------------------------------------------------------------------
 
       if (verification === null) {
         verification = await this.createVerification(command);
@@ -286,18 +276,6 @@ export class SubmitVerificationRequestHandler implements CommandHandler<
 
       // -----------------------------------------------------------------------
       // 2.3 Create and submit the request through its command handler.
-      // -----------------------------------------------------------------------
-      //
-      // CreateVerificationRequestHandler:
-      // - resolves the owning Verification aggregate;
-      // - delegates request creation and submission to aggregate.createRequest();
-      // - persists the complete Verification aggregate;
-      // - pulls the aggregate's recorded domain events;
-      // - publishes VerificationRequestCreatedEvent and
-      //   VerificationRequestSubmittedEvent through the transactional outbox.
-      //
-      // This orchestrator does not construct VerificationRequestEntity,
-      // mutate VerificationAggregate, or publish its domain events directly.
       // -----------------------------------------------------------------------
 
       await this.createVerificationRequestHandler.execute(
@@ -314,16 +292,6 @@ export class SubmitVerificationRequestHandler implements CommandHandler<
       // -----------------------------------------------------------------------
       // 2.4 Link the same Asset as the Traveller Profile avatar when applicable.
       // -----------------------------------------------------------------------
-      //
-      // This happens while the Asset is still PRIVATE.
-      //
-      // The authenticated owner must be able to retrieve their own pending
-      // avatar through the owner-authorized private Asset path. This operation
-      // does not make the Asset publicly readable.
-      //
-      // TravellerProfile mutation remains delegated to its application
-      // command handler.
-      // -----------------------------------------------------------------------
 
       if (command.type.isProfilePhoto()) {
         await this.linkUploadedProfilePhotoAsAvatar(
@@ -334,13 +302,6 @@ export class SubmitVerificationRequestHandler implements CommandHandler<
 
       // -----------------------------------------------------------------------
       // 2.5 Reload the complete aggregate inside the UnitOfWork.
-      // -----------------------------------------------------------------------
-      //
-      // The command handlers have already persisted their aggregate changes
-      // and published their domain events through the transactional outbox.
-      //
-      // This reload is for the response only. It is not used to obtain or
-      // publish domain events.
       // -----------------------------------------------------------------------
 
       const completedVerification =
@@ -590,15 +551,42 @@ export class SubmitVerificationRequestHandler implements CommandHandler<
   }
 
   // ===========================================================================
-  // Asset Type
+  // Asset Type and Supported Evidence Formats
   // ===========================================================================
 
   /**
-   * Verification evidence accepts images and PDF documents only.
+   * Resolves the physical AssetType from an explicit MIME allowlist.
    *
-   * Profile photos must be images. Government ID and driving licence evidence
-   * may be supplied as an image or PDF. Audio, video, text, and arbitrary
-   * "other" files are not accepted by this use case.
+   * Supported image formats:
+   *
+   * - AVIF
+   * - GIF
+   * - JPEG
+   * - PNG
+   * - WebP
+   *
+   * Supported document formats:
+   *
+   * - PDF
+   * - DOC
+   * - DOCX
+   * - XLS
+   * - XLSX
+   * - CSV
+   * - TXT
+   *
+   * Evidence rules:
+   *
+   * - PROFILE_PHOTO accepts images only.
+   * - GOVERNMENT_ID accepts images and supported documents.
+   * - DRIVER_LICENSE accepts images and supported documents.
+   *
+   * Audio, video, JSON, archives, executable formats, and all other MIME types
+   * are rejected.
+   *
+   * This allowlist validates declared MIME metadata. It does not independently
+   * establish that the uploaded bytes match that MIME type. File signature
+   * validation must also be enforced at the upload boundary.
    */
   private resolveAssetType(
     requestType: VerificationRequestType,
@@ -606,18 +594,38 @@ export class SubmitVerificationRequestHandler implements CommandHandler<
   ): AssetType {
     const normalizedMimeType = mimeType.trim().toLowerCase();
 
-    if (normalizedMimeType.startsWith('image/')) {
+    const supportedImageMimeTypes = new Set<string>([
+      'image/avif',
+      'image/gif',
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+    ]);
+
+    const supportedDocumentMimeTypes = new Set<string>([
+      'application/pdf',
+      'application/msword',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/vnd.ms-excel',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'text/csv',
+      'text/plain',
+    ]);
+
+    if (supportedImageMimeTypes.has(normalizedMimeType)) {
       return AssetType.image();
     }
 
-    if (normalizedMimeType === 'application/pdf') {
+    if (supportedDocumentMimeTypes.has(normalizedMimeType)) {
       if (requestType.isProfilePhoto()) {
         throw new VerificationInvariantException(
-          'Profile photo verification requires an image file.',
+          'Profile photo verification requires an image file. Documents are not accepted.',
         );
       }
 
-      return AssetType.document();
+      if (requestType.isGovernmentId() || requestType.isDriverLicense()) {
+        return AssetType.document();
+      }
     }
 
     throw new VerificationInvariantException(
@@ -660,5 +668,9 @@ export class SubmitVerificationRequestHandler implements CommandHandler<
     }
   }
 }
+
+// -----------------------------------------------------------------------------
+// Default Export
+// -----------------------------------------------------------------------------
 
 export default SubmitVerificationRequestHandler;

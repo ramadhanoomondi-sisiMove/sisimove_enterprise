@@ -28,16 +28,20 @@
 // - approves the request through VerificationAggregate;
 // - resolves and validates the referenced Asset;
 // - changes visibility only for PROFILE_PHOTO;
-// - saves both aggregates inside one UnitOfWork.
+// - saves both aggregates inside one UnitOfWork;
+// - publishes aggregate domain events through the transactional outbox.
 //
 // The handler does not construct or mutate VerificationRequestEntity directly,
-// modify Identity or TravellerProfile, publish domain events, send
-// notifications, or perform storage operations.
+// modify Identity or TravellerProfile, send notifications, or perform storage
+// operations.
 // -----------------------------------------------------------------------------
 
 import { Inject, Injectable } from '@nestjs/common';
 
 import type { CommandHandler } from '../../../../foundation/kernel/application/command-handler';
+
+import { EVENT_PUBLISHER } from '../../../../foundation/events/event-publisher.token';
+import type { EventPublisher } from '../../../../foundation/events/event-publisher.interface';
 
 import type { UnitOfWork } from '../../../../foundation/persistence/unit-of-work.interface';
 
@@ -92,6 +96,9 @@ export class ApproveVerificationRequestHandler implements CommandHandler<
 
     @Inject(UNIT_OF_WORK)
     private readonly unitOfWork: UnitOfWork,
+
+    @Inject(EVENT_PUBLISHER)
+    private readonly eventPublisher: EventPublisher,
   ) {}
 
   /**
@@ -99,6 +106,9 @@ export class ApproveVerificationRequestHandler implements CommandHandler<
    * visibility transition in the same UnitOfWork.
    *
    * The Verification aggregate remains the authority for approval rules.
+   *
+   * Domain events recorded by the aggregate are published through the
+   * transactional EventPublisher before the UnitOfWork commits.
    */
   public async execute(
     command: ApproveVerificationRequestCommand,
@@ -150,8 +160,10 @@ export class ApproveVerificationRequestHandler implements CommandHandler<
     // 2. Execute aggregate changes atomically
     // -------------------------------------------------------------------------
     //
-    // Both repositories must resolve the same ambient transaction-scoped
-    // Prisma client through PrismaTransactionContext.
+    // Both repositories and the EventPublisher must resolve the same ambient
+    // transaction-scoped Prisma client through PrismaTransactionContext.
+    //
+    // Event publication must participate in this UnitOfWork transaction.
     // -------------------------------------------------------------------------
 
     return this.unitOfWork.execute(async () => {
@@ -173,9 +185,8 @@ export class ApproveVerificationRequestHandler implements CommandHandler<
       // 4. Approve through the aggregate boundary
       // -----------------------------------------------------------------------
       //
-      // The aggregate validates request ownership and status, records
-      // approval evidence, updates Verification state, and records its
-      // domain events.
+      // The aggregate validates request ownership and status, records approval
+      // evidence, updates Verification state, and records its domain events.
       // -----------------------------------------------------------------------
 
       verification.approveRequest(
@@ -227,8 +238,6 @@ export class ApproveVerificationRequestHandler implements CommandHandler<
       // public after approval.
       //
       // Government ID and driving licence evidence must remain private.
-      // Do not make their Assets PUBLIC merely because their requests passed
-      // review.
       // -----------------------------------------------------------------------
 
       if (request.type.value === 'PROFILE_PHOTO') {
@@ -248,7 +257,27 @@ export class ApproveVerificationRequestHandler implements CommandHandler<
       await this.verificationRepository.save(verification);
 
       // -----------------------------------------------------------------------
-      // 10. Return the approved aggregate-owned request
+      // 10. Publish aggregate domain events
+      // -----------------------------------------------------------------------
+      //
+      // Pull events from the same aggregate instance that was approved and
+      // persisted.
+      //
+      // The aggregate records VerificationRequestApprovedEvent during
+      // approveRequest().
+      //
+      // EventPublisher writes the events through the transactional outbox.
+      // Dispatch occurs after the surrounding UnitOfWork commits successfully.
+      // -----------------------------------------------------------------------
+
+      const domainEvents = verification.pullDomainEvents();
+
+      if (domainEvents.length > 0) {
+        await this.eventPublisher.publishAll(domainEvents);
+      }
+
+      // -----------------------------------------------------------------------
+      // 11. Return the approved aggregate-owned request
       // -----------------------------------------------------------------------
 
       return request;

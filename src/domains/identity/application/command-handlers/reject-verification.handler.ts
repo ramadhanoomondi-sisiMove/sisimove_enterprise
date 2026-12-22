@@ -6,6 +6,9 @@ import { Inject, Injectable } from '@nestjs/common';
 
 import type { CommandHandler } from '../../../../foundation/kernel/application/command-handler';
 
+import { EVENT_PUBLISHER } from '../../../../foundation/events/event-publisher.token';
+import type { EventPublisher } from '../../../../foundation/events/event-publisher.interface';
+
 import type { UnitOfWork } from '../../../../foundation/persistence/unit-of-work.interface';
 import { UNIT_OF_WORK } from '../../../../foundation/persistence/unit-of-work.token';
 
@@ -25,8 +28,8 @@ import { VerificationInvariantException } from '../../domain/exceptions/verifica
 
 /**
  * Rejects a VerificationRequest belonging to a specific Verification
- * aggregate, persists the transition, reloads the aggregate, and returns
- * the updated VerificationRequestEntity.
+ * aggregate, persists the transition, publishes its recorded domain events,
+ * reloads the aggregate, and returns the updated VerificationRequestEntity.
  *
  * Application orchestration:
  *
@@ -35,10 +38,17 @@ import { VerificationInvariantException } from '../../domain/exceptions/verifica
  * ├── Resolve target VerificationRequest
  * ├── VerificationAggregate.rejectRequest()
  * ├── VerificationRepository.save()
+ * ├── Pull recorded domain events
+ * ├── EventPublisher.publishAll()
  * └── Reload Verification aggregate and request
  *
  * VerificationAggregate remains responsible for request ownership,
- * lifecycle rules, reviewer validation, and domain events.
+ * lifecycle rules, reviewer validation, and domain event creation.
+ *
+ * This handler performs request-level rejection only.
+ *
+ * It does not invoke VerificationAggregate.reject() and does not publish
+ * VerificationRejectedEvent directly.
  */
 @Injectable()
 export class RejectVerificationRequestHandler implements CommandHandler<
@@ -51,6 +61,9 @@ export class RejectVerificationRequestHandler implements CommandHandler<
 
     @Inject(UNIT_OF_WORK)
     private readonly unitOfWork: UnitOfWork,
+
+    @Inject(EVENT_PUBLISHER)
+    private readonly eventPublisher: EventPublisher,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -115,6 +128,16 @@ export class RejectVerificationRequestHandler implements CommandHandler<
       );
     }
 
+    if (
+      command.reviewedAt !== undefined &&
+      (!(command.reviewedAt instanceof Date) ||
+        Number.isNaN(command.reviewedAt.getTime()))
+    ) {
+      throw new VerificationInvariantException(
+        'Verification request review date must be a valid date.',
+      );
+    }
+
     // -------------------------------------------------------------------------
     // 2. Execute rejection workflow atomically
     // -------------------------------------------------------------------------
@@ -151,7 +174,7 @@ export class RejectVerificationRequestHandler implements CommandHandler<
       }
 
       // -----------------------------------------------------------------------
-      // 2.3 Apply rejection through VerificationAggregate
+      // 2.3 Apply request-level rejection through VerificationAggregate
       // -----------------------------------------------------------------------
 
       aggregate.rejectRequest(
@@ -169,7 +192,17 @@ export class RejectVerificationRequestHandler implements CommandHandler<
       await this.verificationRepository.save(aggregate);
 
       // -----------------------------------------------------------------------
-      // 2.5 Reload the persisted aggregate
+      // 2.5 Publish recorded domain events
+      // -----------------------------------------------------------------------
+
+      const domainEvents = aggregate.pullDomainEvents();
+
+      if (domainEvents.length > 0) {
+        await this.eventPublisher.publishAll(domainEvents);
+      }
+
+      // -----------------------------------------------------------------------
+      // 2.6 Reload the persisted aggregate
       // -----------------------------------------------------------------------
 
       const savedAggregate =
@@ -182,7 +215,7 @@ export class RejectVerificationRequestHandler implements CommandHandler<
       }
 
       // -----------------------------------------------------------------------
-      // 2.6 Verify aggregate identity
+      // 2.7 Verify aggregate identity
       // -----------------------------------------------------------------------
 
       if (!savedAggregate.publicId.equals(verificationPublicId)) {
@@ -192,7 +225,7 @@ export class RejectVerificationRequestHandler implements CommandHandler<
       }
 
       // -----------------------------------------------------------------------
-      // 2.7 Resolve the updated request
+      // 2.8 Resolve the updated request
       // -----------------------------------------------------------------------
 
       const savedRequest = savedAggregate.getRequest(requestPublicId);
@@ -204,7 +237,7 @@ export class RejectVerificationRequestHandler implements CommandHandler<
       }
 
       // -----------------------------------------------------------------------
-      // 2.8 Return the persisted request
+      // 2.9 Return the persisted request
       // -----------------------------------------------------------------------
 
       return savedRequest;

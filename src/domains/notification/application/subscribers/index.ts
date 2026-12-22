@@ -7,3 +7,7 @@ export { VerificationRequestSubmittedAdminSubscriber } from './verification-requ
 
 export { NotificationCreatedSubscriber } from './notification-created.subscriber';
 export { NotificationDeliveryCreatedSubscriber } from './notification-delivery-created.subscriber';
+
+export { VerificationRequestApprovedUserSubscriber } from './verification-request-approved-user.subscriber';
+export { VerificationRequestRejectedUserSubscriber } from './verification-request-rejected-user.subscriber';
+export { VerificationExpiredUserSubscriber } from './verification-expired-user.subscriber';
