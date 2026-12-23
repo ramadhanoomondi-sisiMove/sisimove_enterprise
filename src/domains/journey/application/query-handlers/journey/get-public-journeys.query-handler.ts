@@ -17,11 +17,13 @@ import type { QueryHandler } from '../../../../../foundation/kernel/application/
 import type { GetPublicJourneysQuery } from '../../queries/journey/get-public-journeys.query';
 
 // -----------------------------------------------------------------------------
-// Domain
+// Journey Domain
 // -----------------------------------------------------------------------------
 
 import type { JourneyEntity } from '../../../domain/entities/journey.entity';
+
 import type { JourneyRepository } from '../../../domain/repositories/journey.repository';
+
 import { JourneyPublicId } from '../../../domain/value-objects/journey-public-id.vo';
 
 // -----------------------------------------------------------------------------
@@ -48,7 +50,7 @@ import type { CommercialCommissionRuleAggregate } from '../../../../commercial/d
 import { CommercialCommissionType } from '../../../../commercial/domain/value-objects/commercial-commission-type.vo';
 
 // -----------------------------------------------------------------------------
-// Asset
+// Assets
 // -----------------------------------------------------------------------------
 
 import { AssetPublicId } from '../../../../assets/domain/value-objects';
@@ -61,7 +63,7 @@ import {
 import { ASSET_TOKENS } from '../../../../assets/application/asset.tokens';
 
 // -----------------------------------------------------------------------------
-// Social / Traveller Profile
+// Social — Traveller Profile
 // -----------------------------------------------------------------------------
 
 import { GetPublicTravellerByMemberQuery } from '../../../../social/application/queries/get-public-traveller-by-member.query';
@@ -82,18 +84,37 @@ import type { PublicTrustProfile } from '../../../../trust/application/query-han
 
 import { TRUST_PROFILE_TOKENS } from '../../../../trust/application/trust-profile.tokens';
 
-// -----------------------------------------------------------------------------
+// =============================================================================
+// Public Traveller
+// =============================================================================
+
+/**
+ * Public Traveller representation enriched with its resolved public avatar.
+ *
+ * Social owns the Traveller profile and its opaque avatar Asset reference.
+ * Assets owns public Asset resolution and delivery.
+ *
+ * Journey application composition joins these independent read models.
+ */
+export interface PublicJourneyTraveller extends Omit<
+  PublicTravellerProfileResponse,
+  'avatar'
+> {
+  readonly avatar: PublicAssetReference | null;
+}
+
+// =============================================================================
 // Public Provider
-// -----------------------------------------------------------------------------
+// =============================================================================
 
 export interface PublicJourneyProvider {
-  readonly traveller: PublicTravellerProfileResponse;
+  readonly traveller: PublicJourneyTraveller;
   readonly trust: PublicTrustProfile;
 }
 
-// -----------------------------------------------------------------------------
+// =============================================================================
 // Booking Commission Preview
-// -----------------------------------------------------------------------------
+// =============================================================================
 
 /**
  * Indicative booking commission displayed in the public marketplace.
@@ -109,9 +130,9 @@ export interface PublicJourneyBookingCommission {
   readonly currency: string;
 }
 
-// -----------------------------------------------------------------------------
+// =============================================================================
 // Public Journey Response
-// -----------------------------------------------------------------------------
+// =============================================================================
 
 /**
  * Canonical public Journey marketplace response.
@@ -124,9 +145,9 @@ export interface PublicJourneyResponse extends PublicJourneyProjection {
   readonly bookingCommission: PublicJourneyBookingCommission;
 }
 
-// -----------------------------------------------------------------------------
+// =============================================================================
 // Public Journey Repository Filters
-// -----------------------------------------------------------------------------
+// =============================================================================
 
 interface PublicJourneyRepositoryFilters {
   readonly from?: string;
@@ -136,9 +157,9 @@ interface PublicJourneyRepositoryFilters {
   readonly maxPrice?: number;
 }
 
-// -----------------------------------------------------------------------------
+// =============================================================================
 // Handler
-// -----------------------------------------------------------------------------
+// =============================================================================
 
 @Injectable()
 export class GetPublicJourneysQueryHandler implements QueryHandler<
@@ -245,7 +266,7 @@ export class GetPublicJourneysQueryHandler implements QueryHandler<
   }
 
   // ===========================================================================
-  // Public Composition
+  // Public Journey Composition
   // ===========================================================================
 
   private async composePublicJourney(
@@ -260,12 +281,10 @@ export class GetPublicJourneysQueryHandler implements QueryHandler<
 
     const [traveller, trust, vehicleAsset] = await Promise.all([
       // -----------------------------------------------------------------------
-      // Traveller
+      // Traveller and Avatar Asset
       // -----------------------------------------------------------------------
 
-      this.getPublicTravellerByMemberHandler.execute(
-        new GetPublicTravellerByMemberQuery(memberPublicId),
-      ),
+      this.resolvePublicTraveller(memberPublicId),
 
       // -----------------------------------------------------------------------
       // Trust
@@ -279,7 +298,7 @@ export class GetPublicJourneysQueryHandler implements QueryHandler<
       // Vehicle Asset
       // -----------------------------------------------------------------------
 
-      this.resolveVehicleAsset(publicJourney.vehicle.assetPublicId),
+      this.resolvePublicAssetReference(publicJourney.vehicle.assetPublicId),
     ]);
 
     return {
@@ -315,11 +334,66 @@ export class GetPublicJourneysQueryHandler implements QueryHandler<
   }
 
   // ===========================================================================
+  // Public Traveller Composition
+  // ===========================================================================
+
+  /**
+   * Retrieves the public Traveller profile and resolves its optional avatar
+   * Asset reference.
+   *
+   * Social supplies the Asset public identifier.
+   * Assets validates public availability and resolves the delivery URL.
+   *
+   * The Social aggregate and its persistence representation remain unchanged.
+   */
+  private async resolvePublicTraveller(
+    memberPublicId: MemberPublicId,
+  ): Promise<PublicJourneyTraveller> {
+    const traveller = await this.getPublicTravellerByMemberHandler.execute(
+      new GetPublicTravellerByMemberQuery(memberPublicId),
+    );
+
+    const avatar = await this.resolvePublicAssetReference(
+      traveller.avatar?.publicId ?? null,
+    );
+
+    return {
+      ...traveller,
+      avatar,
+    };
+  }
+
+  // ===========================================================================
+  // Public Asset Reference Resolution
+  // ===========================================================================
+
+  /**
+   * Resolves an Asset public identifier into a consumer-facing public
+   * reference.
+   *
+   * Returns null only when no Asset public identifier was supplied.
+   *
+   * Asset existence, usability, visibility and URL delivery remain the
+   * responsibility of the Assets application handler.
+   */
+  private async resolvePublicAssetReference(
+    assetPublicId: string | null,
+  ): Promise<PublicAssetReference | null> {
+    if (assetPublicId === null) {
+      return null;
+    }
+
+    return this.getPublicAssetReferenceHandler.execute(
+      new GetPublicAssetReferenceQuery(new AssetPublicId(assetPublicId)),
+    );
+  }
+
+  // ===========================================================================
   // Booking Commission Preview
   // ===========================================================================
 
   /**
-   * Calculate the indicative booking commission using the active Commercial
+   * Calculates the indicative booking commission using the active Commercial
    * BOOKING rule.
    *
    * This method does not create or persist a CommercialBookingCommission.
@@ -330,7 +404,9 @@ export class GetPublicJourneysQueryHandler implements QueryHandler<
     rule: CommercialCommissionRuleAggregate,
   ): PublicJourneyBookingCommission {
     const baseAmount = journey.pricing.amount;
+
     const percentage = rule.percentage.value;
+
     const percentageNumber = Number(percentage);
 
     if (!Number.isFinite(baseAmount) || baseAmount < 0) {
@@ -370,21 +446,5 @@ export class GetPublicJourneysQueryHandler implements QueryHandler<
 
   private roundMoney(amount: number): number {
     return Math.round((amount + Number.EPSILON) * 100) / 100;
-  }
-
-  // ===========================================================================
-  // Vehicle Asset Composition
-  // ===========================================================================
-
-  private async resolveVehicleAsset(
-    assetPublicId: string | null,
-  ): Promise<PublicAssetReference | null> {
-    if (assetPublicId === null) {
-      return null;
-    }
-
-    return this.getPublicAssetReferenceHandler.execute(
-      new GetPublicAssetReferenceQuery(new AssetPublicId(assetPublicId)),
-    );
   }
 }

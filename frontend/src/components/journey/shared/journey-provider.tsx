@@ -18,17 +18,6 @@
 //
 // This component is presentation-only.
 //
-// It does not:
-// - fetch provider information;
-// - resolve Asset URLs;
-// - perform Trust queries;
-// - own provider or Journey business rules.
-//
-// Publication invariant:
-//
-// A provider cannot publish a Journey without an approved profile photo.
-// The Journey public read model must therefore supply a non-null avatar.
-//
 // -----------------------------------------------------------------------------
 
 import Image from "next/image";
@@ -46,29 +35,10 @@ import { cn } from "@/foundation/utils/cn";
 // =============================================================================
 
 export interface JourneyProviderProps {
-  /**
-   * Public provider projection belonging to the Journey.
-   */
   readonly provider: PublicJourney["provider"];
-
-  /**
-   * Presentation density.
-   */
   readonly emphasis?: "compact" | "default";
-
-  /**
-   * Optional additional CSS classes.
-   */
   readonly className?: string;
-
-  /**
-   * Whether active public Trust badges should be displayed.
-   */
   readonly showBadges?: boolean;
-
-  /**
-   * Whether public Trust statistics should be displayed.
-   */
   readonly showStatistics?: boolean;
 }
 
@@ -104,13 +74,6 @@ export function JourneyProvider({
   // ---------------------------------------------------------------------------
   // Approved Avatar
   // ---------------------------------------------------------------------------
-  //
-  // The underlying PublicTraveller model allows a nullable avatar.
-  //
-  // The Journey provider projection must enforce the publication invariant
-  // and expose a non-null avatar. This guard protects the presentation
-  // boundary against malformed or outdated data.
-  // ---------------------------------------------------------------------------
 
   const avatarUrl = traveller.avatar?.url?.trim() ?? "";
 
@@ -119,6 +82,10 @@ export function JourneyProvider({
       "Invalid public Journey provider: an approved profile photo is required.",
     );
   }
+
+  // ---------------------------------------------------------------------------
+  // Responsive Avatar Dimensions
+  // ---------------------------------------------------------------------------
 
   // ---------------------------------------------------------------------------
   // Trust Projection
@@ -158,9 +125,7 @@ export function JourneyProvider({
       aria-label={`Journey provider ${handle}`}
       className={cn(
         "flex min-w-0 flex-col",
-        isCompact
-          ? "gap-[clamp(0.2rem,0.45vw,0.4rem)]"
-          : "gap-2",
+        "gap-2",
         className,
       )}
     >
@@ -171,36 +136,42 @@ export function JourneyProvider({
       <div
         className={cn(
           "flex min-w-0 items-center",
-          isCompact
-            ? "gap-[clamp(0.2rem,0.55vw,0.5rem)]"
-            : "gap-3",
+          isCompact ? "gap-3" : "gap-4",
         )}
       >
-        <Avatar
-          src={avatarUrl}
-          alt={
-            traveller.avatar?.alt?.trim() ||
-            `${handle} profile photo`
-          }
-          fallback={rawHandle || "T"}
-          size={isCompact ? "sm" : "md"}
-          className={cn(
-            "shrink-0 border border-[var(--border)]",
-            "shadow-[var(--shadow-sm)]",
-            isCompact &&
-              "h-[clamp(1.15rem,2.4vw,2rem)] w-[clamp(1.15rem,2.4vw,2rem)]",
-          )}
-        />
+<Avatar
+  src={avatarUrl}
+  alt={
+    traveller.avatar?.alt?.trim() ||
+    `${handle} profile photo`
+  }
+  fallback={rawHandle || "T"}
+  size="2xl"
+  className={cn(
+    // Responsive dimensions: approximately 25% of the provider column.
+    "!h-auto",
+    "!w-[clamp(4rem,25%,6rem)]",
+    "aspect-square",
 
-        <div className="flex min-w-0 flex-col gap-1">
-          <div className="flex min-w-0 items-center gap-1">
+    // Appearance.
+    "rounded-full",
+    "border-2 border-[var(--border)]",
+    "shadow-[var(--shadow-md)]",
+
+    // Never allow flexbox to shrink the avatar.
+    "!shrink-0",
+  )}
+/>
+
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <div className="flex min-w-0 items-center gap-1.5">
             <span
               className={cn(
                 "min-w-0 truncate font-bold leading-tight",
                 "text-[var(--brand)]",
                 isCompact
-                  ? "text-[clamp(0.4rem,0.8vw,0.76rem)]"
-                  : "text-sm",
+                  ? "text-[clamp(0.8rem,1.2vw,1rem)]"
+                  : "text-base",
               )}
             >
               {handle}
@@ -214,11 +185,7 @@ export function JourneyProvider({
               >
                 <ShieldCheck
                   aria-hidden="true"
-                  className={
-                    isCompact
-                      ? "size-[clamp(0.45rem,0.8vw,0.75rem)]"
-                      : "size-4"
-                  }
+                  className={isCompact ? "size-4" : "size-5"}
                 />
               </span>
             ) : null}
@@ -230,9 +197,7 @@ export function JourneyProvider({
                 "font-semibold uppercase leading-none",
                 "tracking-[0.06em]",
                 "text-[var(--foreground-muted)]",
-                isCompact
-                  ? "text-[clamp(0.28rem,0.5vw,0.5rem)]"
-                  : "text-xs",
+                isCompact ? "text-xs" : "text-sm",
               )}
             >
               {countryCode}
@@ -249,9 +214,7 @@ export function JourneyProvider({
         <div
           className={cn(
             "flex min-w-0 flex-wrap items-center",
-            isCompact
-              ? "gap-x-[clamp(0.25rem,0.55vw,0.5rem)] gap-y-1"
-              : "gap-3",
+            isCompact ? "gap-x-3 gap-y-2" : "gap-3",
           )}
         >
           {hasRating && formattedRating ? (
@@ -263,28 +226,18 @@ export function JourneyProvider({
                 aria-hidden="true"
                 className={cn(
                   "shrink-0 fill-[var(--warning)] text-[var(--warning)]",
-                  isCompact ? "size-3" : "size-4",
+                  isCompact ? "size-3.5" : "size-4",
                 )}
               />
 
               <span
-                className={cn(
-                  "font-semibold text-[var(--foreground)]",
-                  isCompact
-                    ? "text-[clamp(0.3rem,0.55vw,0.52rem)]"
-                    : "text-xs",
-                )}
+                className="font-semibold text-xs text-[var(--foreground)]"
               >
                 {formattedRating}
               </span>
 
               <span
-                className={cn(
-                  "text-[var(--foreground-muted)]",
-                  isCompact
-                    ? "text-[clamp(0.28rem,0.48vw,0.46rem)]"
-                    : "text-xs",
-                )}
+                className="text-xs text-[var(--foreground-muted)]"
               >
                 ({ratingCount})
               </span>
@@ -300,17 +253,12 @@ export function JourneyProvider({
                 aria-hidden="true"
                 className={cn(
                   "shrink-0 text-[var(--foreground-muted)]",
-                  isCompact ? "size-3" : "size-4",
+                  isCompact ? "size-3.5" : "size-4",
                 )}
               />
 
               <span
-                className={cn(
-                  "font-medium text-[var(--foreground-secondary)]",
-                  isCompact
-                    ? "text-[clamp(0.3rem,0.55vw,0.52rem)]"
-                    : "text-xs",
-                )}
+                className="font-medium text-xs text-[var(--foreground-secondary)]"
               >
                 {completedJourneys} completed
               </span>
@@ -319,12 +267,7 @@ export function JourneyProvider({
 
           {hasVerification ? (
             <span
-              className={cn(
-                "font-semibold text-[var(--success)]",
-                isCompact
-                  ? "text-[clamp(0.28rem,0.5vw,0.48rem)]"
-                  : "text-xs",
-              )}
+              className="font-semibold text-xs text-[var(--success)]"
             >
               {verificationLevel}
             </span>
@@ -341,7 +284,7 @@ export function JourneyProvider({
           aria-label="Provider Trust badges"
           className={cn(
             "flex min-w-0 flex-wrap items-center",
-            isCompact ? "gap-1" : "gap-2",
+            isCompact ? "gap-1.5" : "gap-2",
           )}
         >
           {badges.map((badge) => {
@@ -359,7 +302,7 @@ export function JourneyProvider({
                   "bg-[var(--background-subtle)]",
                   "font-medium text-[var(--foreground-secondary)]",
                   isCompact
-                    ? "gap-1 px-1.5 py-0.5 text-[clamp(0.27rem,0.48vw,0.46rem)]"
+                    ? "gap-1 px-1.5 py-1 text-[0.65rem]"
                     : "gap-1.5 px-2 py-1 text-xs",
                 )}
               >
@@ -371,18 +314,12 @@ export function JourneyProvider({
                     height={16}
                     unoptimized
                     aria-hidden="true"
-                    className={cn(
-                      "shrink-0 rounded-full object-cover",
-                      isCompact ? "size-3" : "size-4",
-                    )}
+                    className="size-4 shrink-0 rounded-full object-cover"
                   />
                 ) : (
                   <ShieldCheck
                     aria-hidden="true"
-                    className={cn(
-                      "shrink-0 text-[var(--brand)]",
-                      isCompact ? "size-3" : "size-4",
-                    )}
+                    className="size-4 shrink-0 text-[var(--brand)]"
                   />
                 )}
 
