@@ -82,21 +82,24 @@ import { NotificationEventRegistry } from './domain/events/registry/notification
 // Application — Subscribers
 // -----------------------------------------------------------------------------
 
-import { NotificationCreatedSubscriber } from './application/subscribers/notification-created.subscriber';
-
-import { AuthenticationActivatedSubscriber } from './application/subscribers/authentication-activated.subscriber';
-
-import { NewUserRegisteredAdminSubscriber } from './application/subscribers/new-user-registered-admin.subscriber';
-
-import { VerificationRequestSubmittedUserSubscriber } from './application/subscribers/verification-request-submitted-user.subscriber';
-
-import { VerificationRequestSubmittedAdminSubscriber } from './application/subscribers/verification-request-submitted-admin.subscriber';
-
-import { VerificationRequestApprovedUserSubscriber } from './application/subscribers/verification-request-approved-user.subscriber';
-
-import { VerificationRequestRejectedUserSubscriber } from './application/subscribers/verification-request-rejected-user.subscriber';
-
-import { VerificationExpiredUserSubscriber } from './application/subscribers/verification-expired-user.subscriber';
+import {
+  NotificationCreatedSubscriber,
+  AuthenticationActivatedSubscriber,
+  NewUserRegisteredAdminSubscriber,
+  VerificationRequestSubmittedUserSubscriber,
+  VerificationRequestSubmittedAdminSubscriber,
+  VerificationRequestApprovedUserSubscriber,
+  VerificationRequestRejectedUserSubscriber,
+  VerificationExpiredUserSubscriber,
+  JourneyPublishedAdminSubscriber,
+  JourneyPublishedUserSubscriber,
+  JourneyCompletedUserSubscriber,
+  JourneyCompletedAdminSubscriber,
+  JourneyCancelledUserSubscriber,
+  JourneyCancelledAdminSubscriber,
+  JourneyExpiredAdminSubscriber,
+  JourneyExpiredProviderSubscriber,
+} from './application/subscribers';
 
 // -----------------------------------------------------------------------------
 // Application — Services
@@ -193,6 +196,17 @@ import {
     VerificationRequestRejectedUserSubscriber,
 
     VerificationExpiredUserSubscriber,
+
+    JourneyPublishedUserSubscriber,
+
+    JourneyPublishedAdminSubscriber,
+
+    JourneyCompletedUserSubscriber,
+    JourneyCompletedAdminSubscriber,
+    JourneyCancelledAdminSubscriber,
+    JourneyCancelledUserSubscriber,
+    JourneyExpiredProviderSubscriber,
+    JourneyExpiredAdminSubscriber,
 
     // =========================================================================
     // Domain Events — Rehydration Registry

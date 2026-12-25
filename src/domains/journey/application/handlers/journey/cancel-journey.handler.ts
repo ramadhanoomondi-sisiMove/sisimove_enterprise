@@ -1,36 +1,46 @@
-// src/domains/journey/application/handlers/journey/cancel-journey.handler.ts
-
 // -----------------------------------------------------------------------------
-// sisiMove — Cancel Journey Command Handler
+// Path: src/domains/journey/application/handlers/journey/cancel-journey.handler.ts
 // -----------------------------------------------------------------------------
 //
-// Application-layer command handler responsible for cancelling a Journey
-// aggregate.
+// sisiMove — Cancel Journey Command Handler
 //
 // Responsibilities:
-// - convert the primitive Journey public identifier into its domain Value
-//   Object;
+// - convert the primitive Journey public identifier into its Value Object;
 // - resolve the Journey aggregate;
-// - delegate cancellation to the Journey aggregate;
-// - persist the resulting aggregate state.
+// - delegate cancellation to JourneyAggregate;
+// - persist the resulting aggregate state;
+// - collect recorded domain events;
+// - publish domain events through the transactional outbox.
 //
-// Architectural rules:
-// - Commands remain primitive application messages.
-// - The application handler converts primitive command values into domain
-//   Value Objects at the application-to-domain boundary.
-// - Cancellation is a Journey aggregate operation and therefore all domain
-//   invariants remain inside Journey.cancel(...).
-// - The application handler performs orchestration only.
-// - Repository dependencies are resolved through the application token.
-// -----------------------------------------------------------------------------
-
-// -----------------------------------------------------------------------------
-// Foundation
+// Domain event ownership:
+// JourneyAggregate owns JourneyCancelledEvent.
+//
+// Transaction ownership:
+// PrismaUnitOfWork ensures aggregate persistence and event persistence
+// participate in the same ambient transaction.
+//
 // -----------------------------------------------------------------------------
 
 import { Inject, Injectable } from '@nestjs/common';
 
+// -----------------------------------------------------------------------------
+// Foundation — Application
+// -----------------------------------------------------------------------------
+
 import type { CommandHandler } from '../../../../../foundation/kernel/application/command-handler';
+
+// -----------------------------------------------------------------------------
+// Foundation — Events
+// -----------------------------------------------------------------------------
+
+import { EVENT_PUBLISHER } from '../../../../../foundation/events/event-publisher.token';
+import type { EventPublisher } from '../../../../../foundation/events/event-publisher.interface';
+
+// -----------------------------------------------------------------------------
+// Transaction
+// -----------------------------------------------------------------------------
+
+import { PrismaUnitOfWork } from '../../../../../infrastructure/persistence/prisma-unit-of-work';
 
 // -----------------------------------------------------------------------------
 // Command
@@ -62,79 +72,101 @@ import { JourneyPublicId } from '../../../domain/value-objects/journey-public-id
 
 import { JOURNEY_TOKENS } from '../../journey.tokens';
 
-// -----------------------------------------------------------------------------
+// =============================================================================
 // Handler
-// -----------------------------------------------------------------------------
+// =============================================================================
 
 @Injectable()
 export class CancelJourneyHandler implements CommandHandler<
   CancelJourneyCommand,
   void
 > {
-  // ---------------------------------------------------------------------------
+  // ===========================================================================
   // Constructor
-  // ---------------------------------------------------------------------------
-  //
-  // Resolve the Journey repository through the application-level token.
-  // This keeps the handler dependent on the repository contract rather than
-  // on a concrete infrastructure implementation.
-  // ---------------------------------------------------------------------------
+  // ===========================================================================
 
   public constructor(
     @Inject(JOURNEY_TOKENS.REPOSITORY)
     private readonly journeyRepository: JourneyRepository,
+
+    @Inject(EVENT_PUBLISHER)
+    private readonly eventPublisher: EventPublisher,
+
+    private readonly unitOfWork: PrismaUnitOfWork,
   ) {}
 
-  // ---------------------------------------------------------------------------
+  // ===========================================================================
   // Execute
-  // ---------------------------------------------------------------------------
+  // ===========================================================================
 
   public async execute(command: CancelJourneyCommand): Promise<void> {
     // -------------------------------------------------------------------------
-    // Resolve Journey Public ID
-    //
-    // Commands intentionally remain primitive.
-    //
-    // Convert the primitive command value into the domain Value Object before
-    // crossing into the domain repository boundary.
+    // 1. Resolve Journey Public ID
     // -------------------------------------------------------------------------
 
     const journeyPublicId = new JourneyPublicId(command.journeyPublicId);
 
     // -------------------------------------------------------------------------
-    // Resolve Journey Aggregate
+    // 2. Cancel Journey and Persist Domain Events Atomically
     // -------------------------------------------------------------------------
 
-    const aggregate =
-      await this.journeyRepository.findByPublicId(journeyPublicId);
+    await this.unitOfWork.execute(async () => {
+      // -----------------------------------------------------------------------
+      // 2.1 Resolve Journey Aggregate
+      // -----------------------------------------------------------------------
 
-    if (aggregate === null) {
-      throw new JourneyNotFoundException();
-    }
+      const journey =
+        await this.journeyRepository.findByPublicId(journeyPublicId);
 
-    // -------------------------------------------------------------------------
-    // Domain Mutation
-    //
-    // Cancellation is owned by the Journey aggregate.
-    //
-    // The aggregate is responsible for validating whether the current Journey
-    // state permits cancellation and for recording the resulting domain state
-    // and domain events.
-    //
-    // The handler only supplies the contextual command data.
-    // -------------------------------------------------------------------------
+      if (journey === null) {
+        throw new JourneyNotFoundException();
+      }
 
-    aggregate.cancel(
-      command.correlationId,
-      command.causationId,
-      command.cancelledAt ?? new Date(),
-      command.reason,
-    );
+      // -----------------------------------------------------------------------
+      // 2.2 Cancel Journey
+      // -----------------------------------------------------------------------
+      //
+      // JourneyAggregate owns:
+      // - cancellation lifecycle validation;
+      // - JourneyEntity state mutation;
+      // - JourneyCancelledEvent recording;
+      // - cancellation reason;
+      // - correlation and causation metadata.
+      //
+      // -----------------------------------------------------------------------
 
-    // -------------------------------------------------------------------------
-    // Persist Aggregate
-    // -------------------------------------------------------------------------
+      journey.cancel(
+        command.correlationId,
+        command.causationId,
+        command.cancelledAt ?? new Date(),
+        command.reason,
+      );
 
-    await this.journeyRepository.save(aggregate);
+      // -----------------------------------------------------------------------
+      // 2.3 Persist Journey Aggregate
+      // -----------------------------------------------------------------------
+
+      await this.journeyRepository.save(journey);
+
+      // -----------------------------------------------------------------------
+      // 2.4 Collect Journey Domain Events
+      // -----------------------------------------------------------------------
+
+      const domainEvents = journey.pullDomainEvents();
+
+      // -----------------------------------------------------------------------
+      // 2.5 Persist Domain Events Through Transactional Outbox
+      // -----------------------------------------------------------------------
+
+      if (domainEvents.length > 0) {
+        await this.eventPublisher.publishAll(domainEvents);
+      }
+    });
   }
 }
+
+// =============================================================================
+// Default Export
+// =============================================================================
+
+export default CancelJourneyHandler;

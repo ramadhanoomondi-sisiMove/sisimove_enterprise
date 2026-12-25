@@ -1,141 +1,79 @@
-// src/domains/journey/application/handlers/journey/publish-journey.handler.ts
-
 // -----------------------------------------------------------------------------
-// NestJS
+// Path: src/domains/journey/application/handlers/journey/publish-journey.handler.ts
+// -----------------------------------------------------------------------------
+//
+// sisiMove — Publish Journey Command Handler
+//
+// Responsibilities:
+// - resolve the active BOOKING commission rule;
+// - load and validate the Journey aggregate;
+// - publish and persist the Journey;
+// - initialize the Journey Boarding aggregate;
+// - register and board the provider;
+// - persist boarding history;
+// - collect domain events from both aggregates;
+// - persist events through the transactional outbox.
+//
+// Transaction ownership:
+// Journey publication, boarding initialization and event persistence
+// participate in one PrismaUnitOfWork transaction.
+//
+// Domain event ownership:
+// - JourneyAggregate owns Journey lifecycle events.
+// - JourneyBoardingAggregate owns boarding lifecycle events.
+// - EventPublisher persists events through EventStore.
+//
 // -----------------------------------------------------------------------------
 
 import { Inject, Injectable } from '@nestjs/common';
 
-// -----------------------------------------------------------------------------
-// Foundation
-// -----------------------------------------------------------------------------
-
 import type { CommandHandler } from '../../../../../foundation/kernel/application/command-handler';
 
-// -----------------------------------------------------------------------------
-// Transaction
-// -----------------------------------------------------------------------------
+import { EVENT_PUBLISHER } from '../../../../../foundation/events/event-publisher.token';
+import type { EventPublisher } from '../../../../../foundation/events/event-publisher.interface';
 
 import { PrismaUnitOfWork } from '../../../../../infrastructure/persistence/prisma-unit-of-work';
 
-// -----------------------------------------------------------------------------
-// Journey — Command
-// -----------------------------------------------------------------------------
-
 import type { PublishJourneyCommand } from '../../commands/journey/publish-journey.command';
 
-// -----------------------------------------------------------------------------
-// Journey — Domain
-// -----------------------------------------------------------------------------
-
 import { JourneyNotFoundException } from '../../../domain/exceptions';
-
 import type { JourneyRepository } from '../../../domain/repositories/journey.repository';
-
 import { JourneyPublicId } from '../../../domain/value-objects/journey-public-id.vo';
-
 import { JOURNEY_TOKENS } from '../../journey.tokens';
 
-// -----------------------------------------------------------------------------
-// Commercial — Commission Rule
-// -----------------------------------------------------------------------------
-
 import { COMMERCIAL_COMMISSION_RULE_TOKENS } from '../../../../commercial/application/commercial-commission-rule.tokens';
-
 import { GetActiveCommercialCommissionRuleQuery } from '../../../../commercial/application/queries';
-
 import { CommercialCommissionType } from '../../../../commercial/domain/value-objects/commercial-commission-type.vo';
-
 import type { GetActiveCommercialCommissionRuleHandler } from '../../../../commercial/application/query-handlers';
-
-// -----------------------------------------------------------------------------
-// Journey Boarding — Aggregate
-// -----------------------------------------------------------------------------
 
 import { JourneyBoardingAggregate } from '../../../../journey-boarding/domain/aggregates/journey-boarding.aggregate';
 
-// -----------------------------------------------------------------------------
-// Journey Boarding — Entities
-// -----------------------------------------------------------------------------
-
 import { JourneyBoardingEntity } from '../../../../journey-boarding/domain/entities/journey-boarding.entity';
-
 import { JourneyBoardingParticipantEntity } from '../../../../journey-boarding/domain/entities/journey-boarding-participant.entity';
-
 import { JourneyBoardingEventEntity } from '../../../../journey-boarding/domain/entities/journey-boarding-event.entity';
 
-// -----------------------------------------------------------------------------
-// Journey Boarding — Repository
-// -----------------------------------------------------------------------------
-
 import type { JourneyBoardingRepository } from '../../../../journey-boarding/domain/repositories/journey-boarding.repository';
-
 import { JOURNEY_BOARDING_TOKENS } from '../../../../journey-boarding/application/journey-boarding.tokens';
 
-// -----------------------------------------------------------------------------
-// Journey Boarding — Value Objects
-// -----------------------------------------------------------------------------
-
 import { JourneyBoardingJourneyId } from '../../../../journey-boarding/domain/value-objects/journey-boarding-journey-id.vo';
-
 import { JourneyBoardingPublicId } from '../../../../journey-boarding/domain/value-objects/journey-boarding-public-id.vo';
-
 import { JourneyBoardingProviderPublicId } from '../../../../journey-boarding/domain/value-objects/journey-boarding-provider-public-id.vo';
-
 import { JourneyBoardingParticipantPublicId } from '../../../../journey-boarding/domain/value-objects/journey-boarding-participant-public-id.vo';
-
 import { JourneyBoardingMemberPublicId } from '../../../../journey-boarding/domain/value-objects/journey-boarding-member-public-id.vo';
-
 import { JourneyBoardingParticipantRole } from '../../../../journey-boarding/domain/value-objects/journey-boarding-participant-role.vo';
-
 import { JourneyBoardingParticipantStatus } from '../../../../journey-boarding/domain/value-objects/journey-boarding-participant-status.vo';
-
 import { JourneyBoardingStatus } from '../../../../journey-boarding/domain/value-objects/journey-boarding-status.vo';
-
 import { JourneyBoardingEventType } from '../../../../journey-boarding/domain/value-objects/journey-boarding-event-type.vo';
 
-// -----------------------------------------------------------------------------
+// =============================================================================
 // Handler
-// -----------------------------------------------------------------------------
+// =============================================================================
 
-/**
- * Publishes a Journey and initializes its physical boarding workflow.
- *
- * Commercial publication requirement:
- *
- * A Journey cannot be published unless an active BOOKING commission rule
- * exists in the Commercial bounded context.
- *
- * The commission rule remains owned by Commercial.
- *
- * This handler does not create a CommercialBookingCommission because no
- * booking exists at publication time.
- *
- * Transactional workflow:
- *
- * 1. Resolve the active BOOKING commission rule.
- * 2. Start the Journey publication transaction.
- * 3. Load the Journey.
- * 4. Publish and persist the Journey.
- * 5. Create the Journey Boarding aggregate.
- * 6. Create and attach the provider participant.
- * 7. Open boarding.
- * 8. Record BOARDING_OPENED history.
- * 9. Board the provider.
- * 10. Record PROVIDER_BOARDED history.
- * 11. Persist the Journey Boarding aggregate.
- *
- * Journey publication and boarding initialization remain atomic.
- */
 @Injectable()
 export class PublishJourneyHandler implements CommandHandler<
   PublishJourneyCommand,
   void
 > {
-  // ===========================================================================
-  // Constructor
-  // ===========================================================================
-
   public constructor(
     @Inject(JOURNEY_TOKENS.REPOSITORY)
     private readonly journeyRepository: JourneyRepository,
@@ -145,6 +83,9 @@ export class PublishJourneyHandler implements CommandHandler<
 
     @Inject(COMMERCIAL_COMMISSION_RULE_TOKENS.QUERY_HANDLERS.GET_ACTIVE)
     private readonly getActiveCommissionRuleHandler: GetActiveCommercialCommissionRuleHandler,
+
+    @Inject(EVENT_PUBLISHER)
+    private readonly eventPublisher: EventPublisher,
 
     private readonly unitOfWork: PrismaUnitOfWork,
   ) {}
@@ -157,12 +98,6 @@ export class PublishJourneyHandler implements CommandHandler<
     // -------------------------------------------------------------------------
     // 1. Resolve Active Booking Commission Rule
     // -------------------------------------------------------------------------
-    //
-    // Resolve this before entering the Journey transaction.
-    //
-    // Commercial owns the commission policy. Journey only verifies that the
-    // required policy is available for publication.
-    // -------------------------------------------------------------------------
 
     const bookingCommissionType = CommercialCommissionType.create('BOOKING');
 
@@ -171,10 +106,9 @@ export class PublishJourneyHandler implements CommandHandler<
         new GetActiveCommercialCommissionRuleQuery(bookingCommissionType),
       );
 
-    // Explicitly validate the rule at the publication timestamp.
-    //
-    // The active-rule query already resolves an active and effective rule,
-    // but this check protects the publication boundary as well.
+    // -------------------------------------------------------------------------
+    // 2. Establish Publication Timestamp
+    // -------------------------------------------------------------------------
 
     const publishedAt = command.publishedAt ?? new Date();
 
@@ -185,12 +119,12 @@ export class PublishJourneyHandler implements CommandHandler<
     }
 
     // -------------------------------------------------------------------------
-    // 2. Publish Journey and Initialize Boarding Atomically
+    // 3. Publish Journey and Initialize Boarding Atomically
     // -------------------------------------------------------------------------
 
     await this.unitOfWork.execute(async () => {
       // -----------------------------------------------------------------------
-      // 2.1 Load Journey
+      // 3.1 Load Journey Aggregate
       // -----------------------------------------------------------------------
 
       const journeyPublicId = new JourneyPublicId(command.journeyPublicId);
@@ -203,15 +137,35 @@ export class PublishJourneyHandler implements CommandHandler<
       }
 
       // -----------------------------------------------------------------------
-      // 2.2 Publish Journey
+      // 3.2 Validate Publication Eligibility
+      // -----------------------------------------------------------------------
+      //
+      // JourneyAggregate.publish() returns without changing state when
+      // publication is not permitted. Validate before proceeding so that
+      // boarding is never initialized for an unpublished Journey.
+      //
+      // -----------------------------------------------------------------------
+
+      if (!journey.canPublish()) {
+        throw new Error(
+          `Journey '${command.journeyPublicId}' cannot be published in its current state or configuration.`,
+        );
+      }
+
+      // -----------------------------------------------------------------------
+      // 3.3 Publish Journey
       // -----------------------------------------------------------------------
 
       journey.publish(command.correlationId, command.causationId, publishedAt);
 
+      // -----------------------------------------------------------------------
+      // 3.4 Persist Journey Aggregate
+      // -----------------------------------------------------------------------
+
       await this.journeyRepository.save(journey);
 
       // -----------------------------------------------------------------------
-      // 2.3 Prepare Boarding Identity
+      // 3.5 Prepare Boarding Identity
       // -----------------------------------------------------------------------
 
       const boardingPublicId = new JourneyBoardingPublicId();
@@ -238,7 +192,7 @@ export class PublishJourneyHandler implements CommandHandler<
       );
 
       // -----------------------------------------------------------------------
-      // 2.4 Create Boarding Entity and Aggregate
+      // 3.6 Create Boarding Entity
       // -----------------------------------------------------------------------
 
       const boardingEntity = JourneyBoardingEntity.create({
@@ -248,6 +202,10 @@ export class PublishJourneyHandler implements CommandHandler<
         status: JourneyBoardingStatus.notStarted(),
       });
 
+      // -----------------------------------------------------------------------
+      // 3.7 Create Boarding Aggregate
+      // -----------------------------------------------------------------------
+
       const boardingAggregate = JourneyBoardingAggregate.create(
         boardingEntity,
         command.correlationId,
@@ -255,7 +213,7 @@ export class PublishJourneyHandler implements CommandHandler<
       );
 
       // -----------------------------------------------------------------------
-      // 2.5 Create Provider Participant
+      // 3.8 Create Provider Participant
       // -----------------------------------------------------------------------
 
       const providerParticipant = JourneyBoardingParticipantEntity.create({
@@ -267,10 +225,14 @@ export class PublishJourneyHandler implements CommandHandler<
         expectedAt: publishedAt,
       });
 
+      // -----------------------------------------------------------------------
+      // 3.9 Register Provider Participant
+      // -----------------------------------------------------------------------
+
       boardingAggregate.addParticipant(providerParticipant);
 
       // -----------------------------------------------------------------------
-      // 2.6 Open Boarding
+      // 3.10 Open Boarding
       // -----------------------------------------------------------------------
 
       boardingAggregate.open(
@@ -280,7 +242,7 @@ export class PublishJourneyHandler implements CommandHandler<
       );
 
       // -----------------------------------------------------------------------
-      // 2.7 Record Boarding Opened
+      // 3.11 Record Boarding Opened History
       // -----------------------------------------------------------------------
 
       const boardingOpenedEvent = JourneyBoardingEventEntity.create({
@@ -292,7 +254,7 @@ export class PublishJourneyHandler implements CommandHandler<
       boardingAggregate.addBoardingEvent(boardingOpenedEvent);
 
       // -----------------------------------------------------------------------
-      // 2.8 Board Provider
+      // 3.12 Board Provider
       // -----------------------------------------------------------------------
 
       boardingAggregate.boardProvider(
@@ -302,7 +264,7 @@ export class PublishJourneyHandler implements CommandHandler<
       );
 
       // -----------------------------------------------------------------------
-      // 2.9 Record Provider Boarded
+      // 3.13 Record Provider Boarded History
       // -----------------------------------------------------------------------
 
       const providerBoardedEvent = JourneyBoardingEventEntity.create({
@@ -315,10 +277,38 @@ export class PublishJourneyHandler implements CommandHandler<
       boardingAggregate.addBoardingEvent(providerBoardedEvent);
 
       // -----------------------------------------------------------------------
-      // 2.10 Persist Boarding Aggregate
+      // 3.14 Persist Boarding Aggregate
       // -----------------------------------------------------------------------
 
       await this.journeyBoardingRepository.save(boardingAggregate);
+
+      // -----------------------------------------------------------------------
+      // 3.15 Collect Journey Domain Events
+      // -----------------------------------------------------------------------
+
+      const journeyDomainEvents = journey.pullDomainEvents();
+
+      // -----------------------------------------------------------------------
+      // 3.16 Collect Journey Boarding Domain Events
+      // -----------------------------------------------------------------------
+
+      const boardingDomainEvents = boardingAggregate.pullDomainEvents();
+
+      // -----------------------------------------------------------------------
+      // 3.17 Persist Domain Events Through Transactional Outbox
+      // -----------------------------------------------------------------------
+
+      const domainEvents = [...journeyDomainEvents, ...boardingDomainEvents];
+
+      if (domainEvents.length > 0) {
+        await this.eventPublisher.publishAll(domainEvents);
+      }
     });
   }
 }
+
+// =============================================================================
+// Default Export
+// =============================================================================
+
+export default PublishJourneyHandler;

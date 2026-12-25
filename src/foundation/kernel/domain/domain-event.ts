@@ -1,3 +1,4 @@
+//src/foundation/kernel/domain/domain-event.ts
 import { randomUUID } from 'crypto';
 
 // -----------------------------------------------------------------------------
