@@ -710,12 +710,13 @@ export class VerificationRequestEntity extends Entity<
       );
     }
 
-    const effectiveTimestamp = new Date(
-      Math.max(at.getTime(), this.props.updatedAt.getTime()),
-    );
+    if (at.getTime() < this.props.updatedAt.getTime()) {
+      throw new VerificationRequestInvalidStatusException(
+        'Verification request audit timestamp cannot move backwards.',
+      );
+    }
 
-    this.props.updatedAt =
-      VerificationRequestEntity.cloneDate(effectiveTimestamp);
+    this.props.updatedAt = VerificationRequestEntity.cloneDate(at);
   }
 
   // ===========================================================================
@@ -1001,10 +1002,11 @@ export class VerificationRequestEntity extends Entity<
       );
     }
 
-    // Do not reject an otherwise valid business operation merely because
-    // its timestamp is older than the current audit timestamp.
-    //
-    // touch() preserves the monotonic updatedAt value.
+    if (at.getTime() < this.props.updatedAt.getTime()) {
+      throw new VerificationRequestInvalidStatusException(
+        'Verification request operation timestamp cannot move backwards.',
+      );
+    }
 
     return VerificationRequestEntity.cloneDate(at);
   }

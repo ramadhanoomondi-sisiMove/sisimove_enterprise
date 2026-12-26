@@ -82,3 +82,5 @@ export * from './get-journey-assets.query';
 export * from './get-journey-asset-by-reference.query';
 
 export { CountActiveJourneysQuery } from './count-active-journeys.query';
+
+export * from './get-provider-journey-details.query';

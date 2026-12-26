@@ -2,12 +2,56 @@
 // sisiMove — Authenticated My Journey Response
 // -----------------------------------------------------------------------------
 
+// -----------------------------------------------------------------------------
+// Journey Booking
+// -----------------------------------------------------------------------------
+
 import type { JourneyBookingResponse } from '../../../journey-booking/presentation/rest/mappers/journey-booking-response.mapper';
+
+// -----------------------------------------------------------------------------
+// Journey Boarding
+// -----------------------------------------------------------------------------
 
 import type { JourneyBoardingResponse } from '../../../journey-boarding/presentation/rest/mappers/journey-boarding-response.mapper';
 
+// -----------------------------------------------------------------------------
+// Journey Completion
+// -----------------------------------------------------------------------------
+
+import type { JourneyCompletionResponse } from '../../../journey-completion/presentation/rest/mappers/journey-completion-response.mapper';
+
+// -----------------------------------------------------------------------------
+// Journey Settlement
+// -----------------------------------------------------------------------------
+
+import type { JourneySettlementResponse } from '../../../journey-completion/presentation/rest/mappers/journey-settlement-response.mapper';
+
+// -----------------------------------------------------------------------------
+// Messaging
+// -----------------------------------------------------------------------------
+
+import type { MessagingConversationResponse } from '../../../messaging/presentation/rest/mappers/messaging-conversation.response.mapper';
+
+// -----------------------------------------------------------------------------
+// Support
+// -----------------------------------------------------------------------------
+
+import type { SupportCaseResponse } from '../../../support/presentation/rest/mappers/support-case.response.mapper';
+
+// -----------------------------------------------------------------------------
+// My Journey Response
+// -----------------------------------------------------------------------------
+
 export interface MyJourneyResponse {
+  // ===========================================================================
+  // Identity
+  // ===========================================================================
+
   readonly publicId: string;
+
+  // ===========================================================================
+  // Journey Lifecycle
+  // ===========================================================================
 
   readonly status: string;
 
@@ -27,6 +71,10 @@ export interface MyJourneyResponse {
 
   readonly updatedAt: Date;
 
+  // ===========================================================================
+  // Journey Configuration
+  // ===========================================================================
+
   readonly route: MyJourneyRouteResponse | null;
 
   readonly schedule: MyJourneyScheduleResponse | null;
@@ -41,10 +89,60 @@ export interface MyJourneyResponse {
 
   readonly assets: readonly MyJourneyAssetResponse[];
 
+  // ===========================================================================
+  // Bookings
+  // ===========================================================================
+
   /**
    * All bookings associated with this Journey.
    */
   readonly bookings: readonly JourneyBookingResponse[];
+
+  // ===========================================================================
+  // Boarding
+  // ===========================================================================
+
+  /**
+   * Physical boarding workflow, including participants and event history.
+   *
+   * Null when no Journey Boarding exists.
+   */
+  readonly boarding: JourneyBoardingResponse | null;
+
+  // ===========================================================================
+  // Completion
+  // ===========================================================================
+
+  /**
+   * Journey Completion workflow.
+   *
+   * Includes completion lifecycle state, confirmations and disputes.
+   *
+   * Null when no Journey Completion aggregate exists.
+   */
+  readonly completion: JourneyCompletionResponse | null;
+
+  // ===========================================================================
+  // Settlement
+  // ===========================================================================
+
+  /**
+   * Journey financial settlement.
+   *
+   * Null when no Journey Settlement exists.
+   */
+  readonly settlement: JourneySettlementResponse | null;
+
+  // ===========================================================================
+  // Messaging
+  // ===========================================================================
+
+  /**
+   * Messaging conversations associated with this Journey.
+   *
+   * Contains conversation-level information, not message content.
+   */
+  readonly conversations: readonly MessagingConversationResponse[];
 
   /**
    * Number of unread messages associated with this Journey
@@ -55,12 +153,16 @@ export interface MyJourneyResponse {
    */
   readonly unreadMessagesCount: number;
 
+  // ===========================================================================
+  // Support
+  // ===========================================================================
+
   /**
-   * Physical boarding workflow, including participants and event history.
+   * Support cases associated with this Journey.
    *
-   * Null when no Journey Boarding exists.
+   * Contains Support Case response representations.
    */
-  readonly boarding: JourneyBoardingResponse | null;
+  readonly supportCases: readonly SupportCaseResponse[];
 }
 
 // -----------------------------------------------------------------------------

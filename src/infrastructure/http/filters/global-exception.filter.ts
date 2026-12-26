@@ -1,4 +1,4 @@
-//src/infrasture/http/filters/global-exception.filter.ts
+// src/infrasture/http/filters/global-exception.filter.ts
 // -----------------------------------------------------------------------------
 // Global HTTP Exception Filter
 // -----------------------------------------------------------------------------
@@ -8,6 +8,7 @@
 // Responsibilities:
 //
 // - translate DomainException into HTTP responses;
+// - translate aggregate concurrency conflicts into HTTP 409 responses;
 // - preserve NestJS HttpException responses;
 // - safely handle unknown exceptions;
 // - log unknown infrastructure/application errors;
@@ -19,10 +20,11 @@
 // Domain
 // └── DomainException
 //
-// Application
-// └── handlers / use cases
+// Application / Kernel
+// └── AggregateConcurrencyConflictException
 //
 // Infrastructure
+// ├── Prisma repositories
 // └── GlobalExceptionFilter
 //
 // Presentation
@@ -31,8 +33,9 @@
 // IMPORTANT:
 //
 // Domain and application layers never depend on this filter.
-// The filter depends on DomainException because the HTTP boundary is where
-// domain failures are translated into transport semantics.
+// The filter depends on domain and application-level exception contracts
+// because the HTTP boundary translates application failures into
+// transport semantics.
 //
 // Unknown exceptions are intentionally logged here. Their internal details
 // are NOT exposed to API consumers.
@@ -49,6 +52,8 @@ import {
 import type { Request, Response } from 'express';
 
 import { DomainException } from '../../../foundation/kernel/domain/domain-exception';
+import { AggregateConcurrencyConflictException } from '../../../foundation/kernel/application/exceptions/aggregate-concurrency-conflict.exception';
+
 import { DomainExceptionHttpStatusMapper } from '../mappers/domain-exception-http-status.mapper';
 
 interface HttpErrorResponse {
@@ -95,6 +100,33 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         statusCode: this.domainExceptionHttpStatusMapper.map(exception),
         code: exception.code,
         message: exception.message,
+        path,
+        timestamp,
+      };
+    }
+
+    // -------------------------------------------------------------------------
+    // Aggregate concurrency conflict
+    // -------------------------------------------------------------------------
+    //
+    // An aggregate concurrency conflict occurs when an optimistic-locking
+    // operation detects that another operation has modified the aggregate.
+    //
+    // This is an application-level consistency conflict, not an unexpected
+    // server failure.
+    //
+    // HTTP 409 tells the client that the resource changed and that it should
+    // reload the latest state before retrying.
+    //
+    // Do not expose internal persistence or database details.
+    //
+
+    if (exception instanceof AggregateConcurrencyConflictException) {
+      return {
+        statusCode: HttpStatus.CONFLICT,
+        code: 'APPLICATION.AGGREGATE.CONCURRENCY_CONFLICT',
+        message:
+          'The resource was modified by another operation. Please reload and try again.',
         path,
         timestamp,
       };

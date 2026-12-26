@@ -44,7 +44,7 @@ import { Module } from '@nestjs/common';
 
 import { PrismaModule } from '../../infrastructure/database/prisma/prisma.module';
 import { IdentityModule } from '../identity/identity.module';
-
+import { JourneyBookingModule } from '../journey-booking/journey-booking.module';
 // -----------------------------------------------------------------------------
 // Infrastructure — Events
 // -----------------------------------------------------------------------------
@@ -158,7 +158,7 @@ import {
   // Imports
   // ===========================================================================
 
-  imports: [PrismaModule, IdentityModule],
+  imports: [PrismaModule, IdentityModule, JourneyBookingModule],
 
   // ===========================================================================
   // Controllers

@@ -142,6 +142,7 @@ import type { NotificationStatus } from '../../../../domain/value-objects/notifi
 // -----------------------------------------------------------------------------
 
 import { UniqueEntityId } from '../../../../../../foundation/kernel/domain/unique-entity-id';
+import { AggregateConcurrencyConflictException } from '../../../../../../foundation/kernel/application/exceptions/aggregate-concurrency-conflict.exception';
 
 // =============================================================================
 // Prisma Aggregate Record
@@ -165,24 +166,6 @@ type NotificationAggregateRecord = Prisma.NotificationGetPayload<{
 type NotificationPersistenceDelivery = ReturnType<
   typeof NotificationPrismaMapper.deliveryToPersistence
 >;
-
-// =============================================================================
-// Concurrency Exception
-// =============================================================================
-
-/**
- * Raised when an aggregate snapshot is older than the persisted revision.
- * The caller should reload the aggregate before retrying its command.
- */
-export class NotificationConcurrencyConflictError extends Error {
-  public constructor(notificationId: string) {
-    super(
-      `Notification aggregate ${notificationId} was modified by another operation. Reload it before retrying.`,
-    );
-
-    this.name = 'NotificationConcurrencyConflictError';
-  }
-}
 
 // =============================================================================
 // Repository
@@ -294,7 +277,7 @@ export class PrismaNotificationRepository implements NotificationRepository {
     if (updated.count === 0) {
       // Only a fresh aggregate snapshot (revision 1) may create a root.
       if (version !== 1) {
-        throw new NotificationConcurrencyConflictError(id);
+        throw new AggregateConcurrencyConflictException(id, 'Notification');
       }
 
       try {
@@ -305,7 +288,7 @@ export class PrismaNotificationRepository implements NotificationRepository {
         // A concurrent creator may have inserted this identity after the
         // conditional update returned zero. Never overwrite that aggregate.
         if (this.isUniqueConstraintViolation(error)) {
-          throw new NotificationConcurrencyConflictError(id);
+          throw new AggregateConcurrencyConflictException(id, 'Notification');
         }
 
         throw error;
@@ -472,7 +455,10 @@ export class PrismaNotificationRepository implements NotificationRepository {
     });
 
     if (deleted.count === 0) {
-      throw new NotificationConcurrencyConflictError(aggregate.id.toString());
+      throw new AggregateConcurrencyConflictException(
+        aggregate.id.toString(),
+        'Notification',
+      );
     }
   }
 

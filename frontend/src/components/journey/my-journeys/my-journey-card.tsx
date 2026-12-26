@@ -692,11 +692,13 @@ export function MyJourneyCard({
                 href={AUTHENTICATED_ROUTES.MESSAGES}
               />
 
+              {/* Individual Journey Management */}
+
               <Link
-                href={AUTHENTICATED_ROUTES.MY_JOURNEY(
+                href={AUTHENTICATED_ROUTES.MY_JOURNEY_MANAGEMENT(
                   journey.publicId,
                 )}
-                aria-label="Manage Journey"
+                aria-label={`Manage journey from ${routeOrigin} to ${routeDestination}`}
                 className={cn(
                   "inline-flex",
                   "min-h-8",

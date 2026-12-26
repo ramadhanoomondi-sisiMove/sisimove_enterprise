@@ -569,7 +569,7 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
       updatedAt: submittedAt,
     });
 
-    this.verification.addRequest(request);
+    this.verification.addRequest(request, submittedAt);
 
     const requestSubmittedAt = request.submittedAt();
 
@@ -631,7 +631,7 @@ export class VerificationAggregate extends AggregateRoot<VerificationAggregatePr
       );
     }
 
-    this.verification.addRequest(request);
+    this.verification.addRequest(request, this.updatedAt);
 
     this.ensureAggregateConsistency();
   }

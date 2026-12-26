@@ -15,7 +15,8 @@
 // Public Journey queries remain distinct from general Journey queries.
 //
 // Detailed Journey reads are separated into:
-// - Provider-scoped detailed reads;
+// - Individual provider-scoped Journey details;
+// - Provider-scoped Journey collections;
 // - Platform-wide detailed reads for authorized administration.
 //
 // -----------------------------------------------------------------------------
@@ -120,6 +121,17 @@ export const JOURNEY_TOKENS = {
 
     GET_BY_PROVIDER_AND_STATUS: Symbol(
       'GetJourneysByProviderAndStatusQueryHandler',
+    ),
+
+    /**
+     * Retrieves one complete Journey workspace for its owning provider.
+     *
+     * Includes the Journey and its related operational information.
+     * This is an individual Journey detail query, not a provider
+     * Journey collection query or an administrative detail query.
+     */
+    GET_PROVIDER_JOURNEY_DETAILS: Symbol(
+      'GetProviderJourneyDetailsQueryHandler',
     ),
 
     /**

@@ -1,8 +1,40 @@
 // -----------------------------------------------------------------------------
 // sisiMove — Authenticated My Journey Mapper
 // -----------------------------------------------------------------------------
+//
+// Responsibilities:
+//
+// - Map JourneyAggregate into MyJourneyResponse.
+// - Map Journey entities and child entities into response objects.
+// - Map optional vehicle Asset references.
+// - Include associated Journey Bookings.
+// - Include Journey Boarding.
+// - Include Journey Completion.
+// - Include Journey Settlement.
+// - Include Messaging conversations.
+// - Include Support Cases.
+// - Preserve existing mapping behavior for collection responses.
+//
+// Mapping principles:
+//
+// - Do not expose domain aggregates or entities directly.
+// - Do not perform repository access.
+// - Do not perform authorization.
+// - Do not mutate domain objects.
+// - Keep cross-domain enrichment in the application layer.
+// - Keep response mapping deterministic.
+//
+// -----------------------------------------------------------------------------
+
+// -----------------------------------------------------------------------------
+// Journey Aggregate
+// -----------------------------------------------------------------------------
 
 import type { JourneyAggregate } from '../../domain/aggregates/journey.aggregate';
+
+// -----------------------------------------------------------------------------
+// Journey Entities
+// -----------------------------------------------------------------------------
 
 import type { JourneyEntity } from '../../domain/entities/journey.entity';
 import type { JourneyCorridorEntity } from '../../domain/entities/journey-corridor.entity';
@@ -14,9 +46,45 @@ import type { JourneyPricingEntity } from '../../domain/entities/journey-pricing
 import type { JourneyPreferencesEntity } from '../../domain/entities/journey-preferences.entity';
 import type { JourneyAssetEntity } from '../../domain/entities/journey-asset.entity';
 
+// -----------------------------------------------------------------------------
+// Journey Booking Response
+// -----------------------------------------------------------------------------
+
 import type { JourneyBookingResponse } from '../../../journey-booking/presentation/rest/mappers/journey-booking-response.mapper';
 
+// -----------------------------------------------------------------------------
+// Journey Boarding Response
+// -----------------------------------------------------------------------------
+
 import type { JourneyBoardingResponse } from '../../../journey-boarding/presentation/rest/mappers/journey-boarding-response.mapper';
+
+// -----------------------------------------------------------------------------
+// Journey Completion Response
+// -----------------------------------------------------------------------------
+
+import type { JourneyCompletionResponse } from '../../../journey-completion/presentation/rest/mappers/journey-completion-response.mapper';
+
+// -----------------------------------------------------------------------------
+// Journey Settlement Response
+// -----------------------------------------------------------------------------
+
+import type { JourneySettlementResponse } from '../../../journey-completion/presentation/rest/mappers/journey-settlement-response.mapper';
+
+// -----------------------------------------------------------------------------
+// Messaging Conversation Response
+// -----------------------------------------------------------------------------
+
+import type { MessagingConversationResponse } from '../../../messaging/presentation/rest/mappers/messaging-conversation.response.mapper';
+
+// -----------------------------------------------------------------------------
+// Support Case Response
+// -----------------------------------------------------------------------------
+
+import type { SupportCaseResponse } from '../../../support/presentation/rest/mappers/support-case.response.mapper';
+
+// -----------------------------------------------------------------------------
+// My Journey Response Contracts
+// -----------------------------------------------------------------------------
 
 import type {
   MyJourneyResponse,
@@ -31,6 +99,10 @@ import type {
   MyJourneyAssetReferenceResponse,
 } from '../responses/my-journey.response';
 
+// -----------------------------------------------------------------------------
+// Mapper
+// -----------------------------------------------------------------------------
+
 export class MyJourneyMapper {
   // ===========================================================================
   // Aggregate
@@ -42,9 +114,21 @@ export class MyJourneyMapper {
     bookings: readonly JourneyBookingResponse[] = [],
     boarding: JourneyBoardingResponse | null = null,
     unreadMessagesCount = 0,
+    completion: JourneyCompletionResponse | null = null,
+    settlement: JourneySettlementResponse | null = null,
+    conversations: readonly MessagingConversationResponse[] = [],
+    supportCases: readonly SupportCaseResponse[] = [],
   ): MyJourneyResponse {
     return {
+      // -----------------------------------------------------------------------
+      // Journey Identity
+      // -----------------------------------------------------------------------
+
       publicId: aggregate.journey.publicId.value,
+
+      // -----------------------------------------------------------------------
+      // Journey Lifecycle
+      // -----------------------------------------------------------------------
 
       status: aggregate.status.value,
 
@@ -63,6 +147,10 @@ export class MyJourneyMapper {
       createdAt: aggregate.journey.createdAt,
 
       updatedAt: aggregate.journey.updatedAt,
+
+      // -----------------------------------------------------------------------
+      // Journey Configuration
+      // -----------------------------------------------------------------------
 
       route: aggregate.corridor
         ? this.fromCorridorEntity(aggregate.corridor)
@@ -90,11 +178,43 @@ export class MyJourneyMapper {
 
       assets: aggregate.assets.map((asset) => this.fromAssetEntity(asset)),
 
+      // -----------------------------------------------------------------------
+      // Bookings
+      // -----------------------------------------------------------------------
+
       bookings,
+
+      // -----------------------------------------------------------------------
+      // Boarding
+      // -----------------------------------------------------------------------
+
+      boarding,
+
+      // -----------------------------------------------------------------------
+      // Completion
+      // -----------------------------------------------------------------------
+
+      completion,
+
+      // -----------------------------------------------------------------------
+      // Settlement
+      // -----------------------------------------------------------------------
+
+      settlement,
+
+      // -----------------------------------------------------------------------
+      // Messaging
+      // -----------------------------------------------------------------------
+
+      conversations,
 
       unreadMessagesCount,
 
-      boarding,
+      // -----------------------------------------------------------------------
+      // Support
+      // -----------------------------------------------------------------------
+
+      supportCases,
     };
   }
 
@@ -102,6 +222,15 @@ export class MyJourneyMapper {
   // Collection
   // ===========================================================================
 
+  /**
+   * Maps Journey aggregates into the basic My Journey collection response.
+   *
+   * Cross-domain operational data is not loaded by this convenience mapper.
+   * Each Journey therefore receives the default empty/null enrichment values.
+   *
+   * Application handlers that require fully enriched Journey details should
+   * call fromAggregate() with the relevant data.
+   */
   public static fromAggregates(
     aggregates: readonly JourneyAggregate[],
   ): readonly MyJourneyResponse[] {

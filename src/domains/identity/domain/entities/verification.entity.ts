@@ -1159,11 +1159,13 @@ export class VerificationEntity extends AggregateRoot<
 
     this.ensureOperationNotBeforeCreation(at);
 
-    const effectiveTimestamp = new Date(
-      Math.max(at.getTime(), this.props.updatedAt.getTime()),
-    );
+    if (at.getTime() < this.props.updatedAt.getTime()) {
+      throw new VerificationInvalidStatusException(
+        'Verification audit timestamp cannot move backwards.',
+      );
+    }
 
-    this.props.updatedAt = VerificationEntity.cloneDate(effectiveTimestamp);
+    this.props.updatedAt = VerificationEntity.cloneDate(at);
   }
 
   // ===========================================================================
@@ -1760,6 +1762,12 @@ export class VerificationEntity extends AggregateRoot<
     const timestamp = VerificationEntity.requireValidTimestamp(at, message);
 
     this.ensureOperationNotBeforeCreation(timestamp);
+
+    if (timestamp.getTime() < this.props.updatedAt.getTime()) {
+      throw new VerificationInvalidStatusException(
+        'Verification operation timestamp cannot move backwards.',
+      );
+    }
 
     return timestamp;
   }

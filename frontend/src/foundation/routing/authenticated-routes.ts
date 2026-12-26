@@ -1,28 +1,50 @@
 
- // -----------------------------------------------------------------------------
- // Path: src/foundation/routing/authenticated-routes.ts
- // -----------------------------------------------------------------------------
- // sisiMove — Authenticated Routes
- // -----------------------------------------------------------------------------
- //
- // Canonical routes for authenticated application surfaces.
- //
- // This file defines URL construction only.
- //
- // It does NOT:
- // - authenticate users;
- // - inspect authentication state;
- // - restore sessions;
- // - redirect unauthenticated users;
- // - enforce verification;
- // - enforce permissions;
- // - determine lifecycle capabilities;
- // - perform navigation;
- // - define Next.js middleware.
- //
- // Those responsibilities belong to their respective application boundaries.
- //
- // -----------------------------------------------------------------------------
+// -----------------------------------------------------------------------------
+// Path: src/foundation/routing/authenticated-routes.ts
+// -----------------------------------------------------------------------------
+//
+// sisiMove — Authenticated Routes
+// -----------------------------------------------------------------------------
+//
+// Canonical routes for authenticated application surfaces.
+//
+// This file defines URL construction only.
+//
+// It does NOT:
+// - authenticate users;
+// - inspect authentication state;
+// - restore sessions;
+// - redirect unauthenticated users;
+// - enforce verification;
+// - enforce permissions;
+// - determine lifecycle capabilities;
+// - perform navigation;
+// - define Next.js middleware.
+//
+// Those responsibilities belong to their respective application boundaries.
+//
+// -----------------------------------------------------------------------------
+
+// =============================================================================
+// Shared Journey Route Builders
+// =============================================================================
+
+/**
+ * Constructs the canonical URL for an individual Journey management surface.
+ *
+ * Used by:
+ * - My Journeys collection Manage action;
+ * - Journey management navigation;
+ * - Journey-specific operational navigation.
+ *
+ * The Journey public ID is the external route identifier.
+ */
+const journeyManagementRoute = (journeyPublicId: string): string =>
+  `/my-journeys/${encodeURIComponent(journeyPublicId)}`;
+
+// =============================================================================
+// Authenticated Routes
+// =============================================================================
 
 export const AUTHENTICATED_ROUTES = {
   // ===========================================================================
@@ -39,7 +61,7 @@ export const AUTHENTICATED_ROUTES = {
   // ===========================================================================
 
   /**
-   * Authenticated traveller's Journey collection.
+   * Authenticated Journey provider's Journey collection.
    *
    * Source:
    *
@@ -57,10 +79,31 @@ export const AUTHENTICATED_ROUTES = {
   MY_JOURNEY_NEW: "/my-journeys/new",
 
   /**
-   * Canonical authenticated Journey management/detail surface.
+   * Canonical individual Journey management landing page.
+   *
+   * Destination of the Manage action on a Journey collection card.
+   *
+   * Displays the management surface for the specified Journey, including
+   * its configuration, lifecycle status and operational actions.
+   *
+   * Example:
+   *
+   *     MY_JOURNEY_MANAGEMENT("JNY-P0ZI7KK")
+   *
+   *     → /my-journeys/JNY-P0ZI7KK
+   *
+   * Next.js route:
+   *
+   *     app/(authenticated)/my-journeys/[journeyPublicId]/page.tsx
    */
-  MY_JOURNEY: (journeyPublicId: string) =>
-    `/my-journeys/${encodeURIComponent(journeyPublicId)}`,
+  MY_JOURNEY_MANAGEMENT: journeyManagementRoute,
+
+  /**
+   * Backward-compatible alias for the canonical individual Journey route.
+   *
+   * New management navigation should use MY_JOURNEY_MANAGEMENT.
+   */
+  MY_JOURNEY: journeyManagementRoute,
 
   // ===========================================================================
   // Journey Creation / Editing Workflow
@@ -70,55 +113,55 @@ export const AUTHENTICATED_ROUTES = {
    * Journey creation/edit workflow root.
    */
   JOURNEY_CREATE: (journeyPublicId: string) =>
-    `/my-journeys/${encodeURIComponent(journeyPublicId)}/edit`,
+    `${journeyManagementRoute(journeyPublicId)}/edit`,
 
   /**
    * Journey route creation/edit step.
    */
   JOURNEY_CREATE_ROUTE: (journeyPublicId: string) =>
-    `/my-journeys/${encodeURIComponent(journeyPublicId)}/edit/route`,
+    `${journeyManagementRoute(journeyPublicId)}/edit/route`,
 
   /**
    * Journey schedule creation/edit step.
    */
   JOURNEY_CREATE_SCHEDULE: (journeyPublicId: string) =>
-    `/my-journeys/${encodeURIComponent(journeyPublicId)}/edit/schedule`,
+    `${journeyManagementRoute(journeyPublicId)}/edit/schedule`,
 
   /**
    * Journey vehicle creation/edit step.
    */
   JOURNEY_CREATE_VEHICLE: (journeyPublicId: string) =>
-    `/my-journeys/${encodeURIComponent(journeyPublicId)}/edit/vehicle`,
+    `${journeyManagementRoute(journeyPublicId)}/edit/vehicle`,
 
   /**
    * Journey capacity / seats creation/edit step.
    */
   JOURNEY_CREATE_SEATS: (journeyPublicId: string) =>
-    `/my-journeys/${encodeURIComponent(journeyPublicId)}/edit/seats`,
+    `${journeyManagementRoute(journeyPublicId)}/edit/seats`,
 
   /**
    * Journey pricing creation/edit step.
    */
   JOURNEY_CREATE_PRICING: (journeyPublicId: string) =>
-    `/my-journeys/${encodeURIComponent(journeyPublicId)}/edit/pricing`,
+    `${journeyManagementRoute(journeyPublicId)}/edit/pricing`,
 
   /**
    * Journey preferences creation/edit step.
    */
   JOURNEY_CREATE_PREFERENCES: (journeyPublicId: string) =>
-    `/my-journeys/${encodeURIComponent(journeyPublicId)}/edit/preferences`,
+    `${journeyManagementRoute(journeyPublicId)}/edit/preferences`,
 
   /**
    * Journey asset/photo creation/edit step.
    */
   JOURNEY_CREATE_PHOTOS: (journeyPublicId: string) =>
-    `/my-journeys/${encodeURIComponent(journeyPublicId)}/edit/photos`,
+    `${journeyManagementRoute(journeyPublicId)}/edit/photos`,
 
   /**
    * Journey final review step before publication.
    */
   JOURNEY_CREATE_REVIEW: (journeyPublicId: string) =>
-    `/my-journeys/${encodeURIComponent(journeyPublicId)}/edit/review`,
+    `${journeyManagementRoute(journeyPublicId)}/edit/review`,
 
   // ===========================================================================
   // Journey Operational Surfaces
@@ -128,19 +171,19 @@ export const AUTHENTICATED_ROUTES = {
    * Journey-specific bookings list for the provider.
    */
   JOURNEY_BOOKINGS: (journeyPublicId: string) =>
-    `/my-journeys/${encodeURIComponent(journeyPublicId)}/bookings`,
+    `${journeyManagementRoute(journeyPublicId)}/bookings`,
 
   /**
    * Journey boarding operational surface.
    */
   JOURNEY_BOARDING: (journeyPublicId: string) =>
-    `/my-journeys/${encodeURIComponent(journeyPublicId)}/boarding`,
+    `${journeyManagementRoute(journeyPublicId)}/boarding`,
 
   /**
    * Journey completion operational surface.
    */
   JOURNEY_COMPLETION: (journeyPublicId: string) =>
-    `/my-journeys/${encodeURIComponent(journeyPublicId)}/completion`,
+    `${journeyManagementRoute(journeyPublicId)}/completion`,
 
   // ===========================================================================
   // Bookings
@@ -238,7 +281,7 @@ export const AUTHENTICATED_ROUTES = {
    */
   PROFILE_VERIFICATION: "/profile/verification",
 
-    /**
+  /**
    * Authenticated member account settings.
    *
    * Includes account contact information and security settings.
@@ -309,18 +352,11 @@ export const AUTHENTICATED_ROUTES = {
   JOURNEY_SUPPORT_NEW: (journeyPublicId: string) =>
     `/support/new?journeyPublicId=${encodeURIComponent(journeyPublicId)}`,
 
-  // ===========================================================================
-  // Settings
-  // ===========================================================================
+} as const;
 
-  /**
-   * Authenticated application settings.
-   */
-  } as const;
-
-// -----------------------------------------------------------------------------
+// =============================================================================
 // Route Type
-// -----------------------------------------------------------------------------
+// =============================================================================
 
 type AuthenticatedRouteValue =
   (typeof AUTHENTICATED_ROUTES)[keyof typeof AUTHENTICATED_ROUTES];

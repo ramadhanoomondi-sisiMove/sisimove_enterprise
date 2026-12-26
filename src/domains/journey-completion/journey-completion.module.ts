@@ -283,8 +283,23 @@ import {
   // ===========================================================================
 
   exports: [
+    // =========================================================================
+    // Journey Completion
+    // =========================================================================
+
     JOURNEY_COMPLETION_TOKENS.REPOSITORY,
+
+    // Exposes the Journey Completion query capability to JourneyModule.
+    JOURNEY_COMPLETION_TOKENS.QUERY_HANDLERS.GET_BY_JOURNEY,
+
+    // =========================================================================
+    // Journey Settlement
+    // =========================================================================
+
     JOURNEY_SETTLEMENT_TOKENS.REPOSITORY,
+
+    // Exposes the Journey Settlement query capability to JourneyModule.
+    JOURNEY_SETTLEMENT_TOKENS.QUERY_HANDLERS.GET_BY_COMPLETION,
   ],
 })
 export class JourneyCompletionModule {}

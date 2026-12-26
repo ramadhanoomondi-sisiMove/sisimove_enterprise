@@ -151,6 +151,7 @@ import {
   GetDetailedJourneysQuery,
   GetAllDetailedJourneysQuery,
   GetDetailedJourneyByPublicIdQuery,
+  GetProviderJourneyDetailsQuery,
 } from '../../../application/queries/journey';
 
 // -----------------------------------------------------------------------------
@@ -160,6 +161,8 @@ import {
 import type { PublicJourneyResponse } from '../../../application/query-handlers/journey/get-public-journeys.query-handler';
 
 import type { GetJourneysByProviderResult } from '../../../application/query-handlers/journey/get-journeys-by-provider.query-handler';
+
+import { GetProviderJourneyDetailsQueryHandler } from '../../../application/query-handlers/journey/get-provider-journey-details.query-handler';
 
 // -----------------------------------------------------------------------------
 // Journey — Domain Aggregate
@@ -387,6 +390,12 @@ export class JourneyController {
       GetJourneysByProviderQuery,
       GetJourneysByProviderResult[]
     >,
+
+    // =========================================================================
+    // Authenticated Journey Detail Query
+    // =========================================================================
+
+    private readonly getProviderJourneyDetailsQueryHandler: GetProviderJourneyDetailsQueryHandler,
 
     @Inject(JOURNEY_TOKENS.QUERY_HANDLERS.GET_BY_PROVIDER_AND_STATUS)
     private readonly getJourneysByProviderAndStatusQueryHandler: QueryHandler<
@@ -753,6 +762,45 @@ export class JourneyController {
       ),
     );
   }
+  // ---------------------------------------------------------------------------
+  // Get My Journey Details
+  // ---------------------------------------------------------------------------
+  //
+  // The provider identity is always taken from the authenticated identity.
+  //
+  // The application handler verifies that the requested Journey belongs to
+  // that provider before loading associated Booking, Boarding, Completion,
+  // Settlement, Messaging, and Support information.
+  //
+  // ---------------------------------------------------------------------------
+
+  @ApiBearerAuth('access-token')
+  @ApiOperation({
+    summary: 'Get my journey details',
+    description:
+      'Returns an enriched journey detail view for the currently authenticated provider. The provider identity is resolved from the access token and ownership is verified by the application query handler.',
+  })
+  @ApiParam({
+    name: 'journeyPublicId',
+    type: String,
+    required: true,
+    description:
+      'Public ID of the Journey belonging to the authenticated provider.',
+  })
+  @Get('me/:journeyPublicId')
+  @UseGuards(auth.JwtAuthGuard)
+  public async getMyJourneyDetails(
+    @Param('journeyPublicId') journeyPublicId: string,
+    @auth.CurrentIdentity() identity: auth.AuthenticatedIdentity,
+  ): Promise<MyJourneyResponse> {
+    return this.getProviderJourneyDetailsQueryHandler.execute(
+      new GetProviderJourneyDetailsQuery(
+        identity.identityPublicId,
+        journeyPublicId,
+      ),
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // Get All Detailed Journeys — Platform Admin
   // ---------------------------------------------------------------------------

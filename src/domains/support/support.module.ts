@@ -218,7 +218,7 @@
 // NestJS
 // -----------------------------------------------------------------------------
 
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 // -----------------------------------------------------------------------------
 // Infrastructure — Database
 // -----------------------------------------------------------------------------
@@ -300,7 +300,15 @@ import {
   // Imports
   // ===========================================================================
 
-  imports: [PrismaModule, JourneyModule, JourneyBookingModule],
+  imports: [
+    PrismaModule,
+
+    // Journey and Journey Booking participate in a circular module graph:
+    // Journey consumes Support's exported reference-query capability, while
+    // Support's Journey-related handlers consume Journey capabilities.
+    forwardRef(() => JourneyModule),
+    forwardRef(() => JourneyBookingModule),
+  ],
 
   // ===========================================================================
   // Controllers

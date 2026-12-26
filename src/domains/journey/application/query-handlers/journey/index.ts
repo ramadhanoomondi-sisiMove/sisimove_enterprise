@@ -43,3 +43,7 @@ export { GetDetailedJourneysHandler } from './get-detailed-journeys.handler';
 export * from './get-all-detailed-journeys.handler';
 
 export * from './get-detailed-journey-by-public-id.query-handler';
+
+export * from './get-provider-journey-details.query-handler';
+
+export * from './get-provider-journey-details.query-handler';

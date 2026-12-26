@@ -58,6 +58,7 @@ import { JourneyBoardingModule } from '../journey-boarding/journey-boarding.modu
 import { JourneyBookingModule } from '../journey-booking/journey-booking.module';
 import { MessagingModule } from '../messaging/messaging.module';
 import { CommercialModule } from '../commercial/commercial.module';
+import { SupportModule } from '../support/support.module';
 // -----------------------------------------------------------------------------
 // Infrastructure
 // -----------------------------------------------------------------------------
@@ -75,13 +76,24 @@ import { JourneyController } from './presentation/rest/controllers/journey.contr
 // -----------------------------------------------------------------------------
 
 import { journeyProviders } from './infrastructure/dependency-injection/journey.providers';
-
+import { JourneyCompletionModule } from '../journey-completion/journey-completion.module';
+import { JOURNEY_COMPLETION_PROVIDERS } from '../journey-completion/infrastructure/dependency-injection';
 // -----------------------------------------------------------------------------
 // Application — Tokens
 // -----------------------------------------------------------------------------
 
 import { JOURNEY_TOKENS } from './application/journey.tokens';
+// -----------------------------------------------------------------------------
+// Infrastructure — Events
+// -----------------------------------------------------------------------------
 
+import { EventRehydratorRegistry } from '../../infrastructure/events/event-rehydrator.registry';
+
+// -----------------------------------------------------------------------------
+// Domain — Event Registry
+// -----------------------------------------------------------------------------
+
+import { JourneyEventRegistry } from './domain/events/registry/journey-event.registry';
 // -----------------------------------------------------------------------------
 // Application — Command Handlers
 // -----------------------------------------------------------------------------
@@ -136,6 +148,7 @@ import {
   GetDetailedJourneysHandler,
   GetAllDetailedJourneysHandler,
   GetDetailedJourneyByPublicIdHandler,
+  GetProviderJourneyDetailsQueryHandler,
 } from './application/query-handlers/journey';
 
 // =============================================================================
@@ -198,6 +211,18 @@ import {
     PrismaModule,
 
     CommercialModule,
+
+    JourneyCompletionModule,
+
+    // =========================================================================
+    // Support — Journey-Referenced Support Case Read Boundary
+    // =========================================================================
+
+    // GetProviderJourneyDetailsQueryHandler consumes the Support context's
+    // exported GET_SUPPORT_CASES_BY_REFERENCE query capability.
+    // Support retains ownership of Support Case persistence and invariants.
+
+    SupportModule,
   ],
 
   // ===========================================================================
@@ -216,6 +241,32 @@ import {
     // =========================================================================
 
     ...journeyProviders,
+    ...JOURNEY_COMPLETION_PROVIDERS,
+
+    // =========================================================================
+    // Journey — Provider Operational Detail Query Handler
+    // =========================================================================
+
+    // This handler composes exported query capabilities from Journey Booking,
+    // Journey Boarding, Journey Completion, Messaging, and Support.
+    // Each bounded context remains the owner of its own query implementation.
+
+    GetProviderJourneyDetailsQueryHandler,
+    // =========================================================================
+    // Journey Domain Events — Rehydration Registry
+    // =========================================================================
+
+    {
+      provide: JourneyEventRegistry,
+      useFactory: (registry: EventRehydratorRegistry) => {
+        const journeyEventRegistry = new JourneyEventRegistry();
+
+        registry.register(journeyEventRegistry);
+
+        return journeyEventRegistry;
+      },
+      inject: [EventRehydratorRegistry],
+    },
 
     // =========================================================================
     // Journey — Lifecycle Command Handlers
