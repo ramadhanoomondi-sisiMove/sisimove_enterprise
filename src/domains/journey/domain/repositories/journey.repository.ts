@@ -199,6 +199,22 @@ export interface JourneyRepository {
   findByPublicId(publicId: JourneyPublicId): Promise<JourneyAggregate | null>;
 
   /**
+   * Find one Journey aggregate by its public identifier, scoped to its provider.
+   *
+   * The repository must apply both identifiers in the persistence query.
+   * Returning null means either the Journey does not exist or it does not
+   * belong to the supplied provider.
+   *
+   * This method does not apply public marketplace visibility rules. It is
+   * intended for provider-owned operational reads, including provider detail
+   * views and provider history.
+   */
+  findByPublicIdAndProviderPublicId(
+    publicId: JourneyPublicId,
+    providerPublicId: JourneyProviderPublicId,
+  ): Promise<JourneyAggregate | null>;
+
+  /**
    * Find all Journey aggregates across all providers.
    *
    * This query returns complete aggregates, including their composed

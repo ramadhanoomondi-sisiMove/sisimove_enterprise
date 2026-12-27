@@ -1,32 +1,39 @@
+
+"use client";
+
 // -----------------------------------------------------------------------------
 // sisiMove — useMyJourney
 // -----------------------------------------------------------------------------
 //
-// Authenticated single-Journey selection.
+// Authenticated single-Journey selection from the provider's Journey collection.
 //
-// Backend contract:
-//
+// Backend:
 //     GET /journeys/me
 //
-// There is intentionally no:
+// The backend returns the authenticated provider's MyJourney collection.
+// This hook selects one Journey by its public identifier.
 //
-//     GET /journeys/me/:journeyPublicId
-//
-// The backend returns the authenticated user's complete MyJourney collection.
-// This hook selects one Journey from that collection.
-//
-// The provider identity is never supplied by the client. It is derived by the
-// backend from the authenticated JWT.
+// Architectural boundaries:
+// - TanStack Query owns query lifecycle and caching.
+// - getMyJourneys owns HTTP transport.
+// - The backend derives provider identity from the authenticated JWT.
+// - This hook does not retrieve the dedicated Journey detail projection.
 //
 // -----------------------------------------------------------------------------
 
-"use client";
-
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 
 import { getMyJourneys } from "../../api/journeys/get-my-journeys";
 
 import type { MyJourney } from "../../models";
+
+// =============================================================================
+// Query Keys
+// =============================================================================
+
+export const myJourneysQueryKeys = {
+  all: ["my-journeys"] as const,
+};
 
 // =============================================================================
 // Result
@@ -50,131 +57,56 @@ export function useMyJourney(
   const normalizedJourneyPublicId = journeyPublicId?.trim() ?? "";
 
   // ---------------------------------------------------------------------------
-  // Query state
+  // Authenticated Journey collection query
   // ---------------------------------------------------------------------------
 
-  const [journeys, setJourneys] = useState<readonly MyJourney[]>([]);
-  const [isLoading, setIsLoading] = useState(
-    normalizedJourneyPublicId.length > 0,
-  );
-  const [requestError, setRequestError] = useState<Error | null>(null);
+  const query = useQuery<MyJourney[], Error>({
+    queryKey: myJourneysQueryKeys.all,
 
-  // ---------------------------------------------------------------------------
-  // Initial / identifier-change load
-  // ---------------------------------------------------------------------------
-  //
-  // IMPORTANT:
-  //
-  // This effect deliberately performs NO synchronous React state updates.
-  //
-  // It only starts the external asynchronous request. React state is updated
-  // from the Promise completion handlers.
-  //
-  // ---------------------------------------------------------------------------
+    queryFn: () => getMyJourneys(),
 
-  useEffect(() => {
-    if (normalizedJourneyPublicId.length === 0) {
-      return;
-    }
-
-    let cancelled = false;
-
-    void getMyJourneys()
-      .then((result) => {
-        if (cancelled) {
-          return;
-        }
-
-        setJourneys(result);
-        setRequestError(null);
-        setIsLoading(false);
-      })
-      .catch((cause: unknown) => {
-        if (cancelled) {
-          return;
-        }
-
-        const nextError =
-          cause instanceof Error
-            ? cause
-            : new Error("Failed to load your journeys.");
-
-        setRequestError(nextError);
-        setIsLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [normalizedJourneyPublicId]);
+    enabled: normalizedJourneyPublicId.length > 0,
+  });
 
   // ---------------------------------------------------------------------------
   // Identifier validation
   // ---------------------------------------------------------------------------
 
-  const identifierError = useMemo<Error | null>(() => {
-    if (normalizedJourneyPublicId.length > 0) {
-      return null;
-    }
-
-    return new Error("Journey public ID is required.");
-  }, [normalizedJourneyPublicId]);
+  const identifierError =
+    normalizedJourneyPublicId.length === 0
+      ? new Error("Journey public ID is required.")
+      : null;
 
   // ---------------------------------------------------------------------------
   // Selected Journey
   // ---------------------------------------------------------------------------
 
-  const journey = useMemo(
-    () =>
-      journeys.find(
-        (candidate) => candidate.publicId === normalizedJourneyPublicId,
-      ) ?? null,
-    [journeys, normalizedJourneyPublicId],
-  );
-
-  // ---------------------------------------------------------------------------
-  // Public error
-  // ---------------------------------------------------------------------------
-
-  const error = identifierError ?? requestError;
+  const journey =
+    query.data?.find(
+      (candidate) => candidate.publicId === normalizedJourneyPublicId,
+    ) ?? null;
 
   // ---------------------------------------------------------------------------
   // Explicit refetch
   // ---------------------------------------------------------------------------
   //
-  // Refetch is NOT tied to `isLoading`.
+  // Refetch does not change the editor's loading state.
   //
-  // This is critical for the Journey editor:
-  //
-  //     mutation
-  //        ↓
-  //     refetch
-  //        ↓
-  //     existing JourneyEditor remains mounted
-  //        ↓
-  //     projection refreshed
-  //        ↓
-  //     JourneyEditor shows success modal
+  // The existing Journey remains available while the collection is refreshed.
   //
   // ---------------------------------------------------------------------------
 
-  const refetch = useCallback(async (): Promise<void> => {
-    try {
-      const result = await getMyJourneys();
-
-      setJourneys(result);
-      setRequestError(null);
-    } catch (cause) {
-      const nextError =
-        cause instanceof Error
-          ? cause
-          : new Error("Failed to load your journeys.");
-
-      setRequestError(nextError);
-
-      throw nextError;
+  const refetch = async (): Promise<void> => {
+    if (normalizedJourneyPublicId.length === 0) {
+      throw new Error("Journey public ID is required.");
     }
-  }, []);
+
+    const result = await query.refetch();
+
+    if (result.error) {
+      throw result.error;
+    }
+  };
 
   // ---------------------------------------------------------------------------
   // Result
@@ -182,9 +114,10 @@ export function useMyJourney(
 
   return {
     journey,
-    isLoading,
-    isFetching: false,
-    error,
+    isLoading:
+      normalizedJourneyPublicId.length > 0 && query.isLoading,
+    isFetching: query.isFetching,
+    error: identifierError ?? query.error,
     refetch,
   };
 }

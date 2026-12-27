@@ -1,32 +1,51 @@
-// -----------------------------------------------------------------------------
-// sisiMove — Use My Journeys
-// -----------------------------------------------------------------------------
-//
-// Loads the authenticated user's Journey projections.
-//
-// Responsibilities:
-// - execute the authenticated My Journeys API query;
-// - expose loading/error/data state;
-// - provide an explicit refetch operation.
-//
-// Authentication is handled by authenticatedApiClient.
-// This hook does not access session storage directly.
-//
-// The returned Journey state is authoritative backend projection data.
-// The hook does not recreate Journey domain behavior or lifecycle rules.
-//
-// -----------------------------------------------------------------------------
 
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+// -----------------------------------------------------------------------------
+// sisiMove — useMyJourneys
+// -----------------------------------------------------------------------------
+//
+// Loads the authenticated provider's Journey collection.
+//
+// Backend:
+//     GET /journeys/me
+//
+// Responsibilities:
+// - execute the authenticated My Journeys API query;
+// - expose collection loading, error and data state;
+// - provide an explicit refetch operation.
+//
+// Architectural boundaries:
+// - TanStack Query owns query lifecycle and caching.
+// - getMyJourneys owns HTTP transport.
+// - authenticatedApiClient owns authentication.
+// - The backend supplies authoritative Journey projections.
+//
+// This hook does not:
+// - access authentication session storage;
+// - reconstruct Journey domain behaviour;
+// - calculate Journey lifecycle state;
+// - retrieve the dedicated single-Journey detail projection.
+//
+// -----------------------------------------------------------------------------
+
+import { useQuery } from "@tanstack/react-query";
 
 import { getMyJourneys } from "../../api/journeys/get-my-journeys";
+
 import type { MyJourney } from "../../models/my-journey";
 
-// -----------------------------------------------------------------------------
+// =============================================================================
+// Query Keys
+// =============================================================================
+
+export const myJourneysQueryKeys = {
+  all: ["my-journeys"] as const,
+};
+
+// =============================================================================
 // Result
-// -----------------------------------------------------------------------------
+// =============================================================================
 
 export interface UseMyJourneysResult {
   readonly journeys: MyJourney[];
@@ -35,75 +54,41 @@ export interface UseMyJourneysResult {
   readonly refetch: () => Promise<void>;
 }
 
-// -----------------------------------------------------------------------------
+// =============================================================================
 // Hook
-// -----------------------------------------------------------------------------
+// =============================================================================
 
 export function useMyJourneys(): UseMyJourneysResult {
-  const [journeys, setJourneys] = useState<MyJourney[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<Error | null>(null);
+  // ---------------------------------------------------------------------------
+  // Authenticated Journey collection query
+  // ---------------------------------------------------------------------------
 
-  const loadJourneys = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
+  const query = useQuery<MyJourney[], Error>({
+    queryKey: myJourneysQueryKeys.all,
 
-    try {
-      const result = await getMyJourneys();
+    queryFn: () => getMyJourneys(),
+  });
 
-      setJourneys(result);
-    } catch (cause: unknown) {
-      const nextError =
-        cause instanceof Error
-          ? cause
-          : new Error("Failed to load your journeys.");
+  // ---------------------------------------------------------------------------
+  // Explicit refetch
+  // ---------------------------------------------------------------------------
 
-      setError(nextError);
-    } finally {
-      setIsLoading(false);
+  const refetch = async (): Promise<void> => {
+    const result = await query.refetch();
+
+    if (result.error) {
+      throw result.error;
     }
-  }, []);
+  };
 
-  useEffect(() => {
-    let active = true;
-
-    const load = async () => {
-      setIsLoading(true);
-      setError(null);
-
-      try {
-        const result = await getMyJourneys();
-
-        if (active) {
-          setJourneys(result);
-        }
-      } catch (cause: unknown) {
-        if (active) {
-          const nextError =
-            cause instanceof Error
-              ? cause
-              : new Error("Failed to load your journeys.");
-
-          setError(nextError);
-        }
-      } finally {
-        if (active) {
-          setIsLoading(false);
-        }
-      }
-    };
-
-    void load();
-
-    return () => {
-      active = false;
-    };
-  }, []);
+  // ---------------------------------------------------------------------------
+  // Result
+  // ---------------------------------------------------------------------------
 
   return {
-    journeys,
-    isLoading,
-    error,
-    refetch: loadJourneys,
+    journeys: query.data ?? [],
+    isLoading: query.isLoading,
+    error: query.error,
+    refetch,
   };
 }

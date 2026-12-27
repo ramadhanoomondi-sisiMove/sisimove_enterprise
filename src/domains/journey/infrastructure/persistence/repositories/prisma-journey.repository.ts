@@ -674,6 +674,28 @@ export class PrismaJourneyRepository implements JourneyRepository {
     return record === null ? null : this.toAggregate(record);
   }
 
+  /**
+   * Find a Journey aggregate by its public identifier while enforcing provider
+   * ownership in the database query.
+   *
+   * Applying both predicates in one query prevents a provider-scoped detail
+   * request from loading a Journey that belongs to another provider.
+   */
+  public async findByPublicIdAndProviderPublicId(
+    publicId: JourneyPublicId,
+    providerPublicId: JourneyProviderPublicId,
+  ): Promise<JourneyAggregate | null> {
+    const record = await this.prisma.journey.findFirst({
+      where: {
+        publicId: publicId.value,
+        providerPublicId: providerPublicId.value,
+      },
+      include: this.include,
+    });
+
+    return record === null ? null : this.toAggregate(record);
+  }
+
   public async findAllAggregates(): Promise<JourneyAggregate[]> {
     const records = await this.prisma.journey.findMany({
       include: this.include,

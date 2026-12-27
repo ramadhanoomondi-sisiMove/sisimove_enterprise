@@ -8,9 +8,9 @@
 // specific provider.
 //
 // Responsibilities:
-// - retrieve the complete Journey aggregate by its public identifier;
-// - verify Journey existence;
-// - verify provider ownership before retrieving related information;
+// - retrieve the complete Journey aggregate using its public identifier and
+//   provider public identifier in one repository query;
+// - treat a missing or non-owned Journey as not found;
 // - prevent disclosure of another provider's Journey;
 // - retrieve all bookings associated with the Journey;
 // - retrieve the associated Journey Boarding aggregate;
@@ -41,7 +41,7 @@
 //
 // This handler:
 // - does NOT access Prisma directly;
-// - does NOT instantiate repositories;
+// - uses the Journey repository contract for a provider-scoped aggregate lookup;
 // - does NOT perform HTTP concerns;
 // - does NOT resolve the authenticated identity;
 // - does NOT mutate domain aggregates.
@@ -64,9 +64,9 @@ import type { QueryHandler } from '../../../../../foundation/kernel/application/
 // Journey Domain
 // -----------------------------------------------------------------------------
 
-import type { JourneyAggregate } from '../../../domain/aggregates/journey.aggregate';
-
 import { JourneyNotFoundException } from '../../../domain/exceptions/journey-not-found.exception';
+
+import type { JourneyRepository } from '../../../domain/repositories/journey.repository';
 
 import {
   JourneyProviderPublicId,
@@ -78,8 +78,6 @@ import {
 // -----------------------------------------------------------------------------
 
 import { JOURNEY_TOKENS } from '../../journey.tokens';
-
-import { GetDetailedJourneyByPublicIdQuery } from '../../queries/journey/get-detailed-journey-by-public-id.query';
 
 import type { GetProviderJourneyDetailsQuery } from '../../queries/journey/get-provider-journey-details.query';
 
@@ -225,14 +223,11 @@ export class GetProviderJourneyDetailsQueryHandler implements QueryHandler<
 
   public constructor(
     // -------------------------------------------------------------------------
-    // Journey Query Handler
+    // Journey Repository
     // -------------------------------------------------------------------------
 
-    @Inject(JOURNEY_TOKENS.QUERY_HANDLERS.GET_DETAILED_BY_PUBLIC_ID)
-    private readonly getDetailedJourneyByPublicIdHandler: QueryHandler<
-      GetDetailedJourneyByPublicIdQuery,
-      JourneyAggregate | null
-    >,
+    @Inject(JOURNEY_TOKENS.REPOSITORY)
+    private readonly journeyRepository: JourneyRepository,
 
     // -------------------------------------------------------------------------
     // Journey Booking Query Handler
@@ -322,9 +317,20 @@ export class GetProviderJourneyDetailsQueryHandler implements QueryHandler<
     // 3. Retrieve Journey Aggregate
     // -------------------------------------------------------------------------
 
-    const journey = await this.getDetailedJourneyByPublicIdHandler.execute(
-      new GetDetailedJourneyByPublicIdQuery(journeyPublicId.value),
-    );
+    // -------------------------------------------------------------------------
+    // 3. Retrieve Journey Aggregate
+    // -------------------------------------------------------------------------
+
+    console.log('[PROVIDER JOURNEY DETAIL]', {
+      requestedJourneyPublicId: journeyPublicId.value,
+      authenticatedProviderPublicId: providerPublicId.value,
+    });
+
+    const journey =
+      await this.journeyRepository.findByPublicIdAndProviderPublicId(
+        journeyPublicId,
+        providerPublicId,
+      );
 
     // -------------------------------------------------------------------------
     // 4. Verify Journey Existence

@@ -15,8 +15,8 @@ import { Query } from '../../../../../foundation/kernel/application/query';
 
 export class GetProviderJourneyDetailsQuery extends Query {
   constructor(
-    public readonly journeyPublicId: string,
     public readonly providerPublicId: string,
+    public readonly journeyPublicId: string,
   ) {
     super();
   }

@@ -605,7 +605,7 @@ export interface MyJourney {
    *
    * Null means the backend explicitly returned no completion aggregate.
    */
-  readonly completion?: MyJourneyCompletion | null;
+  readonly completion: MyJourneyCompletion | null;
 
   // ---------------------------------------------------------------------------
   // Settlement
@@ -619,7 +619,7 @@ export interface MyJourney {
    *
    * Null means the backend explicitly returned no settlement aggregate.
    */
-  readonly settlement?: MyJourneySettlement | null;
+  readonly settlement: MyJourneySettlement | null;
 
   // ---------------------------------------------------------------------------
   // Messaging
@@ -633,7 +633,7 @@ export interface MyJourney {
    *
    * An empty array means the backend returned no conversations.
    */
-  readonly messagingConversations?: readonly MyJourneyMessagingConversation[];
+  readonly conversations: readonly MyJourneyMessagingConversation[];
 
   // ---------------------------------------------------------------------------
   // Support
@@ -649,7 +649,7 @@ export interface MyJourney {
    *
    * An empty array means the backend returned no associated Support Cases.
    */
-  readonly supportCases?: readonly MyJourneySupportCase[];
+  readonly supportCases: readonly MyJourneySupportCase[];
 
   // ---------------------------------------------------------------------------
   // Audit
