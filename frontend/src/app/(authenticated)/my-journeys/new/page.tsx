@@ -1,54 +1,91 @@
+
+'use client';
+
 // -----------------------------------------------------------------------------
+// Path: src/app/(authenticated)/my-journeys/new/page.tsx
+// -----------------------------------------------------------------------------
+//
 // sisiMove — New Journey Page
-// -----------------------------------------------------------------------------
 //
-// Authenticated entry point for creating a new Journey.
+// Responsibilities:
+// - provide the authenticated entry point for Journey creation;
+// - render the canonical JourneyCreateForm;
+// - transfer the user to the existing Journey Editor after creation;
+// - provide a cancellation route back to My Journeys.
 //
-// This is the canonical Journey creation entry point.
+// Architecture:
+// - Client route component.
+// - JourneyCreateForm owns Journey creation and progressive persistence.
+// - Backend generates the Journey public identifier.
+// - Existing Journey Editor owns subsequent Journey modifications.
+// - Uses canonical authenticated route builders.
+// - Does not create or manage Journey aggregates directly.
 //
-// The JourneyCreateForm:
-// - creates the Journey aggregate exactly once;
-// - progressively attaches Journey-owned components;
-// - leaves the Journey in DRAFT;
-// - returns the backend-generated journeyPublicId when complete.
-//
-// After successful creation, ownership of the existing Journey passes to the
-// JourneyEditor surface at:
-//
-//   /my-journeys/:publicId/edit
-//
-// The review surface is reached later, after editing is complete.
+// Lifecycle:
+// 1. User starts Journey creation.
+// 2. JourneyCreateForm creates the Journey aggregate.
+// 3. Backend returns the generated Journey public identifier.
+// 4. User is redirected to the existing Journey Editor.
+// 5. Journey remains in DRAFT until explicitly published.
 //
 // -----------------------------------------------------------------------------
 
-"use client";
+import { useCallback } from 'react';
 
-import { useRouter } from "next/navigation";
+import { useRouter } from 'next/navigation';
 
-import { JourneyCreateForm } from "@/components/journey/create";
-import { AUTHENTICATED_ROUTES } from "@/foundation/routing";
+import { JourneyCreateForm } from '@/components/journey/create';
 
-// -----------------------------------------------------------------------------
-// Page
-// -----------------------------------------------------------------------------
+import { AUTHENTICATED_ROUTES } from '@/foundation/routing';
+
+// =============================================================================
+// Component
+// =============================================================================
 
 export default function NewMyJourneyPage() {
   const router = useRouter();
 
+  // ---------------------------------------------------------------------------
+  // Creation completed
+  // ---------------------------------------------------------------------------
+
+  const handleCreated = useCallback(
+    (journeyPublicId: string) => {
+      const publicId = journeyPublicId.trim();
+
+      if (!publicId) {
+        console.error(
+          'Journey creation completed without a valid Journey public ID.',
+        );
+
+        return;
+      }
+
+      router.replace(
+        AUTHENTICATED_ROUTES.JOURNEY_CREATE(publicId),
+      );
+    },
+    [router],
+  );
+
+  // ---------------------------------------------------------------------------
+  // Creation cancelled
+  // ---------------------------------------------------------------------------
+
+  const handleCancel = useCallback(() => {
+    router.replace(
+      AUTHENTICATED_ROUTES.MY_JOURNEYS,
+    );
+  }, [router]);
+
+  // ---------------------------------------------------------------------------
+  // Render
+  // ---------------------------------------------------------------------------
+
   return (
     <JourneyCreateForm
-      onCreated={(journeyPublicId) => {
-        router.push(
-          AUTHENTICATED_ROUTES.JOURNEY_CREATE(
-            journeyPublicId,
-          ),
-        );
-      }}
-      onCancel={() => {
-        router.push(
-          AUTHENTICATED_ROUTES.MY_JOURNEYS,
-        );
-      }}
+      onCreated={handleCreated}
+      onCancel={handleCancel}
     />
   );
 }

@@ -16,7 +16,9 @@ interface EventPresentation {
   readonly icon: string;
 }
 
-const EVENT_PRESENTATIONS: Record<string, EventPresentation> = {
+const EVENT_PRESENTATIONS: Readonly<
+  Record<string, EventPresentation>
+> = {
   BOARDING_OPENED: {
     title: 'Boarding opened',
     description: 'The boarding process was opened.',
@@ -59,16 +61,6 @@ const EVENT_PRESENTATIONS: Record<string, EventPresentation> = {
   },
 };
 
-function getEventPresentation(
-  eventType: string,
-): EventPresentation {
-  return EVENT_PRESENTATIONS[eventType] ?? {
-    title: formatEventType(eventType),
-    description: 'A boarding activity event was recorded.',
-    icon: '•',
-  };
-}
-
 function formatEventType(value: string): string {
   const formatted = value
     .trim()
@@ -83,15 +75,56 @@ function formatEventType(value: string): string {
   return formatted.charAt(0).toUpperCase() + formatted.slice(1);
 }
 
-function formatTimestamp(value: Date): string {
-  if (!(value instanceof Date) || Number.isNaN(value.getTime())) {
+function getEventPresentation(
+  eventType: string,
+): EventPresentation {
+  const normalizedType = eventType.trim().toUpperCase();
+
+  return (
+    EVENT_PRESENTATIONS[normalizedType] ?? {
+      title: formatEventType(eventType),
+      description: 'A boarding activity event was recorded.',
+      icon: '•',
+    }
+  );
+}
+
+/**
+ * Converts serialized API dates and Date objects into a valid Date.
+ */
+function parseTimestamp(
+  value: Date | string,
+): Date | null {
+  const date = value instanceof Date
+    ? value
+    : new Date(value);
+
+  return Number.isFinite(date.getTime())
+    ? date
+    : null;
+}
+
+function formatTimestamp(
+  value: Date | string,
+): string {
+  const date = parseTimestamp(value);
+
+  if (!date) {
     return 'Time unavailable';
   }
 
   return new Intl.DateTimeFormat(undefined, {
     dateStyle: 'medium',
     timeStyle: 'short',
-  }).format(value);
+  }).format(date);
+}
+
+function getDateTimeAttribute(
+  value: Date | string,
+): string | undefined {
+  const date = parseTimestamp(value);
+
+  return date?.toISOString();
 }
 
 function getEventReference(
@@ -115,6 +148,9 @@ export function JourneyBoardingTimelineItem({
   const presentation = getEventPresentation(event.type);
   const eventReference = getEventReference(event);
 
+  const dateTime = getDateTimeAttribute(event.occurredAt);
+  const timestamp = formatTimestamp(event.occurredAt);
+
   return (
     <li className="relative flex gap-3 pb-6 last:pb-0">
       {!isLast && (
@@ -126,7 +162,7 @@ export function JourneyBoardingTimelineItem({
 
       <span
         aria-hidden="true"
-        className="relative z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--background)] text-sm font-semibold text-[var(--foreground-secondary)]"
+        className="relative z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-sm font-semibold text-[var(--foreground-secondary)]"
       >
         {presentation.icon}
       </span>
@@ -137,12 +173,18 @@ export function JourneyBoardingTimelineItem({
             {presentation.title}
           </h3>
 
-          <time
-            dateTime={event.occurredAt.toISOString()}
-            className="shrink-0 text-xs text-[var(--foreground-muted)]"
-          >
-            {formatTimestamp(event.occurredAt)}
-          </time>
+          {dateTime ? (
+            <time
+              dateTime={dateTime}
+              className="shrink-0 text-xs text-[var(--foreground-secondary)]"
+            >
+              {timestamp}
+            </time>
+          ) : (
+            <span className="shrink-0 text-xs text-[var(--foreground-secondary)]">
+              {timestamp}
+            </span>
+          )}
         </div>
 
         <p className="mt-1 text-sm text-[var(--foreground-secondary)]">
@@ -150,13 +192,13 @@ export function JourneyBoardingTimelineItem({
         </p>
 
         {eventReference && (
-          <p className="mt-2 break-all text-xs text-[var(--foreground-muted)]">
+          <p className="mt-2 break-all text-xs text-[var(--foreground-secondary)]">
             {eventReference}
           </p>
         )}
 
         {event.actorPublicId && (
-          <p className="mt-1 break-all text-xs text-[var(--foreground-muted)]">
+          <p className="mt-1 break-all text-xs text-[var(--foreground-secondary)]">
             Recorded by: {event.actorPublicId}
           </p>
         )}

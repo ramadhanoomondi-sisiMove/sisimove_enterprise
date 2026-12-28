@@ -1,3 +1,4 @@
+
 'use client';
 
 // -----------------------------------------------------------------------------
@@ -10,21 +11,29 @@
 // - retrieve one journey through the existing journey detail query hook;
 // - coordinate loading, error and success states;
 // - compose the journey summary, route map and waypoint list;
-// - expose a refresh action for journey details.
+// - expose journey editing and refresh actions.
 //
 // Architecture:
 // - API communication remains inside the query hook;
 // - presentation remains inside the overview components;
+// - journey editing delegates to the existing Journey Editor workflow;
+// - navigation uses canonical authenticated route builders;
 // - no duplicated query or journey model definitions.
+//
 // -----------------------------------------------------------------------------
 
 import {
   Activity,
+  Pencil,
   RefreshCw,
   Route,
 } from 'lucide-react';
 
+import { useRouter } from 'next/navigation';
+
 import { Button } from '@/components/ui';
+
+import { AUTHENTICATED_ROUTES } from '@/foundation/routing';
 
 import { useProviderJourneyDetails } from '../../hooks/useProviderJourneyDetails';
 
@@ -59,6 +68,8 @@ export function JourneyOverview({
   journeyPublicId,
   className,
 }: JourneyOverviewProps) {
+  const router = useRouter();
+
   const {
     journey,
     isLoading,
@@ -66,6 +77,20 @@ export function JourneyOverview({
     error,
     refetch,
   } = useProviderJourneyDetails(journeyPublicId);
+
+  // ---------------------------------------------------------------------------
+  // Actions
+  // ---------------------------------------------------------------------------
+
+  const handleEditJourney = () => {
+    router.push(
+      AUTHENTICATED_ROUTES.JOURNEY_CREATE(journeyPublicId),
+    );
+  };
+
+  const handleRefresh = () => {
+    void refetch();
+  };
 
   // ---------------------------------------------------------------------------
   // Loading
@@ -94,7 +119,7 @@ export function JourneyOverview({
             overflow-hidden
             rounded-2xl
             border border-[var(--border)]
-            bg-[var(--background)]
+            bg-[var(--surface)]
             shadow-sm
           "
         >
@@ -108,9 +133,7 @@ export function JourneyOverview({
               label: 'Try again',
               type: 'button',
               variant: 'outline',
-              onClick: () => {
-                void refetch();
-              },
+              onClick: handleRefresh,
             }}
           />
         </div>
@@ -130,7 +153,7 @@ export function JourneyOverview({
       <div className="space-y-6">
 
         {/* ----------------------------------------------------------------- */}
-        {/* Overview introduction                                             */}
+        {/* Overview introduction and management actions                     */}
         {/* ----------------------------------------------------------------- */}
 
         <div
@@ -139,12 +162,14 @@ export function JourneyOverview({
             overflow-hidden
             rounded-2xl
             border border-[var(--border)]
-            bg-[var(--background)]
+            bg-[var(--surface)]
             px-5 py-5
             shadow-sm
             sm:px-6
           "
         >
+          {/* Decorative brand surface */}
+
           <div
             aria-hidden="true"
             className="
@@ -159,18 +184,32 @@ export function JourneyOverview({
             "
           />
 
-          <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div
+            className="
+              relative
+              flex flex-col gap-4
+              sm:flex-row
+              sm:items-center
+              sm:justify-between
+            "
+          >
+            {/* Overview identity */}
+
             <div className="flex min-w-0 items-start gap-3">
               <div
                 className="
-                  flex size-11 shrink-0 items-center justify-center
+                  flex size-11 shrink-0
+                  items-center justify-center
                   rounded-xl
                   border border-[var(--brand)]/10
                   bg-[var(--brand-soft)]
                   text-[var(--brand)]
                 "
               >
-                <Route size={21} strokeWidth={2} />
+                <Route
+                  size={21}
+                  strokeWidth={2}
+                />
               </div>
 
               <div className="min-w-0">
@@ -204,27 +243,52 @@ export function JourneyOverview({
               </div>
             </div>
 
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                void refetch();
-              }}
+            {/* Management actions */}
+
+            <div
               className="
-                h-9 shrink-0 gap-2
-                border-[var(--border)]
-                bg-[var(--background)]
-                text-[var(--foreground)]
-                transition-all
-                hover:border-[var(--brand)]
-                hover:bg-[var(--brand-soft)]
-                hover:text-[var(--brand)]
+                flex flex-col gap-2
+                sm:flex-row
+                sm:items-center
               "
             >
-              <RefreshCw size={14} />
-              Refresh overview
-            </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleRefresh}
+                className="
+                  h-9 shrink-0 gap-2
+                  border-[var(--border)]
+                  bg-[var(--surface)]
+                  text-[var(--foreground)]
+                  transition-colors
+                  hover:border-[var(--brand)]
+                  hover:bg-[var(--brand-soft)]
+                  hover:text-[var(--brand)]
+                "
+              >
+                <RefreshCw size={14} />
+                Refresh overview
+              </Button>
+
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleEditJourney}
+                className="
+                  h-9 shrink-0 gap-2
+                  bg-[var(--brand)]
+                  text-[var(--brand-foreground)]
+                  shadow-sm
+                  transition-colors
+                  hover:bg-[var(--brand-hover)]
+                "
+              >
+                <Pencil size={14} />
+                Edit Journey
+              </Button>
+            </div>
           </div>
         </div>
 
