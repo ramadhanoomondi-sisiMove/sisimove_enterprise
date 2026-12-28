@@ -36,24 +36,17 @@ const journeyRoot = '/journeys';
 const journeyEndpoints = {
   /**
    * GET /journeys/me
-   *
-   * Returns journeys belonging to the authenticated provider.
    */
   myJourneys: (): string => `${journeyRoot}/me`,
 
   /**
    * GET /journeys/me/:journeyPublicId
-   *
-   * Returns detailed information for one journey owned by the
-   * authenticated provider.
    */
   myJourneyDetail: (journeyPublicId: string): string =>
     `${journeyRoot}/me/${segment(journeyPublicId)}`,
 
   /**
    * POST /journeys
-   *
-   * Creates a journey for the authenticated provider.
    */
   create: (): string => journeyRoot,
 
@@ -207,6 +200,10 @@ const bookingEndpoints = {
 const boardingRoot = '/journey-boardings';
 
 const boardingEndpoints = {
+  // ---------------------------------------------------------------------------
+  // Boarding Queries
+  // ---------------------------------------------------------------------------
+
   /**
    * GET /journey-boardings/journey/:journeyId
    *
@@ -242,6 +239,76 @@ const boardingEndpoints = {
    */
   participantCount: (): string =>
     `${boardingRoot}/participants/count`,
+
+  // ---------------------------------------------------------------------------
+  // Boarding Lifecycle Operations
+  // ---------------------------------------------------------------------------
+
+  /**
+   * POST /journey-boardings/:journeyBoardingPublicId/start
+   */
+  start: (journeyBoardingPublicId: string): string =>
+    `${boardingRoot}/${segment(journeyBoardingPublicId)}/start`,
+
+  /**
+   * POST /journey-boardings/:journeyBoardingPublicId/cancel
+   */
+  cancel: (journeyBoardingPublicId: string): string =>
+    `${boardingRoot}/${segment(journeyBoardingPublicId)}/cancel`,
+
+  // ---------------------------------------------------------------------------
+  // Provider Boarding
+  // ---------------------------------------------------------------------------
+
+  /**
+   * POST /journey-boardings/:journeyBoardingPublicId/provider/board
+   */
+  boardProvider: (journeyBoardingPublicId: string): string =>
+    `${boardingRoot}/${segment(journeyBoardingPublicId)}/provider/board`,
+
+  // ---------------------------------------------------------------------------
+  // Passenger Boarding
+  // ---------------------------------------------------------------------------
+
+  /**
+   * POST /journey-boardings/:journeyBoardingPublicId/participants/:participantPublicId/board
+   */
+  boardPassenger: (
+    journeyBoardingPublicId: string,
+    participantPublicId: string,
+  ): string =>
+    `${boardingRoot}/${segment(journeyBoardingPublicId)}/participants/${segment(participantPublicId)}/board`,
+
+  /**
+   * POST /journey-boardings/:journeyBoardingPublicId/participants/:participantPublicId/no-show
+   */
+  markPassengerNoShow: (
+    journeyBoardingPublicId: string,
+    participantPublicId: string,
+  ): string =>
+    `${boardingRoot}/${segment(journeyBoardingPublicId)}/participants/${segment(participantPublicId)}/no-show`,
+
+  // ---------------------------------------------------------------------------
+  // Participant Management
+  // ---------------------------------------------------------------------------
+
+  /**
+   * POST /journey-boardings/:journeyBoardingPublicId/participants/:participantPublicId/withdraw
+   */
+  withdrawParticipant: (
+    journeyBoardingPublicId: string,
+    participantPublicId: string,
+  ): string =>
+    `${boardingRoot}/${segment(journeyBoardingPublicId)}/participants/${segment(participantPublicId)}/withdraw`,
+
+  /**
+   * POST /journey-boardings/:journeyBoardingPublicId/participants/:participantPublicId/remove
+   */
+  removeParticipant: (
+    journeyBoardingPublicId: string,
+    participantPublicId: string,
+  ): string =>
+    `${boardingRoot}/${segment(journeyBoardingPublicId)}/participants/${segment(participantPublicId)}/remove`,
 } as const;
 
 // =============================================================================
@@ -251,8 +318,15 @@ const boardingEndpoints = {
 const messagingConversationRoot = '/messaging/conversations';
 
 const messagingConversationEndpoints = {
+  // ---------------------------------------------------------------------------
+  // Conversation Queries
+  // ---------------------------------------------------------------------------
+
   /**
    * GET /messaging/conversations
+   *
+   * Optional type and status filters are supplied through RequestOptions
+   * query parameters.
    */
   list: (): string => messagingConversationRoot,
 
@@ -273,6 +347,54 @@ const messagingConversationEndpoints = {
    */
   detail: (conversationPublicId: string): string =>
     `${messagingConversationRoot}/${segment(conversationPublicId)}`,
+
+  // ---------------------------------------------------------------------------
+  // Conversation Commands
+  // ---------------------------------------------------------------------------
+
+  /**
+   * POST /messaging/conversations
+   */
+  create: (): string => messagingConversationRoot,
+
+  /**
+   * POST /messaging/conversations/:conversationPublicId/participants
+   */
+  participants: (conversationPublicId: string): string =>
+    `${messagingConversationRoot}/${segment(conversationPublicId)}/participants`,
+
+  /**
+   * PATCH /messaging/conversations/:conversationPublicId/participants/:participantPublicId/leave
+   */
+  leaveParticipant: (
+    conversationPublicId: string,
+    participantPublicId: string,
+  ): string =>
+    `${messagingConversationRoot}/${segment(conversationPublicId)}/participants/${segment(participantPublicId)}/leave`,
+
+  /**
+   * PATCH /messaging/conversations/:conversationPublicId/participants/:participantPublicId/remove
+   */
+  removeParticipant: (
+    conversationPublicId: string,
+    participantPublicId: string,
+  ): string =>
+    `${messagingConversationRoot}/${segment(conversationPublicId)}/participants/${segment(participantPublicId)}/remove`,
+
+  /**
+   * PATCH /messaging/conversations/:conversationPublicId/participants/:participantPublicId/read
+   */
+  markParticipantRead: (
+    conversationPublicId: string,
+    participantPublicId: string,
+  ): string =>
+    `${messagingConversationRoot}/${segment(conversationPublicId)}/participants/${segment(participantPublicId)}/read`,
+
+  /**
+   * PATCH /messaging/conversations/:conversationPublicId/close
+   */
+  close: (conversationPublicId: string): string =>
+    `${messagingConversationRoot}/${segment(conversationPublicId)}/close`,
 } as const;
 
 // =============================================================================
@@ -282,10 +404,21 @@ const messagingConversationEndpoints = {
 const messagingMessageRoot = '/messaging/messages';
 
 const messagingMessageEndpoints = {
+  // ---------------------------------------------------------------------------
+  // Message Queries
+  // ---------------------------------------------------------------------------
+
   /**
    * GET /messaging/messages
    *
-   * Filtering is supplied through RequestOptions query parameters.
+   * Optional filters:
+   * - conversationPublicId
+   * - senderPublicId
+   * - status
+   * - type
+   * - assetPublicId
+   *
+   * Filters are supplied through RequestOptions query parameters.
    */
   list: (): string => messagingMessageRoot,
 
@@ -295,11 +428,45 @@ const messagingMessageEndpoints = {
   detail: (messagePublicId: string): string =>
     `${messagingMessageRoot}/${segment(messagePublicId)}`,
 
+  // ---------------------------------------------------------------------------
+  // Message Commands
+  // ---------------------------------------------------------------------------
+
   /**
    * POST /messaging/conversations/:conversationPublicId/messages
+   *
+   * The authenticated Identity is the sender.
+   * The client must not provide senderPublicId or memberPublicId.
    */
   conversationMessages: (conversationPublicId: string): string =>
     `${messagingConversationRoot}/${segment(conversationPublicId)}/messages`,
+
+  /**
+   * PATCH /messaging/conversations/:conversationPublicId/messages/:messagePublicId
+   */
+  edit: (
+    conversationPublicId: string,
+    messagePublicId: string,
+  ): string =>
+    `${messagingConversationRoot}/${segment(conversationPublicId)}/messages/${segment(messagePublicId)}`,
+
+  /**
+   * PATCH /messaging/conversations/:conversationPublicId/messages/:messagePublicId/delete
+   */
+  delete: (
+    conversationPublicId: string,
+    messagePublicId: string,
+  ): string =>
+    `${messagingConversationRoot}/${segment(conversationPublicId)}/messages/${segment(messagePublicId)}/delete`,
+
+  /**
+   * PATCH /messaging/conversations/:conversationPublicId/messages/:messagePublicId/moderate
+   */
+  moderate: (
+    conversationPublicId: string,
+    messagePublicId: string,
+  ): string =>
+    `${messagingConversationRoot}/${segment(conversationPublicId)}/messages/${segment(messagePublicId)}/moderate`,
 } as const;
 
 // =============================================================================

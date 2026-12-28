@@ -1,90 +1,136 @@
 
-'use client';
+// -----------------------------------------------------------------------------
+// Path: src/features/provider/journey-management/components/activity/JourneyActivityTimelineItem.tsx
+// -----------------------------------------------------------------------------
+//
+// sisiMove — Journey Activity Timeline Item
+//
+// Responsibilities:
+// - render one composed Journey activity entry;
+// - display its title, description, type and occurrence time;
+// - preserve the activity entry's original identity;
+// - avoid inferring domain events from aggregate summaries.
+//
+// -----------------------------------------------------------------------------
+
+import type {
+  HTMLAttributes,
+} from 'react';
+
+import {
+  Activity,
+} from 'lucide-react';
+
+import {
+  Badge,
+} from '@/components/ui/badge';
+
+import {
+  cn,
+} from '@/foundation/utils/cn';
+
+import {
+  formatDateTime,
+} from '@/foundation/formatters/date';
 
 import type {
   ProviderJourneyActivityEntry,
-} from '../../models/provider-journey-activity.model';
+} from '@/features/journey/manage/models/provider-journey-activity.model';
 
-export interface JourneyActivityTimelineItemProps {
+// =============================================================================
+// Props
+// =============================================================================
+
+export interface JourneyActivityTimelineItemProps
+  extends HTMLAttributes<HTMLDivElement> {
   readonly activity: ProviderJourneyActivityEntry;
-  readonly isLast?: boolean;
-  readonly className?: string;
 }
 
-function formatActivityDate(date: Date): string {
-  if (
-    !(date instanceof Date) ||
-    Number.isNaN(date.getTime())
-  ) {
-    return 'Date unavailable';
+// =============================================================================
+// Helpers
+// =============================================================================
+
+function formatActivityType(type: string): string {
+  const words = type
+    .trim()
+    .toLowerCase()
+    .split('_')
+    .filter(Boolean);
+
+  if (words.length === 0) {
+    return 'Activity';
   }
 
-  return date.toLocaleString();
+  return words
+    .map(
+      (word) =>
+        word.charAt(0).toUpperCase() + word.slice(1),
+    )
+    .join(' ');
 }
+
+// =============================================================================
+// Component
+// =============================================================================
 
 export function JourneyActivityTimelineItem({
   activity,
-  isLast = false,
   className,
+  ...props
 }: JourneyActivityTimelineItemProps) {
+  const description = activity.description?.trim();
+
+  const activityType = formatActivityType(
+    activity.type,
+  );
+
   return (
-    <li
-      className={[
+    <div
+      className={cn(
         'relative flex gap-4',
         className,
-      ]
-        .filter(Boolean)
-        .join(' ')}
+      )}
+      data-activity-public-id={activity.publicId}
+      {...props}
     >
-      <div className="relative flex w-5 shrink-0 justify-center">
-        <span
+      {/* Activity marker */}
+      <div className="relative z-10 flex size-9 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--background)] text-[var(--foreground-muted)]">
+        <Activity
+          size={17}
           aria-hidden="true"
-          className="mt-1.5 h-2.5 w-2.5 rounded-full border-2 border-primary bg-background"
         />
-
-        {!isLast && (
-          <span
-            aria-hidden="true"
-            className="absolute top-5 bottom-0 w-px bg-border"
-          />
-        )}
       </div>
 
+      {/* Activity content */}
       <div className="min-w-0 flex-1 pb-6">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <h3 className="text-sm font-semibold text-foreground">
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+          <h3 className="text-sm font-semibold text-[var(--foreground)]">
             {activity.title}
           </h3>
 
-          <time
-            dateTime={
-              activity.occurredAt instanceof Date &&
-              !Number.isNaN(activity.occurredAt.getTime())
-                ? activity.occurredAt.toISOString()
-                : undefined
-            }
-            className="shrink-0 text-xs text-muted-foreground"
+          <Badge
+            variant="outline"
+            size="sm"
           >
-            {formatActivityDate(activity.occurredAt)}
-          </time>
+            {activityType}
+          </Badge>
         </div>
 
-        {activity.description && (
-          <p className="mt-1 whitespace-pre-wrap break-words text-sm text-muted-foreground">
-            {activity.description}
+        {description && (
+          <p className="mt-1 text-sm leading-6 text-[var(--foreground-muted)]">
+            {description}
           </p>
         )}
 
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          <span>{activity.type}</span>
-
-          {activity.actorPublicId && (
-            <span className="break-all">
-              Actor: {activity.actorPublicId}
-            </span>
-          )}
-        </div>
+        <time
+          dateTime={activity.occurredAt.toISOString()}
+          className="mt-2 block text-xs text-[var(--foreground-muted)]"
+        >
+          {formatDateTime(activity.occurredAt)}
+        </time>
       </div>
-    </li>
+    </div>
   );
 }
+
+export default JourneyActivityTimelineItem;

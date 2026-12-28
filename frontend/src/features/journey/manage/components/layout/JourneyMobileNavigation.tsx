@@ -6,15 +6,17 @@
  *
  * Responsibilities:
  * - Render Journey section navigation on compact screens.
- * - Indicate the currently active section.
+ * - Clearly indicate the currently active section.
  * - Support optional icons.
- * - Keep navigation state controlled by the parent.
+ * - Provide horizontally scrollable navigation.
+ * - Maintain consistent sisiMove brand styling.
  *
  * Architecture:
  * - Presentation-only component.
  * - Reuses JourneyTabNavigationItem.
+ * - Parent owns active state and navigation.
  * - Uses standard anchor elements.
- * - Reuses the shared class-name utility.
+ * - Reuses the shared class-name utility and design tokens.
  *
  * -----------------------------------------------------------------------------
  */
@@ -67,11 +69,19 @@ export function JourneyMobileNavigation({
       {...props}
       aria-label={ariaLabel}
       className={cn(
-        'w-full overflow-x-auto',
+        'w-full min-w-0',
         className,
       )}
     >
-      <div className="flex min-w-max items-center gap-2">
+      <div
+        className={cn(
+          'flex min-w-0 items-center gap-2',
+          'overflow-x-auto overscroll-x-contain',
+          'rounded-xl border border-[var(--border)]',
+          'bg-[var(--surface)] p-2 shadow-sm',
+          'scroll-smooth',
+        )}
+      >
         {items.map((item) => {
           const isActive = item.id === activeId;
 
@@ -88,13 +98,29 @@ export function JourneyMobileNavigation({
                   : undefined
               }
               className={cn(
-                'inline-flex min-h-10 items-center gap-2 rounded-lg px-3 py-2',
-                'text-sm font-medium transition-colors',
-                'focus-visible:outline-none focus-visible:ring-2',
-                'focus-visible:ring-[var(--brand)] focus-visible:ring-offset-2',
+                'inline-flex min-h-10 shrink-0',
+                'items-center justify-center gap-2',
+                'rounded-lg px-3.5 py-2',
+                'text-sm font-medium',
+                'transition-all duration-200 ease-out',
+                'focus-visible:outline-none',
+                'focus-visible:ring-2',
+                'focus-visible:ring-[var(--brand)]',
+                'focus-visible:ring-offset-2',
+
                 isActive
-                  ? 'bg-[var(--brand-soft)] text-[var(--brand)]'
-                  : 'bg-[var(--background-subtle)] text-[var(--foreground-secondary)] hover:bg-[var(--background-muted)] hover:text-[var(--foreground)]',
+                  ? cn(
+                      'bg-[var(--brand)]',
+                      'text-[var(--brand-foreground)]',
+                      'shadow-sm',
+                    )
+                  : cn(
+                      'bg-[var(--background-subtle)]',
+                      'text-[var(--foreground-secondary)]',
+                      'hover:bg-[var(--brand-soft)]',
+                      'hover:text-[var(--brand)]',
+                    ),
+
                 item.disabled &&
                   'pointer-events-none cursor-not-allowed opacity-50',
               )}
@@ -102,13 +128,15 @@ export function JourneyMobileNavigation({
               {item.icon && (
                 <span
                   aria-hidden="true"
-                  className="shrink-0"
+                  className="flex shrink-0 items-center justify-center"
                 >
                   {item.icon}
                 </span>
               )}
 
-              <span>{item.label}</span>
+              <span className="whitespace-nowrap">
+                {item.label}
+              </span>
             </a>
           );
         })}

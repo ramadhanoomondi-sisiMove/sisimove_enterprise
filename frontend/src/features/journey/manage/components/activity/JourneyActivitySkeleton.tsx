@@ -1,58 +1,49 @@
 
-'use client';
+import { Skeleton } from '@/components/ui/skeleton';
 
 export interface JourneyActivitySkeletonProps {
   readonly items?: number;
-  readonly className?: string;
 }
 
 export function JourneyActivitySkeleton({
-  items = 4,
-  className,
+  items = 5,
 }: JourneyActivitySkeletonProps) {
-  const safeItems = Number.isFinite(items)
-    ? Math.min(10, Math.max(1, Math.floor(items)))
-    : 4;
-
   return (
     <div
-      role="status"
+      className="relative space-y-0"
       aria-label="Loading journey activity"
       aria-busy="true"
-      className={[
-        'flex flex-col',
-        className,
-      ]
-        .filter(Boolean)
-        .join(' ')}
+      role="status"
     >
-      {Array.from({ length: safeItems }, (_, index) => (
+      {Array.from({ length: Math.max(1, items) }, (_, index) => (
         <div
           key={index}
-          className="relative flex gap-4"
+          className="relative flex gap-4 pb-7 last:pb-0"
         >
-          <div className="relative flex w-5 shrink-0 justify-center">
-            <span className="mt-1.5 h-2.5 w-2.5 animate-pulse rounded-full bg-muted" />
+          {index !== items - 1 && (
+            <span
+              className="absolute left-[15px] top-9 h-[calc(100%-1rem)] w-px bg-[var(--border)]"
+              aria-hidden="true"
+            />
+          )}
 
-            {index < safeItems - 1 && (
-              <span className="absolute top-5 bottom-0 w-px bg-border" />
-            )}
-          </div>
+          <Skeleton className="relative z-10 size-8 shrink-0 rounded-full" />
 
-          <div className="min-w-0 flex-1 space-y-3 pb-6">
-            <div className="flex items-center justify-between gap-3">
-              <div className="h-4 w-40 animate-pulse rounded bg-muted" />
-              <div className="h-3 w-24 animate-pulse rounded bg-muted" />
+          <div className="min-w-0 flex-1 space-y-3 pt-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <Skeleton className="h-4 w-40" />
+              <Skeleton className="h-5 w-20 rounded-full" />
             </div>
 
-            <div className="h-3 w-full max-w-md animate-pulse rounded bg-muted" />
+            <Skeleton className="h-3 w-full max-w-lg" />
+            <Skeleton className="h-3 w-3/4 max-w-md" />
 
-            <div className="h-3 w-28 animate-pulse rounded bg-muted" />
+            <Skeleton className="h-3 w-32" />
           </div>
         </div>
       ))}
-
-      <span className="sr-only">Loading activity timeline...</span>
     </div>
   );
 }
+
+export default JourneyActivitySkeleton;

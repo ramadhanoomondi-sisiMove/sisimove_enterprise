@@ -1,133 +1,159 @@
 
 'use client';
 
-import { useMemo } from 'react';
-
-import { JourneyConversationList } from './JourneyConversationList';
-import { JourneyConversationDetails } from './JourneyConversationDetails';
-import { JourneyUnreadMessageIndicator } from './JourneyUnreadMessageIndicator';
+import type { HTMLAttributes } from 'react';
 
 import type {
-  ProviderJourneyConversationSummary,
-} from '../../models/provider-journey-detail.model';
+  ProviderJourneyConversation,
+  ProviderJourneyConversationCollection,
+} from '@/features/journey/manage/models/provider-journey-conversation.model';
+
+import { Card } from '@/components/ui';
+import { cn } from '@/foundation/utils/cn';
+
+import {
+  JourneyConversationList,
+} from './directory/JourneyConversationList';
+
+import {
+  JourneyConversationDetails,
+} from './conversation/JourneyConversationDetails';
+
+import {
+  JourneyConversationDetailsSkeleton,
+} from './conversation/JourneyConversationDetailsSkeleton';
+
+import {
+  JourneyMessageThread,
+} from './thread/JourneyMessageThread';
 
 import type {
-  ProviderJourneyMessage,
-} from '../../models/provider-journey-message.model';
+  JourneyMessageGroupData,
+} from './thread/JourneyMessageList';
 
-export interface JourneyMessagesPanelProps {
-  readonly conversations: readonly ProviderJourneyConversationSummary[];
-  readonly messages: readonly ProviderJourneyMessage[];
-  readonly unreadMessagesCount: number;
-  readonly selectedConversationPublicId?: string | null;
+import {
+  JourneyMessageComposer,
+} from './composer/JourneyMessageComposer';
+
+import type {
+  JourneyConversationParticipantProfile,
+} from './conversation/JourneyConversationParticipants';
+
+export interface JourneyMessagesPanelProps
+  extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
+  readonly conversations: ProviderJourneyConversationCollection;
+  readonly selectedConversation?: ProviderJourneyConversation | null;
+  readonly selectedConversationPublicId?: string;
+
+  readonly messageGroups: readonly JourneyMessageGroupData[];
+
+  readonly isConversationsLoading?: boolean;
+  readonly isConversationLoading?: boolean;
+  readonly isMessagesLoading?: boolean;
+  readonly isSendingMessage?: boolean;
+
+  readonly messageValue: string;
+  readonly onMessageChange: (value: string) => void;
+  readonly onSendMessage: (content: string) => void;
+
   readonly onSelectConversation: (conversationPublicId: string) => void;
-  readonly isLoading?: boolean;
-  readonly error?: string | null;
-  readonly className?: string;
+
+  readonly profilesByMemberPublicId?: Readonly<
+    Record<string, JourneyConversationParticipantProfile>
+  >;
+
+  readonly currentUserPublicId?: string;
+  readonly disabled?: boolean;
 }
 
 export function JourneyMessagesPanel({
   conversations,
-  messages,
-  unreadMessagesCount,
-  selectedConversationPublicId = null,
+  selectedConversation,
+  selectedConversationPublicId,
+  messageGroups,
+  isConversationsLoading = false,
+  isConversationLoading = false,
+  isMessagesLoading = false,
+  isSendingMessage = false,
+  messageValue,
+  onMessageChange,
+  onSendMessage,
   onSelectConversation,
-  isLoading = false,
-  error = null,
+  profilesByMemberPublicId = {},
+  disabled = false,
   className,
+  ...props
 }: JourneyMessagesPanelProps) {
-  const selectedConversation = useMemo(
-    () =>
-      conversations.find(
-        (conversation) =>
-          conversation.publicId === selectedConversationPublicId,
-      ) ?? null,
-    [conversations, selectedConversationPublicId],
-  );
+  const activeConversation = selectedConversation ?? null;
 
   return (
     <section
-      aria-label="Journey messages"
-      className={[
-        'flex flex-col gap-5',
-        className,
-      ]
-        .filter(Boolean)
-        .join(' ')}
+      {...props}
+      className={cn('w-full', className)}
+      aria-label="Journey messages centre"
     >
-      <header className="flex items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold tracking-tight">
-            Messages
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            Conversations associated with this journey.
-          </p>
-        </div>
-
-        <JourneyUnreadMessageIndicator
-          count={unreadMessagesCount}
-          label="unread"
-        />
-      </header>
-
-      {error && (
-        <div
-          role="alert"
-          className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive"
+      <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[minmax(260px,320px)_minmax(0,1fr)]">
+        {/* Conversation directory */}
+        <Card
+          variant="default"
+          padding="md"
+          className="min-w-0"
         >
-          {error}
-        </div>
-      )}
+          <JourneyConversationList
+            conversations={conversations}
+            selectedConversationPublicId={selectedConversationPublicId}
+            isLoading={isConversationsLoading}
+            onSelectConversation={onSelectConversation}
+          />
+        </Card>
 
-      {isLoading && conversations.length === 0 ? (
-        <div
-          role="status"
-          className="rounded-xl border border-border px-4 py-8 text-center text-sm text-muted-foreground"
+        {/* Active conversation */}
+        <Card
+          variant="default"
+          padding="md"
+          className="flex min-h-[600px] min-w-0 flex-col gap-4"
         >
-          Loading conversations...
-        </div>
-      ) : (
-        <div className="grid min-h-0 grid-cols-1 gap-4 lg:grid-cols-[minmax(220px,0.8fr)_minmax(0,1.8fr)]">
-          <aside className="min-w-0">
-            <JourneyConversationList
-              conversations={conversations}
-              selectedConversationPublicId={
-                selectedConversationPublicId
-              }
-              onSelectConversation={onSelectConversation}
-              renderConversation={(conversation) => (
-                <div className="flex min-w-0 flex-col gap-1">
-                  <span className="text-sm font-medium">
-                    Conversation
-                  </span>
-                  <span className="break-all text-xs text-muted-foreground">
-                    {conversation.publicId}
-                  </span>
-                </div>
-              )}
-            />
-          </aside>
-
-          <div className="min-w-0 rounded-xl border border-border p-4">
-            {selectedConversation ? (
+          {isConversationLoading ? (
+            <JourneyConversationDetailsSkeleton />
+          ) : activeConversation ? (
+            <>
               <JourneyConversationDetails
-                conversationPublicId={selectedConversation.publicId}
-                messages={messages}
-                isLoading={isLoading}
-                error={error}
+                conversation={activeConversation}
+                profilesByMemberPublicId={profilesByMemberPublicId}
               />
-            ) : (
-              <div
-                role="status"
-                className="flex min-h-40 items-center justify-center text-center text-sm text-muted-foreground"
-              >
-                Select a conversation to view its messages.
+
+              <div className="min-h-0 flex-1 overflow-y-auto border-t border-[var(--border)] pt-4">
+                <JourneyMessageThread
+                  groups={messageGroups}
+                  isLoading={isMessagesLoading}
+                />
               </div>
-            )}
-          </div>
-        </div>
-      )}
+
+              <div className="border-t border-[var(--border)] pt-4">
+                <JourneyMessageComposer
+                  value={messageValue}
+                  onChange={onMessageChange}
+                  onSend={onSendMessage}
+                  sending={isSendingMessage}
+                  disabled={
+                    disabled ||
+                    isSendingMessage ||
+                    !activeConversation.canReceiveMessages
+                  }
+                />
+              </div>
+            </>
+          ) : (
+            <div className="flex flex-1 items-center justify-center">
+              <p className="max-w-sm text-center text-sm text-[var(--foreground-muted)]">
+                Select a journey conversation to view messages.
+              </p>
+            </div>
+          )}
+        </Card>
+      </div>
     </section>
   );
 }
+
+export default JourneyMessagesPanel;

@@ -5,6 +5,16 @@
 //
 // sisiMove — Journey Management Messages API
 //
+// Responsibilities:
+// - retrieve messages using supported Messaging query filters;
+// - retrieve a message by its public identifier;
+// - send messages to a Messaging Conversation;
+// - edit, delete, and moderate messages;
+// - delegate endpoint construction to the Journey Management endpoint registry.
+//
+// Sender identity is derived by the backend from the authenticated Identity.
+// The frontend must never submit senderPublicId when sending a message.
+//
 // -----------------------------------------------------------------------------
 
 import {
@@ -40,12 +50,21 @@ export interface ProviderJourneyMessagesQuery {
 // Request DTOs
 // =============================================================================
 
+/**
+ * Request payload for sending a message.
+ *
+ * senderPublicId is intentionally excluded. The backend derives the sender
+ * from the authenticated Identity.
+ */
 export interface SendProviderJourneyMessageRequest {
   readonly type: string;
   readonly content?: string;
   readonly assetPublicId?: string;
 }
 
+/**
+ * Request payload for editing a message.
+ */
 export interface EditProviderJourneyMessageRequest {
   readonly content: string;
 }
@@ -54,6 +73,12 @@ export interface EditProviderJourneyMessageRequest {
 // Query Options Mapper
 // =============================================================================
 
+/**
+ * Combines Messaging filters with any existing request query options.
+ *
+ * Existing request options are preserved, while explicitly supplied message
+ * filters are applied to the resulting query.
+ */
 function toMessageQueryOptions(
   query?: ProviderJourneyMessagesQuery,
   options?: RequestOptions,
@@ -127,6 +152,7 @@ export class JourneyManagementMessagesApi {
 
   // ---------------------------------------------------------------------------
   // Edit Message
+  // PATCH /messaging/conversations/:conversationPublicId/messages/:messagePublicId
   // ---------------------------------------------------------------------------
 
   public editMessage(
@@ -135,13 +161,11 @@ export class JourneyManagementMessagesApi {
     request: EditProviderJourneyMessageRequest,
     options?: RequestOptions,
   ): Promise<ProviderJourneyMessage> {
-    const endpoint =
-      `${JOURNEY_MANAGEMENT_ENDPOINTS.messages.conversationMessages(
-        conversationPublicId,
-      )}/${encodeURIComponent(messagePublicId)}`;
-
     return authenticatedApiClient.patch<ProviderJourneyMessage>(
-      endpoint,
+      JOURNEY_MANAGEMENT_ENDPOINTS.messages.edit(
+        conversationPublicId,
+        messagePublicId,
+      ),
       request,
       options,
     );
@@ -149,6 +173,7 @@ export class JourneyManagementMessagesApi {
 
   // ---------------------------------------------------------------------------
   // Delete Message
+  // PATCH /messaging/conversations/:conversationPublicId/messages/:messagePublicId/delete
   // ---------------------------------------------------------------------------
 
   public deleteMessage(
@@ -156,13 +181,11 @@ export class JourneyManagementMessagesApi {
     messagePublicId: string,
     options?: RequestOptions,
   ): Promise<ProviderJourneyMessage> {
-    const endpoint =
-      `${JOURNEY_MANAGEMENT_ENDPOINTS.messages.conversationMessages(
-        conversationPublicId,
-      )}/${encodeURIComponent(messagePublicId)}/delete`;
-
     return authenticatedApiClient.patch<ProviderJourneyMessage>(
-      endpoint,
+      JOURNEY_MANAGEMENT_ENDPOINTS.messages.delete(
+        conversationPublicId,
+        messagePublicId,
+      ),
       {},
       options,
     );
@@ -170,6 +193,7 @@ export class JourneyManagementMessagesApi {
 
   // ---------------------------------------------------------------------------
   // Moderate Message
+  // PATCH /messaging/conversations/:conversationPublicId/messages/:messagePublicId/moderate
   // ---------------------------------------------------------------------------
 
   public moderateMessage(
@@ -177,13 +201,11 @@ export class JourneyManagementMessagesApi {
     messagePublicId: string,
     options?: RequestOptions,
   ): Promise<ProviderJourneyMessage> {
-    const endpoint =
-      `${JOURNEY_MANAGEMENT_ENDPOINTS.messages.conversationMessages(
-        conversationPublicId,
-      )}/${encodeURIComponent(messagePublicId)}/moderate`;
-
     return authenticatedApiClient.patch<ProviderJourneyMessage>(
-      endpoint,
+      JOURNEY_MANAGEMENT_ENDPOINTS.messages.moderate(
+        conversationPublicId,
+        messagePublicId,
+      ),
       {},
       options,
     );

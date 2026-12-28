@@ -1,3 +1,4 @@
+
 // -----------------------------------------------------------------------------
 // Path: src/features/provider/journey-management/mappers/provider-journey.mapper.ts
 // -----------------------------------------------------------------------------
@@ -8,7 +9,7 @@
 // - map the Journey REST response into the frontend ProviderJourney model;
 // - preserve nullable nested response objects;
 // - normalize serialized date values into Date instances;
-// - exclude internal persistence identifiers from the frontend model;
+// - preserve identifiers and field names defined by the frontend model;
 // - keep backend response mapping separate from UI presentation logic.
 //
 // -----------------------------------------------------------------------------
@@ -43,8 +44,10 @@ import {
 type DateValue = Date | string;
 
 interface JourneyResponse {
+  id: string;
   publicId: string;
   providerPublicId: string;
+
   status: string;
 
   publishedAt: DateValue | null;
@@ -63,13 +66,14 @@ interface JourneyResponse {
   pricing: JourneyPricingResponse | null;
   preferences: JourneyPreferencesResponse | null;
 
-  assets: JourneyAssetResponse[];
+  assets: readonly JourneyAssetResponse[];
 
   createdAt: DateValue;
   updatedAt: DateValue;
 }
 
 interface JourneyCorridorResponse {
+  id: string;
   publicId: string;
 
   originName: string;
@@ -83,16 +87,19 @@ interface JourneyCorridorResponse {
 
   corridorKey: string | null;
 
-  waypoints: JourneyWaypointResponse[];
+  waypoints: readonly JourneyWaypointResponse[];
 
   createdAt: DateValue;
   updatedAt: DateValue;
 }
 
 interface JourneyWaypointResponse {
+  id: string;
   publicId: string;
+
   type: string;
   sequence: number;
+
   name: string;
 
   latitude: number;
@@ -106,59 +113,79 @@ interface JourneyWaypointResponse {
 }
 
 interface JourneyScheduleResponse {
+  id: string;
   publicId: string;
+
   departureAt: DateValue;
   arrivalAt: DateValue | null;
+
   timezone: string;
+
   createdAt: DateValue;
   updatedAt: DateValue;
 }
 
 interface JourneyVehicleResponse {
+  id: string;
   publicId: string;
+
   make: string;
   model: string;
   year: number | null;
   color: string | null;
   registration: string | null;
+
   assetPublicId: string | null;
+
   createdAt: DateValue;
   updatedAt: DateValue;
 }
 
 interface JourneyCapacityResponse {
+  id: string;
   publicId: string;
+
   totalSeats: number;
   bookedSeats: number;
   availableSeats: number;
+
   createdAt: DateValue;
   updatedAt: DateValue;
 }
 
 interface JourneyPricingResponse {
+  id: string;
   publicId: string;
+
   amount: number;
   currency: string;
+
   createdAt: DateValue;
   updatedAt: DateValue;
 }
 
 interface JourneyPreferencesResponse {
+  id: string;
   publicId: string;
+
   smoking: string;
   pets: string;
   luggage: string;
   conversation: string;
   music: string;
+
   createdAt: DateValue;
   updatedAt: DateValue;
 }
 
 interface JourneyAssetResponse {
+  id: string;
   publicId: string;
+
   assetPublicId: string;
   type: string;
   sortOrder: number;
+
   createdAt: DateValue;
   updatedAt: DateValue;
 }
@@ -207,7 +234,9 @@ function mapConversationPreference(
   return value as JourneyConversationPreference;
 }
 
-function mapMusicPreference(value: string): JourneyMusicPreference {
+function mapMusicPreference(
+  value: string,
+): JourneyMusicPreference {
   return value as JourneyMusicPreference;
 }
 
@@ -216,16 +245,19 @@ function mapAssetType(value: string): JourneyAssetType {
 }
 
 // =============================================================================
-// Nested Mappers
+// Waypoint Mapper
 // =============================================================================
 
 function mapWaypoint(
   response: JourneyWaypointResponse,
 ): ProviderJourneyWaypoint {
   return {
+    id: response.id,
     publicId: response.publicId,
+
     type: mapWaypointType(response.type),
     sequence: response.sequence,
+
     name: response.name,
 
     latitude: response.latitude,
@@ -239,10 +271,15 @@ function mapWaypoint(
   };
 }
 
+// =============================================================================
+// Corridor Mapper
+// =============================================================================
+
 function mapCorridor(
   response: JourneyCorridorResponse,
 ): ProviderJourneyCorridor {
   return {
+    id: response.id,
     publicId: response.publicId,
 
     originName: response.originName,
@@ -263,23 +300,36 @@ function mapCorridor(
   };
 }
 
+// =============================================================================
+// Schedule Mapper
+// =============================================================================
+
 function mapSchedule(
   response: JourneyScheduleResponse,
 ): ProviderJourneySchedule {
   return {
+    id: response.id,
     publicId: response.publicId,
+
     departureAt: toDate(response.departureAt),
     arrivalAt: toNullableDate(response.arrivalAt),
+
     timezone: response.timezone,
+
     createdAt: toDate(response.createdAt),
     updatedAt: toDate(response.updatedAt),
   };
 }
 
+// =============================================================================
+// Vehicle Mapper
+// =============================================================================
+
 function mapVehicle(
   response: JourneyVehicleResponse,
 ): ProviderJourneyVehicle {
   return {
+    id: response.id,
     publicId: response.publicId,
 
     make: response.make,
@@ -295,10 +345,15 @@ function mapVehicle(
   };
 }
 
+// =============================================================================
+// Capacity Mapper
+// =============================================================================
+
 function mapCapacity(
   response: JourneyCapacityResponse,
 ): ProviderJourneyCapacity {
   return {
+    id: response.id,
     publicId: response.publicId,
 
     totalSeats: response.totalSeats,
@@ -310,10 +365,15 @@ function mapCapacity(
   };
 }
 
+// =============================================================================
+// Pricing Mapper
+// =============================================================================
+
 function mapPricing(
   response: JourneyPricingResponse,
 ): ProviderJourneyPricing {
   return {
+    id: response.id,
     publicId: response.publicId,
 
     amount: response.amount,
@@ -324,10 +384,15 @@ function mapPricing(
   };
 }
 
+// =============================================================================
+// Preferences Mapper
+// =============================================================================
+
 function mapPreferences(
   response: JourneyPreferencesResponse,
 ): ProviderJourneyPreferences {
   return {
+    id: response.id,
     publicId: response.publicId,
 
     smoking: mapSmokingPolicy(response.smoking),
@@ -341,14 +406,21 @@ function mapPreferences(
   };
 }
 
+// =============================================================================
+// Asset Mapper
+// =============================================================================
+
 function mapAsset(
   response: JourneyAssetResponse,
 ): ProviderJourneyAsset {
   return {
+    id: response.id,
     publicId: response.publicId,
+
     assetPublicId: response.assetPublicId,
     type: mapAssetType(response.type),
     sortOrder: response.sortOrder,
+
     createdAt: toDate(response.createdAt),
     updatedAt: toDate(response.updatedAt),
   };
@@ -360,13 +432,14 @@ function mapAsset(
 
 export class ProviderJourneyMapper {
   // ===========================================================================
-  // REST Response
+  // Single REST Response
   // ===========================================================================
 
   static fromResponse(
     response: JourneyResponse,
   ): ProviderJourney {
     return {
+      id: response.id,
       publicId: response.publicId,
       providerPublicId: response.providerPublicId,
 
@@ -374,9 +447,11 @@ export class ProviderJourneyMapper {
 
       publishedAt: toNullableDate(response.publishedAt),
       startedAt: toNullableDate(response.startedAt),
+
       completionRequestedAt: toNullableDate(
         response.completionRequestedAt,
       ),
+
       completedAt: toNullableDate(response.completedAt),
       cancelledAt: toNullableDate(response.cancelledAt),
       expiredAt: toNullableDate(response.expiredAt),
@@ -421,6 +496,8 @@ export class ProviderJourneyMapper {
   static fromResponses(
     responses: readonly JourneyResponse[],
   ): ProviderJourney[] {
-    return responses.map((response) => this.fromResponse(response));
+    return responses.map((response) =>
+      this.fromResponse(response),
+    );
   }
 }

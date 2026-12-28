@@ -1,18 +1,16 @@
 
 'use client';
 
-import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button, Dialog, Textarea } from '@/components/ui';
+import { Button, Dialog } from '@/components/ui';
 
 export interface JourneyCancelBoardingDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
-  readonly onConfirm: (reason?: string) => void | Promise<void>;
+  readonly onConfirm: () => void | Promise<void>;
   readonly isSubmitting?: boolean;
   readonly error?: string | null;
   readonly description?: ReactNode;
-  readonly requireReason?: boolean;
 }
 
 export function JourneyCancelBoardingDialog({
@@ -22,31 +20,21 @@ export function JourneyCancelBoardingDialog({
   isSubmitting = false,
   error,
   description,
-  requireReason = false,
 }: JourneyCancelBoardingDialogProps) {
-  const [reason, setReason] = useState('');
-
-  const normalizedReason = reason.trim();
-  const isReasonInvalid = requireReason && !normalizedReason;
-
   const handleOpenChange = (nextOpen: boolean) => {
     if (isSubmitting) {
       return;
-    }
-
-    if (!nextOpen) {
-      setReason('');
     }
 
     onOpenChange(nextOpen);
   };
 
   const handleConfirm = () => {
-    if (isSubmitting || isReasonInvalid) {
+    if (isSubmitting) {
       return;
     }
 
-    void onConfirm(normalizedReason || undefined);
+    void onConfirm();
   };
 
   return (
@@ -71,38 +59,8 @@ export function JourneyCancelBoardingDialog({
           className="rounded-lg border border-[var(--danger)]/30 bg-[var(--danger-soft)] p-3 text-sm text-[var(--danger)]"
         >
           Cancelling boarding records the boarding process as cancelled.
-          Confirm that this is the intended action before proceeding.
-        </div>
-
-        <div className="space-y-2">
-          <label
-            htmlFor="journey-boarding-cancellation-reason"
-            className="block text-sm font-medium text-[var(--foreground)]"
-          >
-            Reason
-            {requireReason ? (
-              <span className="ml-1 text-[var(--danger)]">*</span>
-            ) : (
-              <span className="ml-1 text-[var(--foreground-muted)]">
-                (optional)
-              </span>
-            )}
-          </label>
-
-          <Textarea
-            id="journey-boarding-cancellation-reason"
-            value={reason}
-            onChange={(event) => setReason(event.target.value)}
-            placeholder="Enter the reason for cancelling boarding..."
-            disabled={isSubmitting}
-            rows={3}
-          />
-
-          {isReasonInvalid ? (
-            <p className="text-xs text-[var(--danger)]">
-              A cancellation reason is required.
-            </p>
-          ) : null}
+          This action affects the boarding lifecycle. Confirm that this is
+          the intended action before proceeding.
         </div>
 
         {error ? (
@@ -127,7 +85,7 @@ export function JourneyCancelBoardingDialog({
             variant="primary"
             onClick={handleConfirm}
             loading={isSubmitting}
-            disabled={isReasonInvalid}
+            disabled={isSubmitting}
           >
             Cancel Boarding
           </Button>

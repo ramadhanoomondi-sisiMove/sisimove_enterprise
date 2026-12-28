@@ -321,11 +321,6 @@ export class GetProviderJourneyDetailsQueryHandler implements QueryHandler<
     // 3. Retrieve Journey Aggregate
     // -------------------------------------------------------------------------
 
-    console.log('[PROVIDER JOURNEY DETAIL]', {
-      requestedJourneyPublicId: journeyPublicId.value,
-      authenticatedProviderPublicId: providerPublicId.value,
-    });
-
     const journey =
       await this.journeyRepository.findByPublicIdAndProviderPublicId(
         journeyPublicId,

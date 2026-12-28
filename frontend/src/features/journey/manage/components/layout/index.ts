@@ -74,3 +74,11 @@ export {
 export type {
   JourneyMobileNavigationProps,
 } from './JourneyMobileNavigation';
+
+export {
+  JourneyManagementNavigation,
+} from './JourneyManagementNavigation';
+
+export type {
+  JourneyManagementNavigationProps,
+} from './JourneyManagementNavigation';

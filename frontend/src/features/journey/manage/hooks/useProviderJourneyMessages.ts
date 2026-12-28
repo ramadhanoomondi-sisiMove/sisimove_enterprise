@@ -1,6 +1,26 @@
+
+// -----------------------------------------------------------------------------
+// Path: src/features/provider/journey-management/hooks/useProviderJourneyMessages.ts
+// -----------------------------------------------------------------------------
+//
+// sisiMove — Provider Journey Messages Hook
+//
+// Responsibilities:
+// - retrieve messages using supported Messaging filters;
+// - expose message collection query state;
+// - support React Query configuration and refetching.
+//
+// -----------------------------------------------------------------------------
+
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import {
+  useQuery,
+} from '@tanstack/react-query';
+
+import type {
+  UseQueryOptions,
+} from '@tanstack/react-query';
 
 import {
   journeyManagementMessagesApi,
@@ -13,10 +33,6 @@ import type {
 import type {
   ProviderJourneyMessageCollection,
 } from '../models/provider-journey-message.model';
-
-import type {
-  UseQueryOptions,
-} from '@tanstack/react-query';
 
 // =============================================================================
 // Query Key

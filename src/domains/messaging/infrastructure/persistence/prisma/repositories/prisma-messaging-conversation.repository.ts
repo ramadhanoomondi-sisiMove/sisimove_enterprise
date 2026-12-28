@@ -102,10 +102,20 @@
 //
 // -----------------------------------------------------------------------------
 //
+// Transaction boundary:
+//
+// This repository does NOT create its own Prisma transaction.
+//
+// All Prisma access is resolved through PrismaTransactionContext. When a
+// PrismaUnitOfWork is active, repository operations use its transaction-scoped
+// Prisma client. Otherwise, the context supplies the root Prisma client.
+//
+// Atomicity belongs to the application UnitOfWork boundary rather than to
+// individual repository methods.
+//
 // Persistence strategy:
 //
-// save() performs the complete aggregate persistence operation inside one
-// Prisma transaction.
+// save() persists the complete aggregate using the current Prisma client.
 //
 // The operation:
 //
@@ -149,7 +159,10 @@ import type {
   Prisma,
 } from '@prisma/client';
 
-import { PrismaService } from '../../../../../../infrastructure/database/prisma/prisma.service';
+import {
+  PrismaTransactionContext,
+  type PrismaClientLike,
+} from '../../../../../../infrastructure/database/prisma/prisma-transaction.context';
 
 // -----------------------------------------------------------------------------
 // Repository Contract
@@ -232,10 +245,28 @@ export class PrismaMessagingConversationRepository implements MessagingConversat
   // ===========================================================================
 
   /**
-   * Prisma access is provided through the application's NestJS-managed
-   * PrismaService.
+   * Prisma access is resolved from the ambient application transaction.
+   *
+   * The repository deliberately does not own transaction boundaries.
    */
-  public constructor(private readonly prisma: PrismaService) {}
+  public constructor(
+    private readonly transactionContext: PrismaTransactionContext,
+  ) {}
+
+  // ===========================================================================
+  // Ambient Prisma Client
+  // ===========================================================================
+
+  /**
+   * Returns the Prisma client associated with the current application
+   * transaction context.
+   *
+   * Inside PrismaUnitOfWork this resolves to the transaction-scoped client.
+   * Outside a UnitOfWork it resolves to the root Prisma client.
+   */
+  private get prisma(): PrismaClientLike {
+    return this.transactionContext.getClient();
+  }
 
   // ===========================================================================
   // Persistence
@@ -244,8 +275,11 @@ export class PrismaMessagingConversationRepository implements MessagingConversat
   /**
    * Persists a complete Messaging Conversation aggregate.
    *
-   * The conversation root, participants, and messages are persisted inside
-   * one database transaction.
+   * The conversation root, participants, and messages are persisted using
+   * the current ambient Prisma client.
+   *
+   * When called inside PrismaUnitOfWork, all writes participate in that
+   * transaction. This repository does not create a nested transaction.
    *
    * Child records that no longer belong to the aggregate are removed.
    */
@@ -258,57 +292,57 @@ export class PrismaMessagingConversationRepository implements MessagingConversat
     const persistence =
       MessagingConversationPrismaMapper.toPersistence(aggregate);
 
-    await this.prisma.$transaction(async (transaction) => {
-      await transaction.messagingConversation.upsert({
-        where: {
-          id: persistence.conversation.id,
-        },
+    const transaction = this.prisma;
 
-        create: {
-          id: persistence.conversation.id,
-          publicId: persistence.conversation.publicId,
+    await transaction.messagingConversation.upsert({
+      where: {
+        id: persistence.conversation.id,
+      },
 
-          type: persistence.conversation.type,
-          status: persistence.conversation.status,
+      create: {
+        id: persistence.conversation.id,
+        publicId: persistence.conversation.publicId,
 
-          journeyPublicId: persistence.conversation.journeyPublicId,
-          bookingPublicId: persistence.conversation.bookingPublicId,
+        type: persistence.conversation.type,
+        status: persistence.conversation.status,
 
-          lastMessageAt: persistence.conversation.lastMessageAt,
-          closedAt: persistence.conversation.closedAt,
+        journeyPublicId: persistence.conversation.journeyPublicId,
+        bookingPublicId: persistence.conversation.bookingPublicId,
 
-          createdAt: persistence.conversation.createdAt,
-          updatedAt: persistence.conversation.updatedAt,
-        },
+        lastMessageAt: persistence.conversation.lastMessageAt,
+        closedAt: persistence.conversation.closedAt,
 
-        update: {
-          publicId: persistence.conversation.publicId,
+        createdAt: persistence.conversation.createdAt,
+        updatedAt: persistence.conversation.updatedAt,
+      },
 
-          type: persistence.conversation.type,
-          status: persistence.conversation.status,
+      update: {
+        publicId: persistence.conversation.publicId,
 
-          journeyPublicId: persistence.conversation.journeyPublicId,
-          bookingPublicId: persistence.conversation.bookingPublicId,
+        type: persistence.conversation.type,
+        status: persistence.conversation.status,
 
-          lastMessageAt: persistence.conversation.lastMessageAt,
-          closedAt: persistence.conversation.closedAt,
+        journeyPublicId: persistence.conversation.journeyPublicId,
+        bookingPublicId: persistence.conversation.bookingPublicId,
 
-          updatedAt: persistence.conversation.updatedAt,
-        },
-      });
+        lastMessageAt: persistence.conversation.lastMessageAt,
+        closedAt: persistence.conversation.closedAt,
 
-      await this.persistParticipants(
-        transaction,
-        persistence.participants,
-        persistence.conversation.id,
-      );
-
-      await this.persistMessages(
-        transaction,
-        persistence.messages,
-        persistence.conversation.id,
-      );
+        updatedAt: persistence.conversation.updatedAt,
+      },
     });
+
+    await this.persistParticipants(
+      transaction,
+      persistence.participants,
+      persistence.conversation.id,
+    );
+
+    await this.persistMessages(
+      transaction,
+      persistence.messages,
+      persistence.conversation.id,
+    );
   }
 
   /**
@@ -2064,7 +2098,7 @@ export class PrismaMessagingConversationRepository implements MessagingConversat
    * Participants that are no longer present in the aggregate are removed.
    */
   private async persistParticipants(
-    transaction: Prisma.TransactionClient,
+    transaction: PrismaClientLike,
     participants: ReturnType<
       typeof MessagingConversationPrismaMapper.toPersistence
     >['participants'],
@@ -2143,7 +2177,7 @@ export class PrismaMessagingConversationRepository implements MessagingConversat
    * Messages that are no longer present in the aggregate are removed.
    */
   private async persistMessages(
-    transaction: Prisma.TransactionClient,
+    transaction: PrismaClientLike,
     messages: ReturnType<
       typeof MessagingConversationPrismaMapper.toPersistence
     >['messages'],

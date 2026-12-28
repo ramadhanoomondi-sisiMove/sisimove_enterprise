@@ -1,3 +1,4 @@
+//features/journey/manage/components/boarding/operations/JourneyBoardingOperations.tsx
 
 'use client';
 
@@ -10,35 +11,62 @@
 // Responsibilities:
 // - coordinate the individual Boarding operation dialogs;
 // - manage the active dialog and selected participant;
-// - expose boarding and participant operation controls;
+// - expose supported post-publication Boarding operations;
 // - delegate all mutations to the parent;
+// - manage operation errors without leaking rejected promises;
 // - remain independent of API and permission implementations.
+//
+// Architectural rules:
+// - publishing a Journey creates and opens its Boarding aggregate;
+// - publishing also boards the provider;
+// - this component does not expose duplicate open or provider-board actions;
+// - all mutations are delegated to the parent;
+// - participant operations use participant public identifiers.
+//
 // -----------------------------------------------------------------------------
 
-import { useCallback, useState } from 'react';
+import {
+  useCallback,
+  useState,
+} from 'react';
 
-import { Button } from '@/components/ui';
+import {
+  Button,
+} from '@/components/ui';
 
 import type {
   ProviderJourneyBoardingParticipant,
 } from '../../../models/provider-journey-boarding-participant.model';
 
-import { JourneyOpenBoardingDialog } from './JourneyOpenBoardingDialog';
-import { JourneyBoardProviderDialog } from './JourneyBoardProviderDialog';
-import { JourneyBoardPassengerDialog } from './JourneyBoardPassengerDialog';
-import { JourneyMarkNoShowDialog } from './JourneyMarkNoShowDialog';
-import { JourneyWithdrawParticipantDialog } from './JourneyWithdrawParticipantDialog';
-import { JourneyRemoveParticipantDialog } from './JourneyRemoveParticipantDialog';
-import { JourneyStartDialog } from './JourneyStartDialog';
-import { JourneyCancelBoardingDialog } from './JourneyCancelBoardingDialog';
+import {
+  JourneyBoardPassengerDialog,
+} from './JourneyBoardPassengerDialog';
+
+import {
+  JourneyMarkNoShowDialog,
+} from './JourneyMarkNoShowDialog';
+
+import {
+  JourneyWithdrawParticipantDialog,
+} from './JourneyWithdrawParticipantDialog';
+
+import {
+  JourneyRemoveParticipantDialog,
+} from './JourneyRemoveParticipantDialog';
+
+import {
+  JourneyStartDialog,
+} from './JourneyStartDialog';
+
+import {
+  JourneyCancelBoardingDialog,
+} from './JourneyCancelBoardingDialog';
 
 // =============================================================================
 // Types
 // =============================================================================
 
 export type JourneyBoardingOperation =
-  | 'open'
-  | 'board-provider'
   | 'board-passenger'
   | 'mark-no-show'
   | 'withdraw-participant'
@@ -52,34 +80,63 @@ export interface JourneyBoardingOperationsProps {
   readonly boardedParticipantsCount: number;
   readonly expectedParticipantsCount: number;
 
-  readonly onOpenBoarding: () => void | Promise<void>;
-  readonly onBoardProvider: () => void | Promise<void>;
   readonly onBoardPassenger: (
     participantPublicId: string,
   ) => void | Promise<void>;
+
   readonly onMarkNoShow: (
     participantPublicId: string,
   ) => void | Promise<void>;
+
   readonly onWithdrawParticipant: (
     participantPublicId: string,
   ) => void | Promise<void>;
+
   readonly onRemoveParticipant: (
     participantPublicId: string,
   ) => void | Promise<void>;
+
   readonly onStartJourney: () => void | Promise<void>;
-  readonly onCancelBoarding: (
-    reason?: string,
-  ) => void | Promise<void>;
+
+  readonly onCancelBoarding: () => void | Promise<void>;
 
   readonly isSubmitting?: boolean;
+
   readonly submittingOperation?: JourneyBoardingOperation | null;
+
   readonly error?: string | null;
+
   readonly operationErrors?: Partial<
     Record<JourneyBoardingOperation, string | null>
   >;
 
   readonly disabled?: boolean;
-  readonly requireCancellationReason?: boolean;
+}
+
+type LocalOperationErrors = Partial<
+  Record<JourneyBoardingOperation, string | null>
+>;
+
+// =============================================================================
+// Error Utilities
+// =============================================================================
+
+function getErrorMessage(error: unknown): string {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'message' in error &&
+    typeof error.message === 'string' &&
+    error.message.trim()
+  ) {
+    return error.message;
+  }
+
+  return 'The operation could not be completed. Please try again.';
 }
 
 // =============================================================================
@@ -90,8 +147,6 @@ export function JourneyBoardingOperations({
   participants,
   boardedParticipantsCount,
   expectedParticipantsCount,
-  onOpenBoarding,
-  onBoardProvider,
   onBoardPassenger,
   onMarkNoShow,
   onWithdrawParticipant,
@@ -103,7 +158,6 @@ export function JourneyBoardingOperations({
   error = null,
   operationErrors,
   disabled = false,
-  requireCancellationReason = false,
 }: JourneyBoardingOperationsProps) {
   // ---------------------------------------------------------------------------
   // Dialog State
@@ -115,9 +169,28 @@ export function JourneyBoardingOperations({
   const [selectedParticipant, setSelectedParticipant] =
     useState<ProviderJourneyBoardingParticipant | null>(null);
 
+  const [localOperationErrors, setLocalOperationErrors] =
+    useState<LocalOperationErrors>({});
+
   // ---------------------------------------------------------------------------
   // Helpers
   // ---------------------------------------------------------------------------
+
+  const clearOperationError = useCallback(
+    (operation: JourneyBoardingOperation) => {
+      setLocalOperationErrors((current) => {
+        if (!(operation in current)) {
+          return current;
+        }
+
+        const next = { ...current };
+        delete next[operation];
+
+        return next;
+      });
+    },
+    [],
+  );
 
   const closeDialog = useCallback(() => {
     if (isSubmitting) {
@@ -137,16 +210,22 @@ export function JourneyBoardingOperations({
         return;
       }
 
+      clearOperationError(dialog);
+
       setSelectedParticipant(participant ?? null);
       setActiveDialog(dialog);
     },
-    [disabled, isSubmitting],
+    [clearOperationError, disabled, isSubmitting],
   );
 
   const getOperationError = (
     operation: JourneyBoardingOperation,
   ): string | null => {
-    return operationErrors?.[operation] ?? error;
+    return (
+      operationErrors?.[operation] ??
+      localOperationErrors[operation] ??
+      error
+    );
   };
 
   const isOperationSubmitting = (
@@ -166,26 +245,42 @@ export function JourneyBoardingOperations({
   };
 
   // ---------------------------------------------------------------------------
-  // Operation Handlers
+  // Operation Execution
   // ---------------------------------------------------------------------------
 
   const executeOperation = async (
     operation: JourneyBoardingOperation,
     callback: () => void | Promise<void>,
-  ) => {
+  ): Promise<void> => {
     if (isSubmitting || disabled) {
       return;
     }
 
-    await callback();
+    clearOperationError(operation);
 
-    // The dialog remains open when the callback rejects.
-    // The parent is responsible for exposing the resulting error.
-    setActiveDialog(null);
-    setSelectedParticipant(null);
+    try {
+      await callback();
+
+      // Close only after the mutation succeeds.
+      setActiveDialog(null);
+      setSelectedParticipant(null);
+    } catch (operationError: unknown) {
+      // Keep the dialog open so the user can review the error and retry.
+      setLocalOperationErrors((current) => ({
+        ...current,
+        [operation]: getErrorMessage(operationError),
+      }));
+
+      // Do not rethrow: the dialog confirmation handler should not
+      // produce an unhandled promise rejection.
+    }
   };
 
-  const handleBoardPassenger = async () => {
+  // ---------------------------------------------------------------------------
+  // Participant Operation Handlers
+  // ---------------------------------------------------------------------------
+
+  const handleBoardPassenger = async (): Promise<void> => {
     if (!selectedParticipant) {
       return;
     }
@@ -195,7 +290,7 @@ export function JourneyBoardingOperations({
     );
   };
 
-  const handleMarkNoShow = async () => {
+  const handleMarkNoShow = async (): Promise<void> => {
     if (!selectedParticipant) {
       return;
     }
@@ -205,7 +300,7 @@ export function JourneyBoardingOperations({
     );
   };
 
-  const handleWithdrawParticipant = async () => {
+  const handleWithdrawParticipant = async (): Promise<void> => {
     if (!selectedParticipant) {
       return;
     }
@@ -215,7 +310,7 @@ export function JourneyBoardingOperations({
     );
   };
 
-  const handleRemoveParticipant = async () => {
+  const handleRemoveParticipant = async (): Promise<void> => {
     if (!selectedParticipant) {
       return;
     }
@@ -225,10 +320,16 @@ export function JourneyBoardingOperations({
     );
   };
 
-  const handleCancelBoarding = async (reason?: string) => {
-    await executeOperation('cancel', () =>
-      onCancelBoarding(reason),
-    );
+  // ---------------------------------------------------------------------------
+  // Journey-Level Operation Handlers
+  // ---------------------------------------------------------------------------
+
+  const handleStartJourney = async (): Promise<void> => {
+    await executeOperation('start', onStartJourney);
+  };
+
+  const handleCancelBoarding = async (): Promise<void> => {
+    await executeOperation('cancel', onCancelBoarding);
   };
 
   // ---------------------------------------------------------------------------
@@ -245,29 +346,19 @@ export function JourneyBoardingOperations({
       {/* ------------------------------------------------------------------- */}
 
       <div className="space-y-3">
-        <h3 className="text-sm font-semibold text-[var(--foreground)]">
-          Boarding operations
-        </h3>
+        <div>
+          <h3 className="text-sm font-semibold text-[var(--foreground)]">
+            Boarding operations
+          </h3>
+
+          <p className="mt-1 text-sm text-[var(--foreground-muted)]">
+            Manage the boarding process and journey departure.
+          </p>
+        </div>
 
         <div className="flex flex-wrap gap-2">
           <Button
             variant="primary"
-            onClick={() => openDialog('open')}
-            disabled={disabled || isSubmitting}
-          >
-            Open Boarding
-          </Button>
-
-          <Button
-            variant="outline"
-            onClick={() => openDialog('board-provider')}
-            disabled={disabled || isSubmitting}
-          >
-            Board Provider
-          </Button>
-
-          <Button
-            variant="outline"
             onClick={() => openDialog('start')}
             disabled={disabled || isSubmitting}
           >
@@ -295,12 +386,13 @@ export function JourneyBoardingOperations({
           </h3>
 
           <p className="text-xs text-[var(--foreground-muted)]">
-            {participants.length} participants
+            {participants.length}{' '}
+            {participants.length === 1 ? 'participant' : 'participants'}
           </p>
         </div>
 
         {participants.length === 0 ? (
-          <p className="rounded-lg border border-[var(--border)] bg-[var(--background-muted)] p-4 text-sm text-[var(--foreground-muted)]">
+          <p className="rounded-lg border border-[var(--border)] p-4 text-sm text-[var(--foreground-muted)]">
             There are no participants available for boarding operations.
           </p>
         ) : (
@@ -330,6 +422,7 @@ export function JourneyBoardingOperations({
                     disabled={
                       disabled ||
                       isSubmitting ||
+                      participant.role !== 'PASSENGER' ||
                       participant.status !== 'EXPECTED'
                     }
                   >
@@ -345,6 +438,7 @@ export function JourneyBoardingOperations({
                     disabled={
                       disabled ||
                       isSubmitting ||
+                      participant.role !== 'PASSENGER' ||
                       participant.status !== 'EXPECTED'
                     }
                   >
@@ -372,7 +466,11 @@ export function JourneyBoardingOperations({
                     onClick={() =>
                       openDialog('remove-participant', participant)
                     }
-                    disabled={disabled || isSubmitting}
+                    disabled={
+                      disabled ||
+                      isSubmitting ||
+                      participant.status === 'REMOVED'
+                    }
                   >
                     Remove
                   </Button>
@@ -382,38 +480,6 @@ export function JourneyBoardingOperations({
           </div>
         )}
       </div>
-
-      {/* ------------------------------------------------------------------- */}
-      {/* Open Boarding */}
-      {/* ------------------------------------------------------------------- */}
-
-      <JourneyOpenBoardingDialog
-        open={activeDialog === 'open'}
-        onOpenChange={(open) =>
-          !open ? closeDialog() : setActiveDialog('open')
-        }
-        onConfirm={() =>
-          executeOperation('open', onOpenBoarding)
-        }
-        isSubmitting={isOperationSubmitting('open')}
-        error={getOperationError('open')}
-      />
-
-      {/* ------------------------------------------------------------------- */}
-      {/* Provider Boarding */}
-      {/* ------------------------------------------------------------------- */}
-
-      <JourneyBoardProviderDialog
-        open={activeDialog === 'board-provider'}
-        onOpenChange={(open) =>
-          !open ? closeDialog() : setActiveDialog('board-provider')
-        }
-        onConfirm={() =>
-          executeOperation('board-provider', onBoardProvider)
-        }
-        isSubmitting={isOperationSubmitting('board-provider')}
-        error={getOperationError('board-provider')}
-      />
 
       {/* ------------------------------------------------------------------- */}
       {/* Passenger Boarding */}
@@ -504,9 +570,7 @@ export function JourneyBoardingOperations({
         onOpenChange={(open) =>
           !open ? closeDialog() : setActiveDialog('start')
         }
-        onConfirm={() =>
-          executeOperation('start', onStartJourney)
-        }
+        onConfirm={handleStartJourney}
         isSubmitting={isOperationSubmitting('start')}
         error={getOperationError('start')}
         boardedParticipantsCount={boardedParticipantsCount}
@@ -525,7 +589,6 @@ export function JourneyBoardingOperations({
         onConfirm={handleCancelBoarding}
         isSubmitting={isOperationSubmitting('cancel')}
         error={getOperationError('cancel')}
-        requireReason={requireCancellationReason}
       />
     </section>
   );

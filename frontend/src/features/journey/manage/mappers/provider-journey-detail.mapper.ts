@@ -1,3 +1,4 @@
+
 // -----------------------------------------------------------------------------
 // Path: src/features/provider/journey-management/mappers/provider-journey-detail.mapper.ts
 // -----------------------------------------------------------------------------
@@ -36,12 +37,21 @@ import {
 } from '../models/journey-management.enums';
 
 import type {
-  JourneyBookingResponse,
-} from '@/features/provider/journey-management/models/provider-journey-booking.model';
-
-import type {
   ProviderJourneyBoarding,
 } from '../models/provider-journey-boarding.model';
+
+// =============================================================================
+// Booking Contract
+// =============================================================================
+
+/**
+ * Reuse the booking contract exposed by ProviderJourneyDetail.
+ *
+ * Booking remains an independent aggregate.
+ * Its public identifier must not be confused with the Journey publicId.
+ */
+type JourneyBookingResponse =
+  ProviderJourneyDetail['bookings'][number];
 
 // =============================================================================
 // REST Response Contracts
@@ -73,6 +83,7 @@ interface MyJourneyResponse {
   assets: readonly MyJourneyAssetResponse[];
 
   bookings: readonly JourneyBookingResponse[];
+
   boarding: ProviderJourneyBoarding | null;
 
   completion: ProviderJourneyDetail['completion'];
@@ -350,21 +361,35 @@ export class ProviderJourneyDetailMapper {
     response: MyJourneyResponse,
   ): ProviderJourneyDetail {
     return {
+      // -----------------------------------------------------------------------
+      // Journey Identity
+      // -----------------------------------------------------------------------
+
       publicId: response.publicId,
+
+      // -----------------------------------------------------------------------
+      // Journey Lifecycle
+      // -----------------------------------------------------------------------
 
       status: mapJourneyStatus(response.status),
 
       publishedAt: toNullableDate(response.publishedAt),
       startedAt: toNullableDate(response.startedAt),
+
       completionRequestedAt: toNullableDate(
         response.completionRequestedAt,
       ),
+
       completedAt: toNullableDate(response.completedAt),
       cancelledAt: toNullableDate(response.cancelledAt),
       expiredAt: toNullableDate(response.expiredAt),
 
       createdAt: toDate(response.createdAt),
       updatedAt: toDate(response.updatedAt),
+
+      // -----------------------------------------------------------------------
+      // Journey Configuration
+      // -----------------------------------------------------------------------
 
       route: response.route
         ? mapRoute(response.route)
@@ -392,17 +417,41 @@ export class ProviderJourneyDetailMapper {
 
       assets: response.assets.map(mapAsset),
 
+      // -----------------------------------------------------------------------
+      // Booking Domain
+      // -----------------------------------------------------------------------
+
       bookings: response.bookings,
+
+      // -----------------------------------------------------------------------
+      // Boarding Domain
+      // -----------------------------------------------------------------------
 
       boarding: response.boarding,
 
+      // -----------------------------------------------------------------------
+      // Completion Domain
+      // -----------------------------------------------------------------------
+
       completion: response.completion,
 
+      // -----------------------------------------------------------------------
+      // Settlement Domain
+      // -----------------------------------------------------------------------
+
       settlement: response.settlement,
+
+      // -----------------------------------------------------------------------
+      // Messaging Domain
+      // -----------------------------------------------------------------------
 
       conversations: response.conversations,
 
       unreadMessagesCount: response.unreadMessagesCount,
+
+      // -----------------------------------------------------------------------
+      // Support Domain
+      // -----------------------------------------------------------------------
 
       supportCases: response.supportCases,
     };
@@ -415,6 +464,8 @@ export class ProviderJourneyDetailMapper {
   static fromResponses(
     responses: readonly MyJourneyResponse[],
   ): ProviderJourneyDetail[] {
-    return responses.map((response) => this.fromResponse(response));
+    return responses.map((response) =>
+      this.fromResponse(response),
+    );
   }
 }

@@ -1,5 +1,8 @@
 
+import Link from 'next/link';
 import type { HTMLAttributes } from 'react';
+
+import { AUTHENTICATED_ROUTES } from '@/foundation/routing/authenticated-routes';
 
 import type { ProviderJourneyBooking } from '../../../models/provider-journey-booking.model';
 
@@ -10,6 +13,7 @@ import JourneyBookingStatusBadge from '../shared/JourneyBookingStatusBadge';
 export interface JourneyBookingCardProps
   extends Omit<HTMLAttributes<HTMLElement>, 'children'> {
   readonly booking: ProviderJourneyBooking;
+  readonly journeyPublicId: string;
 }
 
 function formatDeparture(
@@ -50,12 +54,18 @@ function formatAmount(
 
 export function JourneyBookingCard({
   booking,
+  journeyPublicId,
   className,
   ...props
 }: JourneyBookingCardProps) {
   const snapshot = booking.snapshot;
   const pricing = booking.pricing;
   const payment = booking.payment;
+
+  const detailsHref = AUTHENTICATED_ROUTES.JOURNEY_BOOKING(
+    journeyPublicId,
+    booking.publicId,
+  );
 
   return (
     <article
@@ -148,6 +158,23 @@ export function JourneyBookingCard({
               </p>
             </div>
           ) : null}
+        </div>
+
+        <div className="flex justify-end border-t border-[var(--border)] pt-3">
+          <Link
+            href={detailsHref}
+            className={[
+              'inline-flex min-h-10 items-center justify-center gap-2',
+              'rounded-lg bg-[var(--primary)] px-4 py-2',
+              'text-sm font-semibold text-[var(--primary-foreground)]',
+              'transition hover:opacity-90',
+              'focus-visible:outline-none focus-visible:ring-2',
+              'focus-visible:ring-[var(--ring)]',
+            ].join(' ')}
+          >
+            View booking details
+            <span aria-hidden="true">→</span>
+          </Link>
         </div>
       </div>
     </article>

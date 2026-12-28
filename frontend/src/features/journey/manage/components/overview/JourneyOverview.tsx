@@ -1,9 +1,10 @@
-
 'use client';
 
 // -----------------------------------------------------------------------------
-// sisiMove — Journey Overview
+// Path: src/features/journey/manage/components/overview/JourneyOverview.tsx
 // -----------------------------------------------------------------------------
+//
+// sisiMove — Journey Overview
 //
 // Responsibilities:
 // - retrieve one journey through the existing journey detail query hook;
@@ -16,6 +17,12 @@
 // - presentation remains inside the overview components;
 // - no duplicated query or journey model definitions.
 // -----------------------------------------------------------------------------
+
+import {
+  Activity,
+  RefreshCw,
+  Route,
+} from 'lucide-react';
 
 import { Button } from '@/components/ui';
 
@@ -65,7 +72,11 @@ export function JourneyOverview({
   // ---------------------------------------------------------------------------
 
   if (isLoading) {
-    return <JourneyOverviewSkeleton className={className} />;
+    return (
+      <div className={className}>
+        <JourneyOverviewSkeleton />
+      </div>
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -74,8 +85,19 @@ export function JourneyOverview({
 
   if (isError || !journey) {
     return (
-      <div className={className}>
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+      <section
+        aria-label="Journey overview"
+        className={className}
+      >
+        <div
+          className="
+            overflow-hidden
+            rounded-2xl
+            border border-[var(--border)]
+            bg-[var(--background)]
+            shadow-sm
+          "
+        >
           <JourneyErrorState
             title="Unable to load journey"
             description={
@@ -92,7 +114,7 @@ export function JourneyOverview({
             }}
           />
         </div>
-      </div>
+      </section>
     );
   }
 
@@ -106,30 +128,192 @@ export function JourneyOverview({
       className={className}
     >
       <div className="space-y-6">
-        {/* Journey summary cards */}
-        <JourneySummaryGrid journey={journey} />
 
-        {/* Geographic route */}
-        <JourneyRouteMap route={journey.route} />
+        {/* ----------------------------------------------------------------- */}
+        {/* Overview introduction                                             */}
+        {/* ----------------------------------------------------------------- */}
 
-        {/* Intermediate stops */}
-        <JourneyWaypointList
-          waypoints={journey.route?.waypoints ?? []}
-        />
+        <div
+          className="
+            relative
+            overflow-hidden
+            rounded-2xl
+            border border-[var(--border)]
+            bg-[var(--background)]
+            px-5 py-5
+            shadow-sm
+            sm:px-6
+          "
+        >
+          <div
+            aria-hidden="true"
+            className="
+              pointer-events-none
+              absolute
+              -right-12 -top-16
+              h-40 w-40
+              rounded-full
+              bg-[var(--brand-soft)]
+              opacity-70
+              blur-2xl
+            "
+          />
 
-        {/* Background refresh indicator */}
-        <div className="flex items-center justify-end">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              void refetch();
-            }}
-          >
-            Refresh overview
-          </Button>
+          <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 items-start gap-3">
+              <div
+                className="
+                  flex size-11 shrink-0 items-center justify-center
+                  rounded-xl
+                  border border-[var(--brand)]/10
+                  bg-[var(--brand-soft)]
+                  text-[var(--brand)]
+                "
+              >
+                <Route size={21} strokeWidth={2} />
+              </div>
+
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <Activity
+                    size={14}
+                    className="text-[var(--brand)]"
+                  />
+
+                  <p
+                    className="
+                      text-xs font-semibold uppercase
+                      tracking-[0.12em]
+                      text-[var(--brand)]
+                    "
+                  >
+                    Journey overview
+                  </p>
+                </div>
+
+                <p
+                  className="
+                    mt-1
+                    text-sm
+                    leading-relaxed
+                    text-[var(--foreground-secondary)]
+                  "
+                >
+                  A complete snapshot of your journey, route and scheduled stops.
+                </p>
+              </div>
+            </div>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                void refetch();
+              }}
+              className="
+                h-9 shrink-0 gap-2
+                border-[var(--border)]
+                bg-[var(--background)]
+                text-[var(--foreground)]
+                transition-all
+                hover:border-[var(--brand)]
+                hover:bg-[var(--brand-soft)]
+                hover:text-[var(--brand)]
+              "
+            >
+              <RefreshCw size={14} />
+              Refresh overview
+            </Button>
+          </div>
         </div>
+
+        {/* ----------------------------------------------------------------- */}
+        {/* Journey summary                                                   */}
+        {/* ----------------------------------------------------------------- */}
+
+        <div className="space-y-3">
+          <div className="flex items-center gap-2 px-0.5">
+            <div
+              className="
+                h-5 w-1
+                rounded-full
+                bg-[var(--brand)]
+              "
+            />
+
+            <h2
+              className="
+                text-sm font-semibold
+                tracking-tight
+                text-[var(--foreground)]
+              "
+            >
+              Journey at a glance
+            </h2>
+          </div>
+
+          <JourneySummaryGrid journey={journey} />
+        </div>
+
+        {/* ----------------------------------------------------------------- */}
+        {/* Geographic route                                                  */}
+        {/* ----------------------------------------------------------------- */}
+
+        <div className="space-y-3">
+          <div className="flex items-center gap-2 px-0.5">
+            <div
+              className="
+                h-5 w-1
+                rounded-full
+                bg-[var(--brand)]
+              "
+            />
+
+            <h2
+              className="
+                text-sm font-semibold
+                tracking-tight
+                text-[var(--foreground)]
+              "
+            >
+              Journey route
+            </h2>
+          </div>
+
+          <JourneyRouteMap route={journey.route} />
+        </div>
+
+        {/* ----------------------------------------------------------------- */}
+        {/* Intermediate stops                                                */}
+        {/* ----------------------------------------------------------------- */}
+
+        <div className="space-y-3">
+          <div className="flex items-center gap-2 px-0.5">
+            <div
+              className="
+                h-5 w-1
+                rounded-full
+                bg-[var(--brand)]
+              "
+            />
+
+            <h2
+              className="
+                text-sm font-semibold
+                tracking-tight
+                text-[var(--foreground)]
+              "
+            >
+              Route stops
+            </h2>
+          </div>
+
+          <JourneyWaypointList
+            waypoints={journey.route?.waypoints ?? []}
+          />
+        </div>
+
       </div>
     </section>
   );

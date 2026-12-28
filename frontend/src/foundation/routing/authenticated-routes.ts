@@ -1,29 +1,28 @@
 
-// -----------------------------------------------------------------------------
-// Path: src/foundation/routing/authenticated-routes.ts
-// -----------------------------------------------------------------------------
-//
-// sisiMove — Authenticated Routes
-// -----------------------------------------------------------------------------
-//
-// Canonical routes for authenticated application surfaces.
-//
-// This file defines URL construction only.
-//
-// It does NOT:
-// - authenticate users;
-// - inspect authentication state;
-// - restore sessions;
-// - redirect unauthenticated users;
-// - enforce verification;
-// - enforce permissions;
-// - determine lifecycle capabilities;
-// - perform navigation;
-// - define Next.js middleware.
-//
-// Those responsibilities belong to their respective application boundaries.
-//
-// -----------------------------------------------------------------------------
+ // -----------------------------------------------------------------------------
+ // Path: src/foundation/routing/authenticated-routes.ts
+ // -----------------------------------------------------------------------------
+ //
+ // sisiMove — Authenticated Routes
+ //
+ // Canonical URL construction for authenticated application surfaces.
+ //
+ // This file defines URL construction only.
+ //
+ // It does NOT:
+ // - authenticate users;
+ // - inspect authentication state;
+ // - restore sessions;
+ // - redirect unauthenticated users;
+ // - enforce verification;
+ // - enforce permissions;
+ // - determine lifecycle capabilities;
+ // - perform navigation;
+ // - define Next.js middleware.
+ //
+ // Those responsibilities belong to their respective application boundaries.
+ //
+ // -----------------------------------------------------------------------------
 
 // =============================================================================
 // Shared Journey Route Builders
@@ -32,15 +31,27 @@
 /**
  * Constructs the canonical URL for an individual Journey management surface.
  *
- * Used by:
- * - My Journeys collection Manage action;
- * - Journey management navigation;
- * - Journey-specific operational navigation.
- *
- * The Journey public ID is the external route identifier.
+ * Next.js route:
+ * app/(authenticated)/my-journeys/[publicId]/page.tsx
  */
 const journeyManagementRoute = (journeyPublicId: string): string =>
   `/my-journeys/${encodeURIComponent(journeyPublicId)}`;
+
+/**
+ * Constructs the canonical URL for a Booking belonging to a Journey.
+ *
+ * Booking identity remains distinct from Journey identity.
+ *
+ * Next.js route:
+ * app/(authenticated)/my-journeys/[publicId]/bookings/[bookingPublicId]/page.tsx
+ */
+const journeyBookingRoute = (
+  journeyPublicId: string,
+  bookingPublicId: string,
+): string =>
+  `${journeyManagementRoute(journeyPublicId)}/bookings/${encodeURIComponent(
+    bookingPublicId,
+  )}`;
 
 // =============================================================================
 // Authenticated Routes
@@ -64,44 +75,27 @@ export const AUTHENTICATED_ROUTES = {
    * Authenticated Journey provider's Journey collection.
    *
    * Source:
-   *
-   *     useMyJourneys()
-   *         ↓
-   *     GET /journeys/me
+   * useMyJourneys()
+   *     ↓
+   * GET /journeys/me
    */
   MY_JOURNEYS: "/my-journeys",
 
   /**
    * Journey creation entry point.
-   *
-   * This page creates the Journey aggregate exactly once.
    */
   MY_JOURNEY_NEW: "/my-journeys/new",
 
   /**
    * Canonical individual Journey management landing page.
    *
-   * Destination of the Manage action on a Journey collection card.
-   *
-   * Displays the management surface for the specified Journey, including
-   * its configuration, lifecycle status and operational actions.
-   *
-   * Example:
-   *
-   *     MY_JOURNEY_MANAGEMENT("JNY-P0ZI7KK")
-   *
-   *     → /my-journeys/JNY-P0ZI7KK
-   *
    * Next.js route:
-   *
-   *     app/(authenticated)/my-journeys/[journeyPublicId]/page.tsx
+   * app/(authenticated)/my-journeys/[publicId]/page.tsx
    */
   MY_JOURNEY_MANAGEMENT: journeyManagementRoute,
 
   /**
    * Backward-compatible alias for the canonical individual Journey route.
-   *
-   * New management navigation should use MY_JOURNEY_MANAGEMENT.
    */
   MY_JOURNEY: journeyManagementRoute,
 
@@ -168,19 +162,61 @@ export const AUTHENTICATED_ROUTES = {
   // ===========================================================================
 
   /**
-   * Journey-specific bookings list for the provider.
+   * Journey-specific bookings collection for the provider.
+   *
+   * Next.js route:
+   * [publicId]/bookings/page.tsx
    */
   JOURNEY_BOOKINGS: (journeyPublicId: string) =>
     `${journeyManagementRoute(journeyPublicId)}/bookings`,
 
   /**
+   * Individual Booking detail within a Journey's booking collection.
+   *
+   * Both Journey and Booking public IDs are required.
+   *
+   * Next.js route:
+   * [publicId]/bookings/[bookingPublicId]/page.tsx
+   */
+  JOURNEY_BOOKING: journeyBookingRoute,
+
+  /**
+   * Backward-compatible descriptive alias for an individual Journey Booking.
+   */
+  JOURNEY_BOOKING_DETAIL: journeyBookingRoute,
+
+  /**
    * Journey boarding operational surface.
+   *
+   * Next.js route:
+   * [publicId]/boarding/page.tsx
    */
   JOURNEY_BOARDING: (journeyPublicId: string) =>
     `${journeyManagementRoute(journeyPublicId)}/boarding`,
 
   /**
+   * Journey activity timeline and operational history.
+   *
+   * Next.js route:
+   * [publicId]/activity/page.tsx
+   */
+  JOURNEY_ACTIVITY: (journeyPublicId: string) =>
+    `${journeyManagementRoute(journeyPublicId)}/activity`,
+
+  /**
+   * Journey-specific messaging surface.
+   *
+   * Next.js route:
+   * [publicId]/messages/page.tsx
+   */
+  JOURNEY_MESSAGES: (journeyPublicId: string) =>
+    `${journeyManagementRoute(journeyPublicId)}/messages`,
+
+  /**
    * Journey completion operational surface.
+   *
+   * Retained as a route builder for the existing completion workflow.
+   * A corresponding page route is not included in the supplied structure.
    */
   JOURNEY_COMPLETION: (journeyPublicId: string) =>
     `${journeyManagementRoute(journeyPublicId)}/completion`,
@@ -283,8 +319,6 @@ export const AUTHENTICATED_ROUTES = {
 
   /**
    * Authenticated member account settings.
-   *
-   * Includes account contact information and security settings.
    */
   SETTINGS: "/profile/settings",
 
@@ -345,13 +379,9 @@ export const AUTHENTICATED_ROUTES = {
 
   /**
    * Create a Support Case associated with a specific Journey.
-   *
-   * The Journey public ID is carried in the URL so the support form
-   * can identify the Journey without asking the member to enter it.
    */
   JOURNEY_SUPPORT_NEW: (journeyPublicId: string) =>
     `/support/new?journeyPublicId=${encodeURIComponent(journeyPublicId)}`,
-
 } as const;
 
 // =============================================================================

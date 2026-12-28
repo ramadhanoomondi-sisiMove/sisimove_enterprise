@@ -1,3 +1,4 @@
+
 // -----------------------------------------------------------------------------
 // Path: src/features/provider/journey-management/api/journey-management.api.ts
 // -----------------------------------------------------------------------------
@@ -32,26 +33,30 @@ export class JourneyManagementApi {
   private constructor() {}
 
   // ---------------------------------------------------------------------------
-  // Journey operations
+  // Journey Operations
   // ---------------------------------------------------------------------------
 
-  public static readonly journeys = JourneyManagementJourneyApi;
+  public static readonly journeys =
+    JourneyManagementJourneyApi;
 
   // ---------------------------------------------------------------------------
-  // Booking operations
+  // Booking Operations
   // ---------------------------------------------------------------------------
 
-  public static readonly bookings = JourneyManagementBookingsApi;
+  public static readonly bookings =
+    JourneyManagementBookingsApi;
 
   // ---------------------------------------------------------------------------
-  // Boarding operations
+  // Boarding Operations
   // ---------------------------------------------------------------------------
 
-  public static readonly boarding = JourneyManagementBoardingApi;
+  public static readonly boarding =
+    JourneyManagementBoardingApi;
 
   // ---------------------------------------------------------------------------
-  // Messaging operations
+  // Messaging Operations
   // ---------------------------------------------------------------------------
 
-  public static readonly messages = journeyManagementMessagesApi;
+  public static readonly messages =
+    journeyManagementMessagesApi;
 }

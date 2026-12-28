@@ -1,71 +1,75 @@
 
-'use client';
+import type { HTMLAttributes } from 'react';
 
-import { useMemo } from 'react';
+import { Activity } from 'lucide-react';
 
-import {
-  JourneyActivityTimelineItem,
-} from './JourneyActivityTimelineItem';
+import { JourneyActivityTimelineItem } from '@/features/journey/manage/components/activity/JourneyActivityTimelineItem';
+import type { ProviderJourneyActivityCollection } from '@/features/journey/manage/models/provider-journey-activity.model';
+import { cn } from '@/foundation/utils/cn';
 
-import type {
-  ProviderJourneyActivityEntry,
-} from '../../models/provider-journey-activity.model';
-
-export interface JourneyActivityTimelineProps {
-  readonly activities: readonly ProviderJourneyActivityEntry[];
-  readonly emptyMessage?: string;
-  readonly className?: string;
+export interface JourneyActivityTimelineProps
+  extends HTMLAttributes<HTMLDivElement> {
+  readonly activities: ProviderJourneyActivityCollection;
 }
 
 export function JourneyActivityTimeline({
   activities,
-  emptyMessage = 'No activity has been recorded for this journey yet.',
   className,
+  ...props
 }: JourneyActivityTimelineProps) {
-  const sortedActivities = useMemo(
-    () =>
-      [...activities].sort(
-        (left, right) =>
-          left.occurredAt.getTime() - right.occurredAt.getTime(),
-      ),
-    [activities],
-  );
-
-  if (sortedActivities.length === 0) {
+  if (activities.length === 0) {
     return (
       <div
-        role="status"
-        className={[
-          'rounded-xl border border-dashed border-border',
-          'px-4 py-8 text-center',
-          'text-sm text-muted-foreground',
+        className={cn(
+          'flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border)] px-6 py-12 text-center',
           className,
-        ]
-          .filter(Boolean)
-          .join(' ')}
+        )}
+        {...props}
       >
-        {emptyMessage}
+        <div className="mb-3 flex size-11 items-center justify-center rounded-full bg-[var(--muted)]">
+          <Activity
+            className="size-5 text-[var(--muted-foreground)]"
+            aria-hidden="true"
+          />
+        </div>
+
+        <h3 className="text-sm font-semibold text-[var(--foreground)]">
+          No activity yet
+        </h3>
+
+        <p className="mt-1 max-w-sm text-sm text-[var(--muted-foreground)]">
+          Journey updates, booking changes, boarding events and messages will
+          appear here when they occur.
+        </p>
       </div>
     );
   }
 
   return (
-    <ol
+    <div
+      className={cn('relative', className)}
       aria-label="Journey activity timeline"
-      className={[
-        'flex flex-col',
-        className,
-      ]
-        .filter(Boolean)
-        .join(' ')}
+      {...props}
     >
-      {sortedActivities.map((activity, index) => (
-        <JourneyActivityTimelineItem
-          key={activity.publicId}
-          activity={activity}
-          isLast={index === sortedActivities.length - 1}
-        />
-      ))}
-    </ol>
+      <ol className="relative space-y-0">
+        {activities.map((activity, index) => (
+          <li
+            key={activity.publicId}
+            className="relative"
+          >
+            {index !== activities.length - 1 && (
+              <span
+                className="absolute left-[15px] top-9 h-[calc(100%-1rem)] w-px bg-[var(--border)]"
+                aria-hidden="true"
+              />
+            )}
+
+            <JourneyActivityTimelineItem activity={activity} />
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }
+
+export default JourneyActivityTimeline;

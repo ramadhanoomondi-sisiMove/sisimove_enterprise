@@ -68,7 +68,7 @@ export function JourneyBoardPassengerDialog({
   // ---------------------------------------------------------------------------
 
   const handleOpenChange = (nextOpen: boolean) => {
-    if (isSubmitting && !nextOpen) {
+    if (isSubmitting) {
       return;
     }
 
@@ -110,7 +110,7 @@ export function JourneyBoardPassengerDialog({
             variant="primary"
             onClick={handleConfirm}
             loading={isSubmitting}
-            disabled={!normalizedParticipantPublicId}
+            disabled={!canConfirm}
           >
             Confirm Boarding
           </Button>
@@ -120,7 +120,7 @@ export function JourneyBoardPassengerDialog({
       <div className="space-y-4">
         {/* Participant Identity */}
 
-        <div className="rounded-lg border border-[var(--border)] bg-[var(--background-muted)] p-3">
+        <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3">
           <p className="text-xs font-medium text-[var(--foreground-muted)]">
             Passenger
           </p>
@@ -140,7 +140,7 @@ export function JourneyBoardPassengerDialog({
 
         {/* Confirmation Notice */}
 
-        <div className="rounded-lg border border-[var(--border)] bg-[var(--background-muted)] p-3">
+        <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3">
           <p className="text-sm leading-6 text-[var(--foreground-secondary)]">
             Confirm only after verifying that this passenger is physically
             present and has boarded. The boarding status will be recorded

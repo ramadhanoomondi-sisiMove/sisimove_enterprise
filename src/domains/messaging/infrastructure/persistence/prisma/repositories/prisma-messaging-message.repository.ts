@@ -107,6 +107,10 @@
 //
 // save() delegates persistence mapping to MessagingMessagePrismaMapper.
 //
+// Prisma access is resolved through PrismaTransactionContext so every
+// repository operation participates in the active PrismaUnitOfWork when one
+// exists. This repository never opens its own transaction.
+//
 // The mapper is the single source of truth for:
 //
 // - internal identity;
@@ -151,7 +155,10 @@ import { Injectable } from '@nestjs/common';
 
 import type { Prisma } from '@prisma/client';
 
-import { PrismaService } from '../../../../../../infrastructure/database/prisma/prisma.service';
+import {
+  PrismaTransactionContext,
+  type PrismaClientLike,
+} from '../../../../../../infrastructure/database/prisma/prisma-transaction.context';
 
 // -----------------------------------------------------------------------------
 // Repository Contract
@@ -245,10 +252,25 @@ export class PrismaMessagingMessageRepository implements MessagingMessageReposit
   // ===========================================================================
 
   /**
-   * Prisma access is provided through the application's NestJS-managed
-   * PrismaService.
+   * Prisma access is resolved from the active transaction context.
+   *
+   * PrismaUnitOfWork owns the transaction boundary. This repository does not
+   * open an independent transaction, allowing its operations to participate
+   * in an application-level unit of work.
    */
-  public constructor(private readonly prisma: PrismaService) {}
+  public constructor(
+    private readonly transactionContext: PrismaTransactionContext,
+  ) {}
+
+  /**
+   * Resolves the Prisma client bound to the current execution context.
+   *
+   * Outside an active unit of work, the context supplies the base Prisma
+   * client. Inside a unit of work, it supplies the transaction client.
+   */
+  private get prisma(): PrismaClientLike {
+    return this.transactionContext.getClient();
+  }
 
   // ===========================================================================
   // Persistence

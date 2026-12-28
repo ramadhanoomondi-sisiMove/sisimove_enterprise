@@ -10,18 +10,25 @@
 // - publish and persist the Journey;
 // - initialize the Journey Boarding aggregate;
 // - register and board the provider;
+// - initialize the shared Journey Messaging conversation;
+// - register the provider as the initial Messaging participant;
 // - persist boarding history;
-// - collect domain events from both aggregates;
+// - collect domain events from both Journey aggregates;
 // - persist events through the transactional outbox.
 //
 // Transaction ownership:
-// Journey publication, boarding initialization and event persistence
-// participate in one PrismaUnitOfWork transaction.
+// Journey publication, boarding initialization, Messaging conversation
+// initialization and event persistence participate in one PrismaUnitOfWork
+// transaction.
 //
 // Domain event ownership:
 // - JourneyAggregate owns Journey lifecycle events.
 // - JourneyBoardingAggregate owns boarding lifecycle events.
-// - EventPublisher persists events through EventStore.
+// - MessagingConversationAggregate owns Messaging lifecycle events.
+// - EventPublisher persists Journey and Boarding events through EventStore.
+//
+// Messaging content:
+// No welcome message is created here. Guidance text is a frontend concern.
 //
 // -----------------------------------------------------------------------------
 
@@ -65,6 +72,30 @@ import { JourneyBoardingParticipantStatus } from '../../../../journey-boarding/d
 import { JourneyBoardingStatus } from '../../../../journey-boarding/domain/value-objects/journey-boarding-status.vo';
 import { JourneyBoardingEventType } from '../../../../journey-boarding/domain/value-objects/journey-boarding-event-type.vo';
 
+// -----------------------------------------------------------------------------
+// Messaging — Application
+// -----------------------------------------------------------------------------
+
+import { MESSAGING_TOKENS } from '../../../../messaging/application/messaging.tokens';
+
+import {
+  AddMessagingParticipantCommand,
+  CreateMessagingConversationCommand,
+} from '../../../../messaging/application/commands';
+
+// -----------------------------------------------------------------------------
+// Messaging — Domain
+// -----------------------------------------------------------------------------
+
+import type { MessagingConversationAggregate } from '../../../../messaging/domain/aggregates/messaging-conversation.aggregate';
+
+import {
+  MessagingConversationType,
+  MessagingJourneyPublicId,
+  MessagingMemberPublicId,
+  MessagingParticipantRole,
+} from '../../../../messaging/domain/value-objects';
+
 // =============================================================================
 // Handler
 // =============================================================================
@@ -83,6 +114,18 @@ export class PublishJourneyHandler implements CommandHandler<
 
     @Inject(COMMERCIAL_COMMISSION_RULE_TOKENS.QUERY_HANDLERS.GET_ACTIVE)
     private readonly getActiveCommissionRuleHandler: GetActiveCommercialCommissionRuleHandler,
+
+    @Inject(MESSAGING_TOKENS.COMMAND_HANDLERS.CREATE_MESSAGING_CONVERSATION)
+    private readonly createMessagingConversationHandler: CommandHandler<
+      CreateMessagingConversationCommand,
+      MessagingConversationAggregate
+    >,
+
+    @Inject(MESSAGING_TOKENS.COMMAND_HANDLERS.ADD_MESSAGING_PARTICIPANT)
+    private readonly addMessagingParticipantHandler: CommandHandler<
+      AddMessagingParticipantCommand,
+      MessagingConversationAggregate
+    >,
 
     @Inject(EVENT_PUBLISHER)
     private readonly eventPublisher: EventPublisher,
@@ -119,7 +162,7 @@ export class PublishJourneyHandler implements CommandHandler<
     }
 
     // -------------------------------------------------------------------------
-    // 3. Publish Journey and Initialize Boarding Atomically
+    // 3. Publish Journey and Initialize Related Aggregates Atomically
     // -------------------------------------------------------------------------
 
     await this.unitOfWork.execute(async () => {
@@ -138,12 +181,6 @@ export class PublishJourneyHandler implements CommandHandler<
 
       // -----------------------------------------------------------------------
       // 3.2 Validate Publication Eligibility
-      // -----------------------------------------------------------------------
-      //
-      // JourneyAggregate.publish() returns without changing state when
-      // publication is not permitted. Validate before proceeding so that
-      // boarding is never initialized for an unpublished Journey.
-      //
       // -----------------------------------------------------------------------
 
       if (!journey.canPublish()) {
@@ -283,19 +320,47 @@ export class PublishJourneyHandler implements CommandHandler<
       await this.journeyBoardingRepository.save(boardingAggregate);
 
       // -----------------------------------------------------------------------
-      // 3.15 Collect Journey Domain Events
+      // 3.15 Create Shared Journey Messaging Conversation
+      // -----------------------------------------------------------------------
+
+      const messagingConversation =
+        await this.createMessagingConversationHandler.execute(
+          new CreateMessagingConversationCommand(
+            MessagingConversationType.create('JOURNEY'),
+            MessagingJourneyPublicId.create(journey.publicId.value),
+            undefined,
+            command.correlationId,
+          ),
+        );
+
+      // -----------------------------------------------------------------------
+      // 3.16 Register Provider as Initial Messaging Participant
+      // -----------------------------------------------------------------------
+
+      await this.addMessagingParticipantHandler.execute(
+        new AddMessagingParticipantCommand(
+          messagingConversation.id,
+          messagingConversation.publicId,
+          MessagingMemberPublicId.create(journey.providerPublicId.value),
+          MessagingParticipantRole.create('PROVIDER'),
+          command.correlationId,
+        ),
+      );
+
+      // -----------------------------------------------------------------------
+      // 3.17 Collect Journey Domain Events
       // -----------------------------------------------------------------------
 
       const journeyDomainEvents = journey.pullDomainEvents();
 
       // -----------------------------------------------------------------------
-      // 3.16 Collect Journey Boarding Domain Events
+      // 3.18 Collect Journey Boarding Domain Events
       // -----------------------------------------------------------------------
 
       const boardingDomainEvents = boardingAggregate.pullDomainEvents();
 
       // -----------------------------------------------------------------------
-      // 3.17 Persist Domain Events Through Transactional Outbox
+      // 3.19 Persist Domain Events Through Transactional Outbox
       // -----------------------------------------------------------------------
 
       const domainEvents = [...journeyDomainEvents, ...boardingDomainEvents];

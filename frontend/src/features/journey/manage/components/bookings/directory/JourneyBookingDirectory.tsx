@@ -115,7 +115,10 @@ export function JourneyBookingDirectory({
   // ---------------------------------------------------------------------------
 
   const activeFilters = useMemo(() => {
-    const filters = [];
+    const filters: Array<{
+      id: string;
+      label: string;
+    }> = [];
 
     if (search.trim()) {
       filters.push({
@@ -138,6 +141,10 @@ export function JourneyBookingDirectory({
 
     return filters;
   }, [search, status]);
+
+  // ---------------------------------------------------------------------------
+  // Filter actions
+  // ---------------------------------------------------------------------------
 
   function removeFilter(filterId: string) {
     if (filterId === 'search') {
@@ -213,6 +220,7 @@ export function JourneyBookingDirectory({
         }
       />
 
+      {/* Search and status filters */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <div className="min-w-0 flex-1">
           <JourneyBookingSearch
@@ -229,12 +237,14 @@ export function JourneyBookingDirectory({
         />
       </div>
 
+      {/* Active filters */}
       <JourneyBookingFilterChips
         filters={activeFilters}
         onRemove={removeFilter}
         onClearAll={clearFilters}
       />
 
+      {/* Directory states */}
       {isLoading ? (
         <JourneyBookingSkeleton count={3} />
       ) : isError ? (
@@ -317,7 +327,10 @@ export function JourneyBookingDirectory({
           <JourneyBookingList
             bookings={filteredBookings}
             renderBooking={(booking) => (
-              <JourneyBookingCard booking={booking} />
+              <JourneyBookingCard
+                booking={booking}
+                journeyPublicId={journeyPublicId}
+              />
             )}
             emptyState={
               <div className="py-4 text-center">

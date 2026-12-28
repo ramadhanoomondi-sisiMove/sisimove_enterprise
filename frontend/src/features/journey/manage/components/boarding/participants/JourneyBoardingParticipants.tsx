@@ -1,3 +1,4 @@
+//features/journey/manage/components/boarding/participants/JourneyBoardingParticipants.tsx
 
 // -----------------------------------------------------------------------------
 // sisiMove — Journey Boarding Participants

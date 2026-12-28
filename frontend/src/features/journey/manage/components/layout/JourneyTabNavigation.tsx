@@ -6,15 +6,16 @@
  *
  * Responsibilities:
  * - Render navigation links for Journey page sections.
- * - Indicate the currently active section.
+ * - Clearly indicate the currently active section.
  * - Support optional leading icons or labels.
  * - Provide accessible navigation semantics.
+ * - Maintain consistent sisiMove brand styling.
  *
  * Architecture:
  * - Presentation-only component.
  * - Parent owns active state and navigation.
  * - Uses standard anchor elements.
- * - Reuses the shared class-name utility.
+ * - Reuses the shared class-name utility and design tokens.
  *
  * -----------------------------------------------------------------------------
  */
@@ -91,14 +92,16 @@ export function JourneyTabNavigation({
       {...props}
       aria-label={ariaLabel}
       className={cn(
-        'w-full overflow-x-auto',
+        'w-full min-w-0',
+        'rounded-xl border border-[var(--border)]',
+        'bg-[var(--surface)] shadow-sm',
         className,
       )}
     >
       <div
         className={cn(
           'flex min-w-max items-center gap-1',
-          'border-b border-[var(--border)]',
+          'overflow-x-auto p-1.5',
         )}
       >
         {items.map((item) => {
@@ -117,14 +120,28 @@ export function JourneyTabNavigation({
                   : undefined
               }
               className={cn(
-                'inline-flex min-h-11 items-center gap-2',
-                'border-b-2 px-3 py-2',
-                'text-sm font-medium transition-colors',
-                'focus-visible:outline-none focus-visible:ring-2',
-                'focus-visible:ring-[var(--brand)] focus-visible:ring-offset-2',
+                'group relative inline-flex min-h-10 shrink-0',
+                'items-center justify-center gap-2',
+                'rounded-lg px-4 py-2',
+                'text-sm font-medium',
+                'transition-all duration-200 ease-out',
+                'focus-visible:outline-none',
+                'focus-visible:ring-2',
+                'focus-visible:ring-[var(--brand)]',
+                'focus-visible:ring-offset-2',
+
                 isActive
-                  ? 'border-[var(--brand)] text-[var(--brand)]'
-                  : 'border-transparent text-[var(--foreground-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--foreground)]',
+                  ? cn(
+                      'bg-[var(--brand-soft)]',
+                      'text-[var(--brand)]',
+                      'shadow-sm',
+                    )
+                  : cn(
+                      'text-[var(--foreground-secondary)]',
+                      'hover:bg-[var(--background-subtle)]',
+                      'hover:text-[var(--foreground)]',
+                    ),
+
                 item.disabled &&
                   'pointer-events-none cursor-not-allowed opacity-50',
               )}
@@ -132,13 +149,32 @@ export function JourneyTabNavigation({
               {item.icon && (
                 <span
                   aria-hidden="true"
-                  className="shrink-0"
+                  className={cn(
+                    'flex shrink-0 items-center justify-center',
+                    'transition-colors duration-200',
+                    isActive
+                      ? 'text-[var(--brand)]'
+                      : 'text-[var(--foreground-muted)] group-hover:text-[var(--foreground)]',
+                  )}
                 >
                   {item.icon}
                 </span>
               )}
 
-              <span>{item.label}</span>
+              <span className="whitespace-nowrap">
+                {item.label}
+              </span>
+
+              {isActive && (
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'absolute inset-x-3 -bottom-1.5',
+                    'h-0.5 rounded-full',
+                    'bg-[var(--brand)]',
+                  )}
+                />
+              )}
             </a>
           );
         })}

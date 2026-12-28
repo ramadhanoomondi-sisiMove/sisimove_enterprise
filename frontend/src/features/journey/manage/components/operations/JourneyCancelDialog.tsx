@@ -1,7 +1,7 @@
 
 'use client';
 
-import { JourneyOperationConfirmation } from '../JourneyOperationConfirmation';
+import { JourneyOperationConfirmation } from './JourneyOperationConfirmation';
 
 export interface JourneyCancelDialogProps {
   readonly open: boolean;

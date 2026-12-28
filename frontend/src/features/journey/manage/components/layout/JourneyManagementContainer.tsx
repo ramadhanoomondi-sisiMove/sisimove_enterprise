@@ -8,6 +8,7 @@
  * - Provide the shared page container for Journey Management.
  * - Reuse the design-system Container primitive.
  * - Maintain consistent page-level vertical spacing.
+ * - Preserve caller-provided container properties and styling.
  *
  * Architecture:
  * - Layout composition only.
@@ -47,6 +48,7 @@ export function JourneyManagementContainer({
       size={size}
       padded={padded}
       className={[
+        'w-full',
         'py-6 sm:py-8',
         className,
       ]

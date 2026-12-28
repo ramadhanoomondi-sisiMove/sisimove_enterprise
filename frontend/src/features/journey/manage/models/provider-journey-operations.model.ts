@@ -1,3 +1,4 @@
+
 // -----------------------------------------------------------------------------
 // Path: src/features/provider/journey-management/models/provider-journey-operations.model.ts
 // -----------------------------------------------------------------------------
@@ -12,17 +13,29 @@
 //
 // -----------------------------------------------------------------------------
 
-import type { ProviderJourney } from './provider-journey.model';
+import type {
+  ProviderJourney,
+} from './provider-journey.model';
 
-import type { ProviderJourneyLifecycle } from './provider-journey-lifecycle.model';
+import type {
+  ProviderJourneyLifecycle,
+} from './provider-journey-lifecycle.model';
 
-import type { ProviderJourneyCapabilities } from './provider-journey-capabilities.model';
+import type {
+  ProviderJourneyCapabilities,
+} from './provider-journey-capabilities.model';
 
-import type { ProviderJourneyBookingCollection } from './provider-journey-booking.model';
+import type {
+  ProviderJourneyBookingCollection,
+} from './provider-journey-booking.model';
 
-import type { ProviderJourneyBoarding } from './provider-journey-boarding.model';
+import type {
+  ProviderJourneyBoarding,
+} from './provider-journey-boarding.model';
 
-import type { ProviderJourneyMessageConversationCollection } from './provider-journey-message.model';
+import type {
+  ProviderJourneyMessageCollection,
+} from './provider-journey-message.model';
 
 import type {
   ProviderJourneyActivitySummary,
@@ -65,9 +78,9 @@ export interface ProviderJourneyOperations {
   readonly boarding: ProviderJourneyBoarding | null;
 
   /**
-   * Conversations associated with the journey.
+   * Conversations and messages associated with the journey.
    */
-  readonly conversations: ProviderJourneyMessageConversationCollection;
+  readonly conversations: ProviderJourneyMessageCollection;
 
   /**
    * Aggregate activity counts.
