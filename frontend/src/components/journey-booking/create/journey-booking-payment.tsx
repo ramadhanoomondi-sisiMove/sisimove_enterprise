@@ -6,7 +6,13 @@
 //
 // Step 4 of the Journey Booking workflow.
 //
-// Presents the payment state for the booking and the amount being paid.
+// Presents the full passenger payable amount and current payment state.
+//
+// Payment amount:
+// - Includes the provider fare.
+// - Includes the applicable booking commission.
+// - Is supplied by the parent JourneyBookingForm.
+// - Is not recalculated by this component.
 //
 // Presentation only:
 // - No API calls
@@ -78,6 +84,15 @@ export function JourneyBookingPayment({
 }: JourneyBookingPaymentProps) {
   const status = values.status ?? "PENDING";
 
+  const statusLabel: Record<JourneyBookingPaymentStatus, string> = {
+    PENDING: "Pending",
+    AUTHORIZED: "Authorized",
+    CAPTURED: "Captured",
+    FAILED: "Failed",
+    REFUNDED: "Refunded",
+    PARTIALLY_REFUNDED: "Partially refunded",
+  };
+
   return (
     <section
       aria-labelledby="journey-booking-payment-title"
@@ -104,8 +119,9 @@ export function JourneyBookingPayment({
         </h2>
 
         <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--foreground-secondary)]">
-          Review the amount required for your booking before
-          continuing.
+          Review the full amount payable for your booking,
+          including the provider fare and applicable booking
+          commission.
         </p>
       </div>
 
@@ -116,7 +132,7 @@ export function JourneyBookingPayment({
       <div className="overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-sm)]">
         <div className="p-5 sm:p-6">
           <p className="text-xs font-medium text-[var(--foreground-muted)]">
-            Amount
+            Total amount payable
           </p>
 
           <p className="mt-2 text-3xl font-bold tracking-tight text-[var(--foreground)]">
@@ -127,7 +143,7 @@ export function JourneyBookingPayment({
           </p>
 
           <p className="mt-2 text-sm text-[var(--foreground-secondary)]">
-            {values.currency}
+            Includes provider fare and booking commission
           </p>
         </div>
 
@@ -150,7 +166,7 @@ export function JourneyBookingPayment({
                   "bg-[var(--warning-soft)] text-[var(--warning)]",
               )}
             >
-              {status}
+              {statusLabel[status]}
             </span>
           </div>
         </div>
@@ -203,8 +219,9 @@ export function JourneyBookingPayment({
 
             <p className="mt-1 text-sm leading-5 text-[var(--foreground-secondary)]">
               Your payment will be associated with this
-              Journey Booking. Payment processing remains
-              subject to the configured payment workflow.
+              Journey Booking. The payment workflow will
+              determine how the amount is authorized and
+              processed.
             </p>
           </div>
         </div>

@@ -16,6 +16,7 @@
 //     availableSeats
 //     pricePerSeat
 //     currency
+//     bookingCommission
 //     availability
 //     submission state
 //     mutation error
@@ -30,6 +31,7 @@
 // - determine Booking lifecycle;
 // - perform authorization;
 // - perform domain validation;
+// - calculate or recreate commission rules;
 // - navigate;
 // - reconstruct a Booking aggregate.
 //
@@ -47,7 +49,9 @@
 //     JourneyBookingSelection
 //          │
 //          ├── seat selection
-//          ├── booking amount review
+//          ├── provider fare review
+//          ├── booking commission preview
+//          ├── passenger payable amount
 //          └── confirm booking action
 //
 // -----------------------------------------------------------------------------
@@ -65,6 +69,7 @@
 "use client";
 
 import { cn } from "@/foundation";
+import type { JourneyBookingCommission } from "@/features/journey/models";
 
 // =============================================================================
 // Props
@@ -88,7 +93,7 @@ export interface JourneyBookingSelectionProps {
   readonly availableSeats: number;
 
   /**
-   * Published Journey price per seat.
+   * Published Journey provider fare per seat.
    *
    * This is used only for the review display.
    *
@@ -100,6 +105,19 @@ export interface JourneyBookingSelectionProps {
    * Currency supplied by the Journey pricing projection.
    */
   readonly currency: string;
+
+  /**
+   * Active Commercial booking commission preview.
+   *
+   * Supplied by the public Journey projection.
+   *
+   * The amount and totalAmount are per-seat values.
+   * This component multiplies those published values by the selected seats
+   * for presentation only.
+   *
+   * The backend remains authoritative when the Booking is confirmed.
+   */
+  readonly bookingCommission?: JourneyBookingCommission;
 
   /**
    * Whether the Journey currently has seats available.
@@ -148,10 +166,11 @@ function formatAmount(
     return new Intl.NumberFormat("en-KE", {
       style: "currency",
       currency,
+      minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     }).format(amount);
   } catch {
-    return `${currency} ${amount}`;
+    return `${currency} ${amount.toFixed(2)}`;
   }
 }
 
@@ -164,6 +183,7 @@ export function JourneyBookingSelection({
   availableSeats,
   pricePerSeat,
   currency,
+  bookingCommission,
   isAvailable,
   isSubmitting = false,
   error = null,
@@ -198,19 +218,37 @@ export function JourneyBookingSelection({
     isSubmitting;
 
   // ---------------------------------------------------------------------------
-  // Display amount
+  // Display amounts
   // ---------------------------------------------------------------------------
   //
-  // This is a review value only.
+  // Provider fare:
+  //   pricePerSeat × selected seats
   //
-  // We intentionally do not submit this amount to the backend.
+  // Booking commission:
+  //   published per-seat commission × selected seats
   //
-  // The Booking bounded context creates its authoritative pricing entity when
-  // the Booking is created.
+  // Passenger payable:
+  //   published per-seat total × selected seats
+  //
+  // Commission values are supplied by the public Journey projection.
+  // No commission percentage calculation is performed here.
   // ---------------------------------------------------------------------------
 
-  const estimatedTotal =
+  const estimatedProviderFareTotal =
     pricePerSeat * seats;
+
+  const estimatedCommissionTotal =
+    bookingCommission
+      ? bookingCommission.amount * seats
+      : 0;
+
+  const estimatedPassengerPayableTotal =
+    bookingCommission
+      ? bookingCommission.totalAmount * seats
+      : estimatedProviderFareTotal;
+
+  const commissionCurrency =
+    bookingCommission?.currency ?? currency;
 
   return (
     <section
@@ -473,6 +511,8 @@ export function JourneyBookingSelection({
           "pt-4",
         )}
       >
+        {/* Provider fare per seat */}
+
         <div
           className={cn(
             "flex",
@@ -487,7 +527,7 @@ export function JourneyBookingSelection({
               "text-[var(--foreground-muted)]",
             )}
           >
-            Price per seat
+            Provider fare per seat
           </span>
 
           <span
@@ -503,6 +543,8 @@ export function JourneyBookingSelection({
             )}
           </span>
         </div>
+
+        {/* Selected seats */}
 
         <div
           className={cn(
@@ -533,6 +575,8 @@ export function JourneyBookingSelection({
           </span>
         </div>
 
+        {/* Provider fare total */}
+
         <div
           className={cn(
             "mt-3",
@@ -548,23 +592,108 @@ export function JourneyBookingSelection({
           <span
             className={cn(
               "text-sm",
-              "font-semibold",
+              "font-medium",
               "text-[var(--foreground)]",
             )}
           >
-            Journey amount
+            Provider fare total
           </span>
 
           <span
             className={cn(
-              "text-base",
+              "text-sm",
               "font-semibold",
               "text-[var(--foreground)]",
             )}
           >
             {formatAmount(
-              estimatedTotal,
+              estimatedProviderFareTotal,
               currency,
+            )}
+          </span>
+        </div>
+
+        {/* Booking commission preview */}
+
+        {bookingCommission ? (
+          <div className="mt-3 space-y-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--background-subtle)] p-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-[var(--foreground)]">
+                  Booking commission
+                </p>
+
+                <p className="mt-0.5 text-xs text-[var(--foreground-muted)]">
+                  {bookingCommission.percentage}% per seat
+                </p>
+              </div>
+
+              <span className="shrink-0 text-sm font-semibold text-[var(--foreground)]">
+                {formatAmount(
+                  estimatedCommissionTotal,
+                  commissionCurrency,
+                )}
+              </span>
+            </div>
+
+            <p className="text-xs leading-5 text-[var(--foreground-muted)]">
+              Applied to the provider fare for{" "}
+              {seats}{" "}
+              {seats === 1 ? "seat" : "seats"}.
+            </p>
+          </div>
+        ) : null}
+
+        {/* Passenger payable total */}
+
+        <div
+          className={cn(
+            "mt-3",
+            "flex",
+            "items-center",
+            "justify-between",
+            "gap-4",
+            "rounded-[var(--radius-md)]",
+            "bg-[var(--brand-soft)]",
+            "px-3",
+            "py-3",
+          )}
+        >
+          <div>
+            <p
+              className={cn(
+                "text-sm",
+                "font-bold",
+                "text-[var(--foreground)]",
+              )}
+            >
+              Total payable
+            </p>
+
+            <p
+              className={cn(
+                "mt-0.5",
+                "text-xs",
+                "text-[var(--foreground-muted)]",
+              )}
+            >
+              {bookingCommission
+                ? "Provider fare plus booking commission"
+                : "Provider fare"}
+            </p>
+          </div>
+
+          <span
+            className={cn(
+              "shrink-0",
+              "text-base",
+              "font-bold",
+              "text-[var(--brand)]",
+            )}
+          >
+            {formatAmount(
+              estimatedPassengerPayableTotal,
+              commissionCurrency,
             )}
           </span>
         </div>

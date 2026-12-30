@@ -1,78 +1,19 @@
+
 // -----------------------------------------------------------------------------
 // src/features/journey-booking/components/create/journey-booking-form.tsx
 // -----------------------------------------------------------------------------
 //
 // sisiMove — Journey Booking Form
 //
-// -----------------------------------------------------------------------------
-//
 // Journey Booking workflow orchestrator.
 //
-// Canonical workflow:
+// Booking commission is supplied by the public Journey projection.
+// The preview is per seat. The form multiplies it by selected seats once.
 //
-//   Selected Journey
-//        |
-//        v
-//   Step 1 — Seats
-//        |
-//        | POST /journey-bookings
-//        v
-//   PENDING Booking
-//        |
-//        v
-//   Step 2 — Snapshot
-//        |
-//        | POST /journey-bookings/:bookingPublicId/snapshot
-//        v
-//   Step 3 — Pricing
-//        |
-//        | POST /journey-bookings/:bookingPublicId/pricing
-//        v
-//   Step 4 — Payment
-//        |
-//        | POST /journey-bookings/:bookingPublicId/payment
-//        v
-//   Payment Record Created
-//        |
-//        v
-//   Step 5 — Review
-//        |
-//        | POST /journey-bookings/:bookingPublicId/confirm
-//        |
-//        | Atomic backend operation:
-//        |   - authorize payment
-//        |   - create financial hold
-//        |   - create financial transaction
-//        |   - authorize booking payment
-//        |   - confirm booking
-//        |   - reserve journey capacity
-//        v
-//   Confirmed Journey Booking
-//
-// -----------------------------------------------------------------------------
-//
-// Responsibilities:
-//
-// - Own booking workflow state.
-// - Own the current step.
-// - Create the Booking exactly once.
-// - Coordinate snapshot, pricing, payment, and atomic confirmation mutations.
-// - Pass presentation state into child components.
-//
-// Non-responsibilities:
-//
-// - Implementing domain rules.
-// - Reconstructing the Journey aggregate.
-// - Performing authentication.
-// - Performing authorization.
-// - Calling HTTP APIs directly.
-// - Implementing payment-provider logic.
-// - Performing payment authorization locally.
-//
-// The backend owns the atomic payment + confirmation operation.
-//
-// Mutation hooks remain the React-facing API boundary.
-// The backend JourneyBooking aggregate remains authoritative.
+// Financial distinction:
+// - JourneyBookingPricing stores the provider fare only.
+// - JourneyBookingPayment stores the full passenger payable amount.
+// - Backend confirmation remains authoritative for commission assessment.
 //
 // -----------------------------------------------------------------------------
 
@@ -85,6 +26,8 @@ import { ErrorState } from "@/components/ui/error-state";
 import { cn } from "@/foundation/utils/cn";
 
 import { AUTHENTICATED_ROUTES } from "@/foundation/routing/authenticated-routes";
+
+import type { JourneyBookingCommission } from "@/features/journey/models/journey-booking-commission";
 
 import {
   useConfirmJourneyBooking,
@@ -154,6 +97,14 @@ export interface JourneyBookingFormJourney {
 
   readonly pricePerSeat: number;
   readonly currency: string;
+
+  /**
+   * Public Journey booking commission preview.
+   *
+   * The amount and totalAmount are per-seat values.
+   * The backend remains authoritative when the booking is confirmed.
+   */
+  readonly bookingCommission: JourneyBookingCommission;
 
   readonly vehicleMake?: string | null;
   readonly vehicleModel?: string | null;
@@ -259,7 +210,7 @@ export function JourneyBookingForm({
     useCreateJourneyBookingPayment();
 
   /**
-   * Confirmation is now the atomic backend operation.
+   * Confirmation is the atomic backend operation.
    *
    * It performs payment authorization, financial hold creation, booking
    * confirmation, and journey capacity reservation inside one transaction.
@@ -283,8 +234,102 @@ export function JourneyBookingForm({
     currentStepIndex ===
     JOURNEY_BOOKING_STEPS.length - 1;
 
-  const totalAmount =
+  /**
+   * Provider fare before booking commission.
+   *
+   * This is the amount that belongs in the Journey Booking pricing snapshot.
+   */
+  const providerFareTotal =
     journey.pricePerSeat * seats;
+
+  /**
+   * The public Journey commission preview is per seat.
+   *
+   * Multiply it by the selected seats once to obtain the booking commission.
+   */
+  const bookingCommissionTotal =
+    journey.bookingCommission.amount * seats;
+
+  /**
+   * Full amount payable by the passenger.
+   *
+   * This includes the provider fare and booking commission.
+   */
+  const passengerPayableTotal =
+    providerFareTotal + bookingCommissionTotal;
+
+  const commissionPercentage =
+    journey.bookingCommission.percentage;
+
+  /**
+   * Formats the amounts consistently for the commission breakdown.
+   */
+  function formatMoney(amount: number): string {
+    return new Intl.NumberFormat("en-KE", {
+      style: "currency",
+      currency: journey.currency,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(amount);
+  }
+
+  /**
+   * Presentation-only breakdown.
+   *
+   * It does not calculate or assess the Commercial commission rule.
+   * It displays the preview supplied by the public Journey projection.
+   */
+  function renderCommissionBreakdown() {
+    return (
+      <section
+        aria-label="Booking price breakdown"
+        className="mt-5 rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--background-subtle)] p-4"
+      >
+        <h3 className="text-sm font-semibold text-[var(--foreground)]">
+          Passenger price breakdown
+        </h3>
+
+        <dl className="mt-3 space-y-2 text-sm">
+          <div className="flex items-center justify-between gap-4">
+            <dt className="text-[var(--foreground-secondary)]">
+              Provider fare ({seats} {seats === 1 ? "seat" : "seats"})
+            </dt>
+
+            <dd className="font-medium tabular-nums text-[var(--foreground)]">
+              {formatMoney(providerFareTotal)}
+            </dd>
+          </div>
+
+          <div className="flex items-center justify-between gap-4">
+            <dt className="text-[var(--foreground-secondary)]">
+              Booking commission ({commissionPercentage}%)
+            </dt>
+
+            <dd className="font-medium tabular-nums text-[var(--foreground)]">
+              {formatMoney(bookingCommissionTotal)}
+            </dd>
+          </div>
+
+          <div className="border-t border-[var(--border)] pt-3">
+            <div className="flex items-center justify-between gap-4">
+              <dt className="font-semibold text-[var(--foreground)]">
+                Total payable
+              </dt>
+
+              <dd className="text-base font-bold tabular-nums text-[var(--foreground)]">
+                {formatMoney(passengerPayableTotal)}
+              </dd>
+            </div>
+          </div>
+        </dl>
+
+        <p className="mt-3 text-xs text-[var(--foreground-muted)]">
+          The booking commission is charged to the passenger in addition
+          to the provider fare.
+        </p>
+      </section>
+    );
+  }
 
   /**
    * The insufficient-funds response is a domain-level payment failure.
@@ -317,6 +362,24 @@ export function JourneyBookingForm({
     if (seats > journey.availableSeats) {
       throw new Error(
         "The selected number of seats is no longer available.",
+      );
+    }
+
+    if (
+      !Number.isFinite(journey.pricePerSeat) ||
+      journey.pricePerSeat < 0
+    ) {
+      throw new Error(
+        "The Journey provider fare is invalid.",
+      );
+    }
+
+    if (
+      !Number.isFinite(journey.bookingCommission.amount) ||
+      journey.bookingCommission.amount < 0
+    ) {
+      throw new Error(
+        "The Journey booking commission preview is invalid.",
       );
     }
   }
@@ -438,14 +501,20 @@ export function JourneyBookingForm({
     const bookingPublicId =
       requireBookingPublicId();
 
+    /**
+     * Important:
+     *
+     * The pricing snapshot stores the provider fare only.
+     * Booking commission is not added to this request.
+     */
     await setPricingMutation.mutateAsync({
       journeyBookingPublicId: bookingPublicId,
       request: {
         pricePerSeat:
           journey.pricePerSeat,
         seats,
-        subtotal: totalAmount,
-        totalAmount,
+        subtotal: providerFareTotal,
+        totalAmount: providerFareTotal,
         currency: journey.currency,
       },
     });
@@ -471,12 +540,19 @@ export function JourneyBookingForm({
       return;
     }
 
+    /**
+     * Payment amount includes:
+     * - provider fare total;
+     * - passenger booking commission.
+     *
+     * The backend will independently validate this amount during confirmation.
+     */
     const result =
       await createPaymentMutation.mutateAsync({
         journeyBookingPublicId: bookingPublicId,
         request: {
           status: "PENDING",
-          amount: totalAmount,
+          amount: passengerPayableTotal,
           currency: journey.currency,
         },
       });
@@ -507,7 +583,7 @@ export function JourneyBookingForm({
      *
      * Payment authorization is intentionally NOT performed here.
      *
-     * The final confirmation endpoint now performs authorization and booking
+     * The final confirmation endpoint performs authorization and booking
      * confirmation atomically, preventing a successful payment hold from
      * surviving a later capacity failure.
      */
@@ -688,71 +764,92 @@ export function JourneyBookingForm({
       journey.vehicleRegistration,
   };
 
+  /**
+   * Pricing presentation values:
+   * - subtotal remains the provider fare before commission;
+   * - totalAmount is the full passenger payable amount, including commission.
+   *
+   * This is presentation data only. The persisted Journey Booking pricing
+   * snapshot in setPricing() continues to store the provider fare only.
+   */
   const pricingValues:
     JourneyBookingPricingValues = {
     pricePerSeat:
       journey.pricePerSeat,
     seats,
-    subtotal: totalAmount,
-    totalAmount,
+    subtotal: providerFareTotal,
+    totalAmount: passengerPayableTotal,
     currency: journey.currency,
   };
 
+  /**
+   * Payment values represent the full passenger payable amount.
+   */
   const paymentValues:
     JourneyBookingPaymentValues = {
-    amount: totalAmount,
+    amount: passengerPayableTotal,
     currency: journey.currency,
     status: "PENDING",
   };
 
-  const reviewValues:
-    JourneyBookingReviewValues = {
-    journeyBookingPublicId:
-      journeyBookingPublicId ?? "",
+  /**
+   * Review totalAmount represents the full amount the passenger must pay.
+   * subtotal remains the provider fare before commission.
+   */
+const reviewValues: JourneyBookingReviewValues = {
+  journeyBookingPublicId:
+    journeyBookingPublicId ?? "",
 
-    journeyPublicId:
-      journey.publicId,
+  journeyPublicId:
+    journey.publicId,
 
-    seats,
+  seats,
 
-    originName:
-      journey.originName,
+  originName:
+    journey.originName,
 
-    destinationName:
-      journey.destinationName,
+  destinationName:
+    journey.destinationName,
 
-    departureAt:
-      journey.departureAt,
+  departureAt:
+    journey.departureAt,
 
-    arrivalAt:
-      journey.arrivalAt,
+  arrivalAt:
+    journey.arrivalAt,
 
-    timezone:
-      journey.timezone,
+  timezone:
+    journey.timezone,
 
-    vehicleMake:
-      journey.vehicleMake,
+  vehicleMake:
+    journey.vehicleMake,
 
-    vehicleModel:
-      journey.vehicleModel,
+  vehicleModel:
+    journey.vehicleModel,
 
-    vehicleColor:
-      journey.vehicleColor,
+  vehicleColor:
+    journey.vehicleColor,
 
-    vehicleRegistration:
-      journey.vehicleRegistration,
+  vehicleRegistration:
+    journey.vehicleRegistration,
 
-    pricePerSeat:
-      journey.pricePerSeat,
+  pricePerSeat:
+    journey.pricePerSeat,
 
-    subtotal:
-      totalAmount,
+  subtotal:
+    providerFareTotal,
 
-    totalAmount,
+  bookingCommissionAmount:
+    bookingCommissionTotal,
 
-    currency:
-      journey.currency,
-  };
+  bookingCommissionPercentage:
+    commissionPercentage,
+
+  totalAmount:
+    passengerPayableTotal,
+
+  currency:
+    journey.currency,
+};
 
   // ---------------------------------------------------------------------------
   // Current step
@@ -762,26 +859,30 @@ export function JourneyBookingForm({
     switch (currentStep) {
       case "seats":
         return (
-          <JourneyBookingSeats
-            seats={seats}
-            availableSeats={
-              journey.availableSeats
-            }
-            pricePerSeat={
-              journey.pricePerSeat
-            }
-            currency={
-              journey.currency
-            }
-            isAvailable={
-              journey.availableSeats > 0
-            }
-            disabled={isSubmitting}
-            error={error}
-            onSeatsChange={
-              setSeats
-            }
-          />
+          <>
+            <JourneyBookingSeats
+              seats={seats}
+              availableSeats={
+                journey.availableSeats
+              }
+              pricePerSeat={
+                journey.pricePerSeat
+              }
+              currency={
+                journey.currency
+              }
+              isAvailable={
+                journey.availableSeats > 0
+              }
+              disabled={isSubmitting}
+              error={error}
+              onSeatsChange={
+                setSeats
+              }
+            />
+
+            {renderCommissionBreakdown()}
+          </>
         );
 
       case "snapshot":
@@ -802,39 +903,51 @@ export function JourneyBookingForm({
 
       case "pricing":
         return (
-          <JourneyBookingPricing
-            values={pricingValues}
-            disabled={
-              isSubmitting
-            }
-          />
+          <>
+            <JourneyBookingPricing
+              values={pricingValues}
+              disabled={
+                isSubmitting
+              }
+            />
+
+            {renderCommissionBreakdown()}
+          </>
         );
 
       case "payment":
         return (
-          <JourneyBookingPayment
-            values={paymentValues}
-            disabled={
-              isSubmitting
-            }
-          />
+          <>
+            <JourneyBookingPayment
+              values={paymentValues}
+              disabled={
+                isSubmitting
+              }
+            />
+
+            {renderCommissionBreakdown()}
+          </>
         );
 
       case "review":
         return (
-          <JourneyBookingReview
-            values={reviewValues}
-            accepted={
-              reviewAccepted
-            }
-            onAcceptedChange={
-              setReviewAccepted
-            }
-            disabled={
-              isSubmitting ||
-              confirmBookingMutation.isPending
-            }
-          />
+          <>
+            <JourneyBookingReview
+              values={reviewValues}
+              accepted={
+                reviewAccepted
+              }
+              onAcceptedChange={
+                setReviewAccepted
+              }
+              disabled={
+                isSubmitting ||
+                confirmBookingMutation.isPending
+              }
+            />
+
+            {renderCommissionBreakdown()}
+          </>
         );
 
       default:

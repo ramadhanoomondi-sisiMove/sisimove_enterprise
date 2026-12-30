@@ -1,4 +1,5 @@
-// src/components/journey-booking/new/new-journey-booking-page.tsx
+
+ // src/components/journey-booking/new/new-journey-booking-page.tsx
 
 // -----------------------------------------------------------------------------
 // SisiMove — New Journey Booking
@@ -103,7 +104,7 @@ export function NewJourneyBookingPage({
   // ===========================================================================
   // Current Identity
   // ===========================================================================
-  //
+
   // Booking creation requires an authenticated account.
   //
   // The identity is only used as an authentication/readiness check.
@@ -205,14 +206,20 @@ export function NewJourneyBookingPage({
   // Booking Journey Adapter
   // ===========================================================================
   //
-  // The PublicJourney model already contains the resolved route coordinates.
+  // The PublicJourney model supplies:
+  // - resolved route coordinates;
+  // - Journey schedule and capacity;
+  // - provider fare;
+  // - public booking commission preview.
   //
-  // No coordinates are invented here.
+  // The commission preview is passed through unchanged.
+  // It is not recalculated or assessed in this component.
   //
-  // No route calculation is performed here.
+  // The preview amount and totalAmount are per-seat values.
+  // JourneyBookingForm uses the commission preview for presentation and
+  // calculates the selected-seat display total.
   //
-  // The booking workflow receives the exact Journey route and schedule
-  // projection supplied by the Journey application boundary.
+  // The backend remains authoritative during booking confirmation.
   // ===========================================================================
 
   const bookingJourney: JourneyBookingFormJourney = {
@@ -240,6 +247,9 @@ export function NewJourneyBookingPage({
     pricePerSeat: journey.pricing.amount,
     currency: journey.pricing.currency,
 
+    // Public Journey booking commission preview.
+    bookingCommission: journey.bookingCommission,
+
     vehicleMake: journey.vehicle.make,
     vehicleModel: journey.vehicle.model,
     vehicleYear: journey.vehicle.year,
@@ -250,7 +260,7 @@ export function NewJourneyBookingPage({
   // ===========================================================================
   // Booking Confirmation
   // ===========================================================================
-  //
+
   // JourneyBookingForm completes the booking workflow.
   //
   // Once the backend returns the persisted Journey Booking public identifier,
@@ -381,8 +391,9 @@ export function NewJourneyBookingPage({
               04 — Published seat price
           ----------------------------------------------------------------- */}
 
-          <JourneyPricing
+         <JourneyPricing
             pricing={journey.pricing}
+            bookingCommission={journey.bookingCommission}
           />
 
           {/* -----------------------------------------------------------------

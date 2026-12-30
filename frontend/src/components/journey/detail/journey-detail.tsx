@@ -60,6 +60,7 @@
 //   ├── vehicle
 //   ├── capacity
 //   ├── pricing
+//   ├── bookingCommission
 //   ├── preferences?
 //   └── assets[]
 //
@@ -252,10 +253,13 @@ export function JourneyDetail({
         <JourneyCapacity capacity={journey.capacity} />
 
         {/* ----------------------------------------------------------------- */}
-        {/* 04 — Published seat price                                         */}
+        {/* 04 — Published seat price and booking commission                  */}
         {/* ----------------------------------------------------------------- */}
 
-        <JourneyPricing pricing={journey.pricing} />
+        <JourneyPricing
+          pricing={journey.pricing}
+          bookingCommission={journey.bookingCommission}
+        />
 
         {/* ----------------------------------------------------------------- */}
         {/* 05 — Vehicle identity and imagery                                 */}

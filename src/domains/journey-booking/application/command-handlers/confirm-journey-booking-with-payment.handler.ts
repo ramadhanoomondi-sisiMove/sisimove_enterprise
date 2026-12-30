@@ -1,6 +1,36 @@
 // -----------------------------------------------------------------------------
 // Journey Booking — Confirm With Payment Command Handler
 // -----------------------------------------------------------------------------
+//
+// sisiMove — Confirm Journey Booking With Payment
+//
+// Responsibilities:
+// - load and validate the Journey Booking;
+// - load the associated Journey;
+// - resolve the active BOOKING commission rule;
+// - validate the passenger's commission-inclusive payment amount;
+// - hold the full passenger payment amount;
+// - increase the provider's pending balance by the journey fare only;
+// - authorize and confirm the booking;
+// - reserve journey capacity;
+// - register the passenger as EXPECTED for boarding;
+// - assess and persist the Commercial Booking Commission.
+//
+// Financial model:
+// - booking.pricing.totalAmount = provider journey fare;
+// - booking.payment.amount = passenger payable amount;
+// - passenger hold = fare + booking commission;
+// - provider pending = fare only;
+// - Commercial Booking Commission = separately assessed.
+//
+// Commission assessment is not settlement or payout.
+//
+// Transaction ownership:
+// Booking confirmation, financial authorization, boarding registration,
+// and Commercial Booking Commission assessment participate in the same
+// PrismaUnitOfWork transaction.
+//
+// -----------------------------------------------------------------------------
 
 import { Inject, Injectable } from '@nestjs/common';
 
@@ -24,6 +54,31 @@ import { JourneyBoardingMemberPublicId } from '../../../journey-boarding/domain/
 import { JourneyBoardingBookingPublicId } from '../../../journey-boarding/domain/value-objects/journey-boarding-booking-public-id.vo';
 import { JourneyBoardingParticipantRole } from '../../../journey-boarding/domain/value-objects/journey-boarding-participant-role.vo';
 import { JourneyBoardingParticipantStatus } from '../../../journey-boarding/domain/value-objects/journey-boarding-participant-status.vo';
+
+// -----------------------------------------------------------------------------
+// Commercial
+// -----------------------------------------------------------------------------
+
+import { COMMERCIAL_COMMISSION_RULE_TOKENS } from '../../../commercial/application/commercial-commission-rule.tokens';
+import { GetActiveCommercialCommissionRuleQuery } from '../../../commercial/application/queries';
+import type { GetActiveCommercialCommissionRuleHandler } from '../../../commercial/application/query-handlers';
+import { CommercialCommissionType } from '../../../commercial/domain/value-objects/commercial-commission-type.vo';
+
+import { COMMERCIAL_BOOKING_COMMISSION_TOKENS } from '../../../commercial/application/commercial-booking-commission.tokens';
+import type { CommercialBookingCommissionRepository } from '../../../commercial/domain/repositories/commercial-booking-commission.repository';
+import { CommercialBookingCommissionAggregate } from '../../../commercial/domain/aggregates/commercial-booking-commission.aggregate';
+import { CommercialBookingCommissionEntity } from '../../../commercial/domain/entities/commercial-booking-commission.entity';
+
+import { CommercialBookingCommissionBookingPublicId } from '../../../commercial/domain/value-objects/commercial-booking-commission-booking-public-id.vo';
+import { CommercialBookingCommissionJourneyPublicId } from '../../../commercial/domain/value-objects/commercial-booking-commission-journey-public-id.vo';
+import { CommercialBookingCommissionPercentage } from '../../../commercial/domain/value-objects/commercial-booking-commission-percentage.vo';
+import { CommercialBookingCommissionBaseAmount } from '../../../commercial/domain/value-objects/commercial-booking-commission-base-amount.vo';
+import { CommercialBookingCommissionAmount } from '../../../commercial/domain/value-objects/commercial-booking-commission-amount.vo';
+import { CommercialBookingCommissionCurrency } from '../../../commercial/domain/value-objects/commercial-booking-commission-currency.vo';
+
+// -----------------------------------------------------------------------------
+// Financial
+// -----------------------------------------------------------------------------
 
 import type { FinancialAccountRepository } from '../../../financial/domain/repositories/financial-account.repository';
 import { FINANCIAL_ACCOUNT_TOKENS } from '../../../financial/application/financial-account.tokens';
@@ -70,6 +125,12 @@ export class ConfirmJourneyBookingWithPaymentHandler implements CommandHandler<
     @Inject(JOURNEY_BOARDING_TOKENS.REPOSITORY)
     private readonly journeyBoardingRepository: JourneyBoardingRepository,
 
+    @Inject(COMMERCIAL_COMMISSION_RULE_TOKENS.QUERY_HANDLERS.GET_ACTIVE)
+    private readonly getActiveCommissionRuleHandler: GetActiveCommercialCommissionRuleHandler,
+
+    @Inject(COMMERCIAL_BOOKING_COMMISSION_TOKENS.REPOSITORY)
+    private readonly commercialBookingCommissionRepository: CommercialBookingCommissionRepository,
+
     @Inject(FINANCIAL_ACCOUNT_TOKENS.REPOSITORY)
     private readonly financialAccountRepository: FinancialAccountRepository,
 
@@ -90,7 +151,17 @@ export class ConfirmJourneyBookingWithPaymentHandler implements CommandHandler<
     command: ConfirmJourneyBookingWithPaymentCommand,
   ): Promise<JourneyBookingAggregate> {
     return this.unitOfWork.execute(async () => {
-      // 1. Load booking.
+      // -----------------------------------------------------------------------
+      // 0. Resolve Operation Timestamps
+      // -----------------------------------------------------------------------
+
+      const authorizedAt = command.authorizedAt ?? new Date();
+      const confirmedAt = command.confirmedAt ?? authorizedAt;
+
+      // -----------------------------------------------------------------------
+      // 1. Load Booking
+      // -----------------------------------------------------------------------
+
       const booking = await this.repository.findByPublicId(
         command.journeyBookingPublicId,
       );
@@ -101,7 +172,10 @@ export class ConfirmJourneyBookingWithPaymentHandler implements CommandHandler<
         );
       }
 
-      // 2. Load journey.
+      // -----------------------------------------------------------------------
+      // 2. Load Journey
+      // -----------------------------------------------------------------------
+
       const journey = await this.journeyRepository.findByPublicId(
         booking.journeyPublicId,
       );
@@ -112,41 +186,229 @@ export class ConfirmJourneyBookingWithPaymentHandler implements CommandHandler<
         );
       }
 
-      // 3. Hold passenger funds and record the provider's pending balance.
-      await this.authorizeFinancialPayment(booking, journey, command);
+      // -----------------------------------------------------------------------
+      // 3. Validate Booking Pricing Snapshot
+      // -----------------------------------------------------------------------
 
-      // 4. Authorize payment on the booking.
+      const pricing = booking.pricing;
+
+      if (pricing === undefined) {
+        throw new Error(
+          `Journey Booking "${booking.publicId.value}" does not contain a pricing snapshot.`,
+        );
+      }
+
+      const providerFare = pricing.totalAmount.value;
+      const pricingCurrency = pricing.currency.value;
+
+      // -----------------------------------------------------------------------
+      // 4. Resolve Active Booking Commission Rule
+      // -----------------------------------------------------------------------
+
+      const bookingCommissionType = CommercialCommissionType.create('BOOKING');
+
+      const bookingCommissionRule =
+        await this.getActiveCommissionRuleHandler.execute(
+          new GetActiveCommercialCommissionRuleQuery(
+            bookingCommissionType,
+            confirmedAt,
+          ),
+        );
+
+      if (!bookingCommissionRule.canAssess(confirmedAt)) {
+        throw new Error(
+          'An effective BOOKING commission rule is required to confirm this Journey Booking.',
+        );
+      }
+
+      // -----------------------------------------------------------------------
+      // 5. Validate Commission-Inclusive Payment
+      // -----------------------------------------------------------------------
+
+      const commissionPercentage = bookingCommissionRule.percentage.value;
+
+      const commissionAmount = Math.round(
+        (providerFare * commissionPercentage) / 100,
+      );
+
+      const expectedPassengerPayment = providerFare + commissionAmount;
+
+      const payment = booking.payment;
+
+      if (payment === undefined) {
+        throw new Error(
+          `Journey Booking "${booking.publicId.value}" does not contain a payment.`,
+        );
+      }
+
+      if (payment.amount.value !== expectedPassengerPayment) {
+        throw new Error(
+          `Passenger payment amount mismatch for booking "${booking.publicId.value}". Expected ${expectedPassengerPayment} (${providerFare} fare + ${commissionAmount} commission), received ${payment.amount.value}.`,
+        );
+      }
+
+      if (payment.currency.value !== pricingCurrency) {
+        throw new Error(
+          `Booking payment currency does not match journey pricing currency for booking "${booking.publicId.value}".`,
+        );
+      }
+
+      // -----------------------------------------------------------------------
+      // 6. Protect Commercial Commission Uniqueness
+      // -----------------------------------------------------------------------
+
+      const commercialBookingPublicId =
+        CommercialBookingCommissionBookingPublicId.create(
+          booking.publicId.value,
+        );
+
+      const existingCommission =
+        await this.commercialBookingCommissionRepository.findByBookingPublicId(
+          commercialBookingPublicId,
+        );
+
+      if (existingCommission !== null) {
+        throw new Error(
+          `A Commercial Booking Commission already exists for booking "${booking.publicId.value}" with status "${existingCommission.status.value}".`,
+        );
+      }
+
+      // -----------------------------------------------------------------------
+      // 7. Hold Passenger Funds and Allocate Provider Fare
+      // -----------------------------------------------------------------------
+
+      await this.authorizeFinancialPayment(
+        booking,
+        journey,
+        command,
+        providerFare,
+        authorizedAt,
+      );
+
+      // -----------------------------------------------------------------------
+      // 8. Authorize Payment on Booking
+      // -----------------------------------------------------------------------
+
       booking.authorizePayment(
         command.transactionPublicId,
         command.correlationId,
         command.causationId,
-        command.authorizedAt,
+        authorizedAt,
       );
 
-      // 5. Confirm booking.
-      booking.confirm(
-        command.correlationId,
-        command.causationId,
-        command.confirmedAt,
-      );
+      // -----------------------------------------------------------------------
+      // 9. Confirm Booking
+      // -----------------------------------------------------------------------
 
-      // 6. Reserve journey capacity.
+      booking.confirm(command.correlationId, command.causationId, confirmedAt);
+
+      // -----------------------------------------------------------------------
+      // 10. Reserve Journey Capacity
+      // -----------------------------------------------------------------------
+
       await this.journeyRepository.reserveCapacitySeats(
         journey.journeyId,
         booking.seats.value,
       );
 
-      // 7. Register passenger as EXPECTED for boarding.
+      // -----------------------------------------------------------------------
+      // 11. Register Passenger as EXPECTED for Boarding
+      // -----------------------------------------------------------------------
+
       await this.registerExpectedPassengerForBoarding(
         booking,
         journey.id.toString(),
       );
 
-      // 8. Persist booking.
+      // -----------------------------------------------------------------------
+      // 12. Persist Booking
+      // -----------------------------------------------------------------------
+
       await this.repository.save(booking);
+
+      // -----------------------------------------------------------------------
+      // 13. Assess and Persist Commercial Booking Commission
+      // -----------------------------------------------------------------------
+
+      await this.assessBookingCommission(
+        booking,
+        bookingCommissionRule,
+        providerFare,
+        commissionAmount,
+        pricingCurrency,
+        confirmedAt,
+        command.correlationId,
+      );
 
       return booking;
     });
+  }
+
+  // ===========================================================================
+  // Assess Commercial Booking Commission
+  // ===========================================================================
+
+  private async assessBookingCommission(
+    booking: JourneyBookingAggregate,
+    bookingCommissionRule: Awaited<
+      ReturnType<GetActiveCommercialCommissionRuleHandler['execute']>
+    >,
+    providerFare: number,
+    commissionAmount: number,
+    currency: string,
+    assessedAt: Date,
+    correlationId: string,
+  ): Promise<void> {
+    // -------------------------------------------------------------------------
+    // 1. Create Commercial Assessment Snapshot
+    // -------------------------------------------------------------------------
+
+    const commissionEntity = CommercialBookingCommissionEntity.create({
+      commissionRulePublicId: bookingCommissionRule.publicId,
+
+      bookingPublicId: CommercialBookingCommissionBookingPublicId.create(
+        booking.publicId.value,
+      ),
+
+      journeyPublicId: new CommercialBookingCommissionJourneyPublicId(
+        booking.journeyPublicId.value,
+      ),
+
+      percentage: CommercialBookingCommissionPercentage.create(
+        bookingCommissionRule.percentage.value,
+      ),
+
+      baseAmount: CommercialBookingCommissionBaseAmount.create(providerFare),
+
+      commissionAmount:
+        CommercialBookingCommissionAmount.create(commissionAmount),
+
+      currency: CommercialBookingCommissionCurrency.create(currency),
+
+      createdAt: assessedAt,
+      updatedAt: assessedAt,
+    });
+
+    // -------------------------------------------------------------------------
+    // 2. Create Commercial Aggregate
+    // -------------------------------------------------------------------------
+
+    const commissionAggregate = CommercialBookingCommissionAggregate.create(
+      commissionEntity,
+      correlationId,
+    );
+
+    // -------------------------------------------------------------------------
+    // 3. Assess Commission
+    // -------------------------------------------------------------------------
+
+    commissionAggregate.assess(assessedAt, correlationId);
+
+    // -------------------------------------------------------------------------
+    // 4. Persist Commercial Aggregate
+    // -------------------------------------------------------------------------
+
+    await this.commercialBookingCommissionRepository.save(commissionAggregate);
   }
 
   // ===========================================================================
@@ -227,8 +489,13 @@ export class ConfirmJourneyBookingWithPaymentHandler implements CommandHandler<
       Awaited<ReturnType<JourneyRepository['findByPublicId']>>
     >,
     command: ConfirmJourneyBookingWithPaymentCommand,
+    providerFare: number,
+    authorizedAt: Date,
   ): Promise<void> {
-    // 1. Resolve booking payment.
+    // -------------------------------------------------------------------------
+    // 1. Resolve Booking Payment
+    // -------------------------------------------------------------------------
+
     const payment = booking.payment;
 
     if (payment === undefined) {
@@ -237,10 +504,15 @@ export class ConfirmJourneyBookingWithPaymentHandler implements CommandHandler<
       );
     }
 
-    const amount = payment.amount.value;
+    // Passenger payment includes the provider fare and platform commission.
+    const passengerPaymentAmount = payment.amount.value;
+
     const currency = Currency.create(payment.currency.value);
 
-    // 2. Resolve passenger account.
+    // -------------------------------------------------------------------------
+    // 2. Resolve Passenger Account
+    // -------------------------------------------------------------------------
+
     const passengerOwnerPublicId = FinancialAccountOwnerPublicId.create(
       booking.passengerPublicId.value,
     );
@@ -254,7 +526,10 @@ export class ConfirmJourneyBookingWithPaymentHandler implements CommandHandler<
       throw new FinancialAccountNotFoundException(passengerOwnerPublicId.value);
     }
 
-    // 3. Resolve provider account exactly once.
+    // -------------------------------------------------------------------------
+    // 3. Resolve Provider Account Exactly Once
+    // -------------------------------------------------------------------------
+
     const providerOwnerPublicId = FinancialAccountOwnerPublicId.create(
       journey.providerPublicId.value,
     );
@@ -268,7 +543,10 @@ export class ConfirmJourneyBookingWithPaymentHandler implements CommandHandler<
       throw new FinancialAccountNotFoundException(providerOwnerPublicId.value);
     }
 
-    // 4. Validate account currencies before changing either balance.
+    // -------------------------------------------------------------------------
+    // 4. Validate Account Currencies Before Changing Either Balance
+    // -------------------------------------------------------------------------
+
     if (!passengerAccount.currency.equals(currency)) {
       throw new Error(
         `Passenger financial account currency does not match booking currency for booking "${booking.publicId.value}".`,
@@ -281,13 +559,22 @@ export class ConfirmJourneyBookingWithPaymentHandler implements CommandHandler<
       );
     }
 
-    // 5. Hold passenger funds.
-    passengerAccount.holdFunds(amount, currency, command.authorizedAt);
+    // -------------------------------------------------------------------------
+    // 5. Hold the Full Passenger Payment Amount
+    // -------------------------------------------------------------------------
 
-    // 6. Increase provider pending balance once.
-    providerAccount.increasePending(amount, currency, command.authorizedAt);
+    passengerAccount.holdFunds(passengerPaymentAmount, currency, authorizedAt);
 
-    // 7. Create references for the passenger HOLD transaction.
+    // -------------------------------------------------------------------------
+    // 6. Increase Provider Pending Balance by Fare Only
+    // -------------------------------------------------------------------------
+
+    providerAccount.increasePending(providerFare, currency, authorizedAt);
+
+    // -------------------------------------------------------------------------
+    // 7. Create References for the Passenger HOLD Transaction
+    // -------------------------------------------------------------------------
+
     const passengerAccountReference = FinancialAccountReference.create(
       'FINANCIAL_ACCOUNT',
       passengerAccount.publicId.value,
@@ -298,9 +585,12 @@ export class ConfirmJourneyBookingWithPaymentHandler implements CommandHandler<
       booking.publicId.value,
     );
 
-    const transactionAmount = Money.create(amount, currency);
+    const transactionAmount = Money.create(passengerPaymentAmount, currency);
 
-    // 8. Record the passenger's AVAILABLE -> HELD movement.
+    // -------------------------------------------------------------------------
+    // 8. Record the Passenger's AVAILABLE -> HELD Movement
+    // -------------------------------------------------------------------------
+
     const transaction = FinancialTransactionAggregate.create(
       {
         type: FinancialTransactionType.create('HOLD'),
@@ -308,7 +598,7 @@ export class ConfirmJourneyBookingWithPaymentHandler implements CommandHandler<
         reference: transactionReference,
       },
       command.correlationId,
-      command.authorizedAt,
+      authorizedAt,
     );
 
     transaction.addEntry(
@@ -316,9 +606,9 @@ export class ConfirmJourneyBookingWithPaymentHandler implements CommandHandler<
         account: passengerAccountReference,
         type: FinancialTransactionEntryType.create('DEBIT'),
         balanceType: FinancialBalanceType.create('AVAILABLE'),
-        amount: Money.create(amount, currency),
+        amount: Money.create(passengerPaymentAmount, currency),
       },
-      command.authorizedAt,
+      authorizedAt,
     );
 
     transaction.addEntry(
@@ -326,17 +616,22 @@ export class ConfirmJourneyBookingWithPaymentHandler implements CommandHandler<
         account: passengerAccountReference,
         type: FinancialTransactionEntryType.create('CREDIT'),
         balanceType: FinancialBalanceType.create('HELD'),
-        amount: Money.create(amount, currency),
+        amount: Money.create(passengerPaymentAmount, currency),
       },
-      command.authorizedAt,
+      authorizedAt,
     );
 
-    transaction.complete(command.correlationId, command.authorizedAt);
+    transaction.complete(command.correlationId, authorizedAt);
 
     await this.financialTransactionRepository.save(transaction);
 
-    // 9. Create the passenger's hold record.
-    const holdAmount = FinancialAccountHeldAmount.create(amount);
+    // -------------------------------------------------------------------------
+    // 9. Create the Passenger's Hold Record
+    // -------------------------------------------------------------------------
+
+    const holdAmount = FinancialAccountHeldAmount.create(
+      passengerPaymentAmount,
+    );
 
     const holdReference = FinancialHoldReference.create(
       'JOURNEY_BOOKING',
@@ -359,8 +654,12 @@ export class ConfirmJourneyBookingWithPaymentHandler implements CommandHandler<
 
     await this.financialAccountHoldRepository.create(hold);
 
-    // 10. Persist both account balance changes in the same unit of work.
+    // -------------------------------------------------------------------------
+    // 10. Persist Both Account Balance Changes in the Same Unit of Work
+    // -------------------------------------------------------------------------
+
     await this.financialAccountRepository.save(passengerAccount);
+
     await this.financialAccountRepository.save(providerAccount);
   }
 }

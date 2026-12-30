@@ -9,6 +9,13 @@
 // Presents the final booking summary before the passenger confirms the
 // Journey Booking.
 //
+// Pricing boundary:
+// - pricePerSeat and subtotal represent the provider fare.
+// - discountAmount and adjustmentAmount represent fare adjustments.
+// - bookingCommissionAmount represents the booking commission.
+// - totalAmount represents the full passenger payable amount, including
+//   booking commission.
+//
 // Presentation only:
 // - No API calls
 // - No booking state transitions
@@ -46,6 +53,10 @@ export interface JourneyBookingReviewValues {
   readonly subtotal: number;
   readonly discountAmount?: number;
   readonly adjustmentAmount?: number;
+
+  readonly bookingCommissionAmount: number;
+  readonly bookingCommissionPercentage: string;
+
   readonly totalAmount: number;
   readonly currency: string;
 }
@@ -124,6 +135,17 @@ export function JourneyBookingReview({
       ? vehicleParts.join(" ")
       : null;
 
+  const hasDiscount =
+    values.discountAmount !== undefined &&
+    values.discountAmount !== 0;
+
+  const hasAdjustment =
+    values.adjustmentAmount !== undefined &&
+    values.adjustmentAmount !== 0;
+
+  const hasBookingCommission =
+    values.bookingCommissionAmount > 0;
+
   return (
     <section
       aria-labelledby="journey-booking-review-title"
@@ -146,8 +168,9 @@ export function JourneyBookingReview({
         </h2>
 
         <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--foreground-secondary)]">
-          Review everything one last time before confirming
-          your Journey Booking.
+          Review your journey, seats and complete payment
+          amount one last time before confirming your
+          Journey Booking.
         </p>
       </div>
 
@@ -234,24 +257,30 @@ export function JourneyBookingReview({
       {/* Price Summary                                                       */}
       {/* ------------------------------------------------------------------- */}
 
-      <div className="rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-sm)]">
+      <div className="overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-sm)]">
         <div className="border-b border-[var(--border-subtle)] p-5 sm:p-6">
           <h3 className="text-sm font-semibold text-[var(--foreground)]">
-            Price summary
+            Payment summary
           </h3>
+
+          <p className="mt-1 text-xs text-[var(--foreground-muted)]">
+            Complete breakdown of your booking amount
+          </p>
         </div>
 
         <div className="space-y-4 p-5 sm:p-6">
+          {/* Provider fare */}
+
           <div className="flex items-center justify-between gap-4 text-sm">
             <span className="text-[var(--foreground-secondary)]">
-              {values.seats} ×{" "}
+              Provider fare ({values.seats} ×{" "}
               {formatMoney(
                 values.pricePerSeat,
                 values.currency,
-              )}
+              )})
             </span>
 
-            <span className="font-medium text-[var(--foreground)]">
+            <span className="shrink-0 font-medium text-[var(--foreground)]">
               {formatMoney(
                 values.subtotal,
                 values.currency,
@@ -259,48 +288,75 @@ export function JourneyBookingReview({
             </span>
           </div>
 
-          {values.discountAmount !== undefined &&
-            values.discountAmount !== 0 && (
-              <div className="flex items-center justify-between gap-4 text-sm">
-                <span className="text-[var(--success)]">
-                  Discount
-                </span>
+          {/* Discount */}
 
-                <span className="font-medium text-[var(--success)]">
-                  −
-                  {formatMoney(
-                    Math.abs(values.discountAmount),
-                    values.currency,
-                  )}
-                </span>
+          {hasDiscount && (
+            <div className="flex items-center justify-between gap-4 text-sm">
+              <span className="text-[var(--success)]">
+                Discount
+              </span>
+
+              <span className="shrink-0 font-medium text-[var(--success)]">
+                −
+                {formatMoney(
+                  Math.abs(values.discountAmount ?? 0),
+                  values.currency,
+                )}
+              </span>
+            </div>
+          )}
+
+          {/* Adjustment */}
+
+          {hasAdjustment && (
+            <div className="flex items-center justify-between gap-4 text-sm">
+              <span className="text-[var(--foreground-secondary)]">
+                Fare adjustment
+              </span>
+
+              <span className="shrink-0 font-medium text-[var(--foreground)]">
+                {formatMoney(
+                  values.adjustmentAmount ?? 0,
+                  values.currency,
+                )}
+              </span>
+            </div>
+          )}
+
+          {/* Booking commission */}
+
+          {hasBookingCommission && (
+            <div className="flex items-center justify-between gap-4 text-sm">
+              <div>
+                <p className="font-medium text-[var(--foreground)]">
+                  Booking commission
+                </p>
+
+                <p className="mt-1 text-xs text-[var(--foreground-muted)]">
+                  {values.bookingCommissionPercentage}% of provider fare
+                </p>
               </div>
-            )}
 
-          {values.adjustmentAmount !== undefined &&
-            values.adjustmentAmount !== 0 && (
-              <div className="flex items-center justify-between gap-4 text-sm">
-                <span className="text-[var(--foreground-secondary)]">
-                  Adjustment
-                </span>
+              <span className="shrink-0 font-medium text-[var(--foreground)]">
+                {formatMoney(
+                  values.bookingCommissionAmount,
+                  values.currency,
+                )}
+              </span>
+            </div>
+          )}
 
-                <span className="font-medium text-[var(--foreground)]">
-                  {formatMoney(
-                    values.adjustmentAmount,
-                    values.currency,
-                  )}
-                </span>
-              </div>
-            )}
+          {/* Passenger payable total */}
 
           <div className="border-t border-[var(--border-subtle)] pt-4">
             <div className="flex items-end justify-between gap-4">
               <div>
                 <p className="text-sm font-bold text-[var(--foreground)]">
-                  Total
+                  Total payable
                 </p>
 
                 <p className="mt-1 text-xs text-[var(--foreground-muted)]">
-                  Booking total
+                  Provider fare plus booking commission
                 </p>
               </div>
 
@@ -346,8 +402,9 @@ export function JourneyBookingReview({
 
           <span className="mt-1 block text-sm leading-5 text-[var(--foreground-secondary)]">
             I have reviewed the journey, selected seats,
-            pricing, and payment information and want to
-            confirm this Journey Booking.
+            provider fare, booking commission and total
+            payable amount, and want to confirm this
+            Journey Booking.
           </span>
         </span>
       </label>

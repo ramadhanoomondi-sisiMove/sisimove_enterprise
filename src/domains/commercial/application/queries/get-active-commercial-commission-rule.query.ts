@@ -19,7 +19,10 @@ import type { CommercialCommissionType } from '../../domain/value-objects';
 // -----------------------------------------------------------------------------
 
 export class GetActiveCommercialCommissionRuleQuery extends Query {
-  public constructor(public readonly type: CommercialCommissionType) {
+  public constructor(
+    public readonly type: CommercialCommissionType,
+    public readonly effectiveAt: Date = new Date(),
+  ) {
     super();
   }
 }

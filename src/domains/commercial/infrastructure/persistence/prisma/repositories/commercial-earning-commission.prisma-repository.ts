@@ -190,7 +190,10 @@ import { Injectable } from '@nestjs/common';
 
 import type { Prisma } from '@prisma/client';
 
-import { PrismaService } from '../../../../../../infrastructure/database/prisma/prisma.service';
+import {
+  PrismaTransactionContext,
+  type PrismaClientLike,
+} from '../../../../../../infrastructure/database/prisma/prisma-transaction.context';
 
 // -----------------------------------------------------------------------------
 // Foundation
@@ -313,7 +316,20 @@ export class CommercialEarningCommissionPrismaRepository implements CommercialEa
   // Constructor
   // ===========================================================================
 
-  constructor(private readonly prisma: PrismaService) {}
+  public constructor(
+    private readonly transactionContext: PrismaTransactionContext,
+  ) {}
+
+  /**
+   * Returns the Prisma client associated with the current unit of work.
+   *
+   * When a PrismaUnitOfWork is active, repository operations participate in
+   * its transaction. Outside a unit of work, the context returns the root
+   * Prisma client.
+   */
+  private get prisma(): PrismaClientLike {
+    return this.transactionContext.getClient();
+  }
 
   // ===========================================================================
   // Persistence

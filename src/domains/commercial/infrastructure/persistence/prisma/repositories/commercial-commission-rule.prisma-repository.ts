@@ -1,6 +1,10 @@
 // -----------------------------------------------------------------------------
-// Commercial Commission Rule Prisma Repository
+// Path:
+// commercial/infrastructure/persistence/repositories/
+// commercial-commission-rule.prisma-repository.ts
 // -----------------------------------------------------------------------------
+//
+// Commercial Commission Rule Prisma Repository
 //
 // Prisma persistence implementation for the Commercial Commission Rule
 // repository.
@@ -38,6 +42,27 @@
 // - detecting overlapping effective periods.
 //
 // -----------------------------------------------------------------------------
+// TRANSACTION BOUNDARY
+// -----------------------------------------------------------------------------
+//
+// PrismaTransactionContext provides the active Prisma transaction client.
+//
+// When this repository is called inside PrismaUnitOfWork.execute():
+//
+//   repository operation
+//          │
+//          ▼
+//   PrismaTransactionContext.getClient()
+//          │
+//          ▼
+//   active Prisma.TransactionClient
+//
+// Outside an active transaction, the context provides the root Prisma client.
+//
+// This allows rule persistence and commission assessment to participate in
+// the same transaction.
+//
+// -----------------------------------------------------------------------------
 // CROSS-RULE EFFECTIVE-PERIOD INTEGRITY
 // -----------------------------------------------------------------------------
 //
@@ -51,8 +76,6 @@
 // or:
 //
 //   CommercialCommissionRuleAggregate
-//
-// because either object represents only ONE commission rule.
 //
 // The repository provides the persistence-level query required by the
 // application/domain coordination layer:
@@ -125,7 +148,6 @@
 // - does not validate cross-rule overlap.
 //
 // The mapper owns entity reconstruction.
-//
 // -----------------------------------------------------------------------------
 
 // -----------------------------------------------------------------------------
@@ -140,7 +162,10 @@ import { Injectable } from '@nestjs/common';
 
 import type { CommercialCommissionRule as PrismaCommercialCommissionRule } from '@prisma/client';
 
-import { PrismaService } from '../../../../../../infrastructure/database/prisma/prisma.service';
+import {
+  PrismaTransactionContext,
+  type PrismaClientLike,
+} from '../../../../../../infrastructure/database/prisma/prisma-transaction.context';
 
 // -----------------------------------------------------------------------------
 // Aggregate
@@ -213,8 +238,11 @@ type CommercialCommissionRuleRecord = PrismaCommercialCommissionRule;
  * - existence checks;
  * - cross-rule effective-period lookup.
  *
- * Domain lifecycle transitions and domain events remain exclusively within the
- * aggregate and entity.
+ * Domain lifecycle transitions and domain events remain exclusively within
+ * the aggregate and entity.
+ *
+ * All Prisma operations resolve their client through
+ * PrismaTransactionContext.
  */
 @Injectable()
 export class CommercialCommissionRulePrismaRepository implements CommercialCommissionRuleRepository {
@@ -222,7 +250,31 @@ export class CommercialCommissionRulePrismaRepository implements CommercialCommi
   // Constructor
   // ===========================================================================
 
-  constructor(private readonly prisma: PrismaService) {}
+  public constructor(
+    private readonly transactionContext: PrismaTransactionContext,
+  ) {}
+
+  // ===========================================================================
+  // Transaction-Aware Prisma Client
+  // ===========================================================================
+
+  /**
+   * Resolves the Prisma client for the current execution context.
+   *
+   * Inside PrismaUnitOfWork.execute():
+   *
+   *   Returns the active Prisma transaction client.
+   *
+   * Outside a unit of work:
+   *
+   *   Returns the root Prisma client.
+   *
+   * Every repository operation uses this getter to ensure consistent
+   * transaction participation.
+   */
+  private get prisma(): PrismaClientLike {
+    return this.transactionContext.getClient();
+  }
 
   // ===========================================================================
   // Persistence

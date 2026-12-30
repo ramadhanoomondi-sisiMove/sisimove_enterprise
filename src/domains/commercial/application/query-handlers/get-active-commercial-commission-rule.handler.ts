@@ -29,7 +29,10 @@ export class GetActiveCommercialCommissionRuleHandler implements QueryHandler<
   public async execute(
     query: GetActiveCommercialCommissionRuleQuery,
   ): Promise<CommercialCommissionRuleAggregate> {
-    const aggregate = await this.repository.findActiveRule(query.type);
+    const aggregate = await this.repository.findEffectiveRule(
+      query.type,
+      query.effectiveAt,
+    );
 
     if (!aggregate) {
       throw new CommercialCommissionRuleNotFoundException(query.type.value);

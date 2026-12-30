@@ -1,6 +1,10 @@
 // -----------------------------------------------------------------------------
-// Commercial Booking Commission Prisma Repository
+// Path:
+// commercial/infrastructure/persistence/repositories/
+// commercial-booking-commission.prisma-repository.ts
 // -----------------------------------------------------------------------------
+//
+// Commercial Booking Commission Prisma Repository
 //
 // Prisma persistence implementation for the Commercial Booking Commission
 // repository.
@@ -39,6 +43,28 @@
 // - querying cancelled commissions;
 // - supporting entity-level queries;
 // - supporting existence checks.
+//
+// -----------------------------------------------------------------------------
+// TRANSACTION BOUNDARY
+// -----------------------------------------------------------------------------
+//
+// PrismaTransactionContext provides the active Prisma transaction client.
+//
+// When this repository is called inside PrismaUnitOfWork.execute():
+//
+//   repository operation
+//          │
+//          ▼
+//   PrismaTransactionContext.getClient()
+//          │
+//          ▼
+//   active Prisma.TransactionClient
+//
+// Outside an active transaction, the context provides the root Prisma client.
+//
+// This ensures repository operations participate in the same transaction
+// without importing transaction infrastructure into the domain or application
+// layers.
 //
 // -----------------------------------------------------------------------------
 // CROSS-DOMAIN REFERENCES
@@ -150,7 +176,10 @@ import { Injectable } from '@nestjs/common';
 
 import type { Prisma } from '@prisma/client';
 
-import { PrismaService } from '../../../../../../infrastructure/database/prisma/prisma.service';
+import {
+  PrismaTransactionContext,
+  type PrismaClientLike,
+} from '../../../../../../infrastructure/database/prisma/prisma-transaction.context';
 
 // -----------------------------------------------------------------------------
 // Aggregate
@@ -229,6 +258,9 @@ type CommercialBookingCommissionRecord =
  * The repository contains no Commercial business rules.
  *
  * It is responsible only for persistence coordination and query execution.
+ *
+ * All Prisma operations resolve their client through
+ * PrismaTransactionContext so they participate in the active unit of work.
  */
 @Injectable()
 export class CommercialBookingCommissionPrismaRepository implements CommercialBookingCommissionRepository {
@@ -258,7 +290,32 @@ export class CommercialBookingCommissionPrismaRepository implements CommercialBo
   // Constructor
   // ===========================================================================
 
-  constructor(private readonly prisma: PrismaService) {}
+  public constructor(
+    private readonly transactionContext: PrismaTransactionContext,
+  ) {}
+
+  // ===========================================================================
+  // Transaction-Aware Prisma Client
+  // ===========================================================================
+
+  /**
+   * Resolves the Prisma client for the current execution context.
+   *
+   * Inside PrismaUnitOfWork.execute():
+   *
+   *   Returns the active Prisma transaction client.
+   *
+   * Outside a unit of work:
+   *
+   *   Returns the root Prisma client.
+   *
+   * Keeping this resolution inside the repository ensures that all
+   * persistence operations consistently participate in the ambient
+   * transaction when one exists.
+   */
+  private get prisma(): PrismaClientLike {
+    return this.transactionContext.getClient();
+  }
 
   // ===========================================================================
   // Persistence
@@ -276,6 +333,11 @@ export class CommercialBookingCommissionPrismaRepository implements CommercialBo
    * relationship using the rule's public identifier.
    *
    * No commercial assessment is recalculated during persistence.
+   *
+   * The upsert uses aggregate public identity.
+   *
+   * The database-level unique constraint on bookingPublicId remains the
+   * final protection against multiple commission records for one Booking.
    */
   public async save(
     aggregate: CommercialBookingCommissionAggregate,
@@ -717,20 +779,6 @@ export class CommercialBookingCommissionPrismaRepository implements CommercialBo
   ): CommercialBookingCommissionAggregate {
     const entity = CommercialBookingCommissionPrismaMapper.toDomain(record);
 
-    console.log('[Repository Before Aggregate]', {
-      publicId: entity.publicId.value,
-      percentage: entity.percentage,
-      percentageValue: entity.percentage?.value,
-    });
-
-    const aggregate = CommercialBookingCommissionAggregate.rehydrate(entity);
-
-    console.log('[Repository After Aggregate]', {
-      publicId: aggregate.publicId.value,
-      percentage: aggregate.bookingCommission.percentage,
-      percentageValue: aggregate.bookingCommission.percentage?.value,
-    });
-
-    return aggregate;
+    return CommercialBookingCommissionAggregate.rehydrate(entity);
   }
 }

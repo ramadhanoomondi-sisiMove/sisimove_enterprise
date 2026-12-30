@@ -15,6 +15,7 @@ import { JourneyBoardingModule } from '../journey-boarding/journey-boarding.modu
 import { SocialModule } from '../social/social.module';
 import { TrustModule } from '../trust/trust.module';
 import { MessagingModule } from '../messaging/messaging.module';
+import { CommercialModule } from '../commercial/commercial.module';
 
 // -----------------------------------------------------------------------------
 // Infrastructure
@@ -109,6 +110,8 @@ import {
     FinancialModule,
 
     MessagingModule,
+
+    CommercialModule,
 
     PrismaModule,
   ],
