@@ -1,15 +1,24 @@
+
 // -----------------------------------------------------------------------------
-// Journey Booking Snapshot Model
+// SisiMove — Journey Booking Snapshot Model
 // -----------------------------------------------------------------------------
 //
-// Frontend representation of the immutable journey information captured when
+// Frontend representation of the immutable Journey information captured when
 // a Journey Booking was created.
 //
-// This model is intentionally a booking-owned snapshot. It does not reference
-// or depend on the current Journey model because the Journey may change after
-// the booking has been created.
+// This model is intentionally booking-owned. It does not reference or depend
+// on the current Journey model because the Journey may change or become
+// unavailable after the booking has been created.
 //
 // The backend JourneyBooking aggregate owns this snapshot.
+//
+// IMPORTANT:
+//
+// - Snapshot data is historical and must not be replaced with current Journey
+//   information when rendering an existing booking.
+// - Coordinates are represented as numbers at the HTTP boundary.
+// - Optional vehicle and arrival information follows the API response shape.
+// - The frontend must not modify or reconstruct historical snapshot data.
 // -----------------------------------------------------------------------------
 
 // -----------------------------------------------------------------------------
@@ -24,19 +33,22 @@
  * value object.
  */
 export interface JourneyBookingCoordinates {
-  latitude: number;
-  longitude: number;
+  readonly latitude: number;
+  readonly longitude: number;
 }
 
 /**
  * Vehicle information captured at booking time.
+ *
+ * Optional properties reflect information that may not have been available
+ * when the booking snapshot was created.
  */
 export interface JourneyBookingVehicleSnapshot {
-  make?: string;
-  model?: string;
-  year?: number;
-  color?: string;
-  registration?: string;
+  readonly make?: string;
+  readonly model?: string;
+  readonly year?: number;
+  readonly color?: string;
+  readonly registration?: string;
 }
 
 // -----------------------------------------------------------------------------
@@ -46,68 +58,74 @@ export interface JourneyBookingVehicleSnapshot {
 /**
  * Journey information preserved as part of a Journey Booking.
  *
- * This is historical booking data and should not be replaced with current
- * Journey information when rendering an existing booking.
+ * This is historical booking data. It should remain independent of subsequent
+ * changes to the current Journey.
  */
 export interface JourneyBookingSnapshot {
   /**
    * Public identity of the booking snapshot.
    */
-  publicId: string;
+  readonly publicId: string;
 
   /**
    * Origin name captured when the booking was created.
    */
-  originName: string;
+  readonly originName: string;
 
   /**
    * Destination name captured when the booking was created.
    */
-  destinationName: string;
+  readonly destinationName: string;
 
   /**
    * Origin coordinates captured when the booking was created.
    */
-  originCoordinates: JourneyBookingCoordinates;
+  readonly originCoordinates: JourneyBookingCoordinates;
 
   /**
    * Destination coordinates captured when the booking was created.
    */
-  destinationCoordinates: JourneyBookingCoordinates;
+  readonly destinationCoordinates: JourneyBookingCoordinates;
 
   /**
    * Scheduled departure captured at booking time.
    *
    * ISO-8601 timestamp returned by the API.
    */
-  departureAt: string;
+  readonly departureAt: string;
 
   /**
    * Scheduled arrival captured at booking time.
    *
-   * May be absent when the booking was created without a known arrival time.
+   * Absent when the API does not provide an arrival time.
    */
-  arrivalAt?: string;
+  readonly arrivalAt?: string;
 
   /**
    * IANA timezone captured at booking time.
    *
    * Example: "Africa/Nairobi".
    */
-  timezone: string;
+  readonly timezone: string;
 
   /**
    * Vehicle information captured at booking time.
+   *
+   * Absent when vehicle information was not available.
    */
-  vehicle?: JourneyBookingVehicleSnapshot;
+  readonly vehicle?: JourneyBookingVehicleSnapshot;
 
   /**
    * Snapshot creation timestamp.
+   *
+   * ISO-8601 timestamp returned by the API.
    */
-  createdAt: string;
+  readonly createdAt: string;
 
   /**
    * Snapshot last modification timestamp.
+   *
+   * ISO-8601 timestamp returned by the API.
    */
-  updatedAt: string;
+  readonly updatedAt: string;
 }

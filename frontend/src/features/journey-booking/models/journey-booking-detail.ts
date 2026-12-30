@@ -8,7 +8,9 @@
 // Frontend application model for Journey Booking detail and booking-list
 // surfaces.
 //
-// The backend response is authoritative for booking state and journey activity.
+// The backend response is authoritative for booking state, pricing, payment,
+// cancellation, provider information, and journey activity.
+//
 // This model represents the REST response without reproducing backend domain
 // entities, value objects, or lifecycle behavior.
 //
@@ -16,8 +18,15 @@
 //
 // - `journey` is nullable because a Journey may no longer be available.
 // - `snapshot` preserves the historical Journey data captured at booking time.
+// - `pricing` represents the historical booking pricing snapshot.
+// - `pricing.commission` represents the persisted commission assessment,
+//   not a preview derived from the Journey's current commission configuration.
+// - `payment.amount` represents the amount associated with the payment.
 // - `activitySummary` is returned alongside `booking` by the detail endpoint.
-// - The frontend consumes activity counts rather than calculating them.
+// - The frontend consumes backend-provided values rather than recalculating
+//   financial amounts or activity counts.
+// - Payment authorization, capture, refund, and settlement remain backend
+//   responsibilities.
 // -----------------------------------------------------------------------------
 
 import type { JourneyBookingCancellationReason } from './journey-booking-cancellation-reason';
@@ -59,6 +68,11 @@ export interface JourneyBookingActivitySummary {
 // Journey Booking Detail — Snapshot
 // -----------------------------------------------------------------------------
 
+/**
+ * Historical Journey information captured when the booking was created.
+ *
+ * This data remains available even when the current Journey is unavailable.
+ */
 export interface JourneyBookingDetailSnapshot {
   readonly publicId: string;
 
@@ -91,9 +105,56 @@ export interface JourneyBookingDetailSnapshot {
 }
 
 // -----------------------------------------------------------------------------
+// Journey Booking Detail — Commission Assessment
+// -----------------------------------------------------------------------------
+
+/**
+ * Persisted commission assessment associated with this booking.
+ *
+ * This is the commission assessed for the booking, not a public-facing
+ * commission preview calculated from the Journey's current configuration.
+ *
+ * Monetary values are represented in the smallest currency unit.
+ *
+ * The backend remains authoritative for the assessment and its amount.
+ */
+export interface JourneyBookingDetailCommission {
+  /**
+   * Public identifier of the commission rule used for the assessment.
+   */
+  readonly commissionRulePublicId: string;
+
+  /**
+   * Assessed commission percentage represented as a decimal string.
+   *
+   * Example: "5.00" represents five percent.
+   */
+  readonly percentage: string;
+
+  /**
+   * Assessed commission amount in the smallest currency unit.
+   */
+  readonly amount: number;
+
+  /**
+   * Currency of the assessed commission.
+   */
+  readonly currency: string;
+}
+
+// -----------------------------------------------------------------------------
 // Journey Booking Detail — Pricing
 // -----------------------------------------------------------------------------
 
+/**
+ * Historical pricing snapshot associated with a Journey Booking.
+ *
+ * The backend pricing snapshot is authoritative. The frontend must not
+ * recalculate the booking fare or commission from current Journey settings.
+ *
+ * `totalAmount` retains the meaning defined by the backend pricing contract.
+ * The separately assessed commission is exposed through `commission`.
+ */
 export interface JourneyBookingDetailPricing {
   readonly publicId: string;
 
@@ -105,7 +166,21 @@ export interface JourneyBookingDetailPricing {
   readonly subtotal: number;
   readonly discountAmount: number;
   readonly adjustmentAmount: number;
+
+  /**
+   * Total represented by the booking pricing snapshot.
+   *
+   * Its inclusion or exclusion of commission must follow the backend contract.
+   */
   readonly totalAmount: number;
+
+  /**
+   * Persisted commission assessment for this booking.
+   *
+   * Null when no commission assessment is associated with the pricing record
+   * or when the backend response does not provide one.
+   */
+  readonly commission: JourneyBookingDetailCommission | null;
 
   readonly currency: string;
 
@@ -117,13 +192,24 @@ export interface JourneyBookingDetailPricing {
 // Journey Booking Detail — Payment
 // -----------------------------------------------------------------------------
 
+/**
+ * Payment state and amount associated with a Journey Booking.
+ *
+ * Payment processing and lifecycle transitions are owned by the backend
+ * financial/payment context. The frontend must treat these values as
+ * server-authoritative.
+ */
 export interface JourneyBookingDetailPayment {
   readonly publicId: string;
 
   readonly status: JourneyBookingPaymentStatus;
 
   /**
-   * Monetary amount represented in the smallest currency unit.
+   * Monetary amount associated with this payment, represented in the
+   * smallest currency unit.
+   *
+   * This is the payment amount returned by the backend. It must not be
+   * independently reconstructed from pricing and commission in the frontend.
    */
   readonly amount: number;
 
@@ -268,8 +354,16 @@ export interface JourneyBookingDetail {
    */
   readonly snapshot: JourneyBookingDetailSnapshot | null;
 
+  /**
+   * Historical booking pricing and commission assessment.
+   */
   readonly pricing: JourneyBookingDetailPricing | null;
+
+  /**
+   * Backend-authoritative payment information.
+   */
   readonly payment: JourneyBookingDetailPayment | null;
+
   readonly cancellation: JourneyBookingDetailCancellation | null;
 
   readonly version: number;

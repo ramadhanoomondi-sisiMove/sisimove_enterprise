@@ -251,12 +251,30 @@ export function JourneyBookingForm({
     journey.bookingCommission.amount * seats;
 
   /**
-   * Full amount payable by the passenger.
+   * Full amount payable by the passenger in major currency units.
    *
    * This includes the provider fare and booking commission.
+   * These major-unit values remain the source for frontend presentation and
+   * Journey Booking pricing snapshots.
    */
   const passengerPayableTotal =
     providerFareTotal + bookingCommissionTotal;
+
+  /**
+   * Financial API amounts in minor currency units.
+   *
+   * The frontend owns this boundary conversion. For KES, one major unit
+   * equals 100 minor units. Keep the original major-unit totals above for
+   * display and Journey Booking pricing data.
+   */
+  const providerFareTotalMinor =
+    Math.round(providerFareTotal * 100);
+
+  const bookingCommissionTotalMinor =
+    Math.round(bookingCommissionTotal * 100);
+
+  const passengerPayableTotalMinor =
+    providerFareTotalMinor + bookingCommissionTotalMinor;
 
   const commissionPercentage =
     journey.bookingCommission.percentage;
@@ -552,7 +570,7 @@ export function JourneyBookingForm({
         journeyBookingPublicId: bookingPublicId,
         request: {
           status: "PENDING",
-          amount: passengerPayableTotal,
+          amount: passengerPayableTotalMinor,
           currency: journey.currency,
         },
       });

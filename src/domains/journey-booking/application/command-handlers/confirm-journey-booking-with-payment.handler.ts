@@ -16,6 +16,11 @@
 // - register the passenger as EXPECTED for boarding;
 // - assess and persist the Commercial Booking Commission.
 //
+// Monetary representation:
+// - Financial amounts are received in minor currency units.
+// - This handler passes monetary amounts to Financial unchanged.
+// - No monetary conversion is performed here.
+//
 // Financial model:
 // - booking.pricing.totalAmount = provider journey fare;
 // - booking.payment.amount = passenger payable amount;
@@ -345,7 +350,7 @@ export class ConfirmJourneyBookingWithPaymentHandler implements CommandHandler<
   }
 
   // ===========================================================================
-  // Assess Commercial Booking Commission
+  // Assess Booking Commission
   // ===========================================================================
 
   private async assessBookingCommission(
@@ -504,10 +509,12 @@ export class ConfirmJourneyBookingWithPaymentHandler implements CommandHandler<
       );
     }
 
-    // Passenger payment includes the provider fare and platform commission.
-    const passengerPaymentAmount = payment.amount.value;
-
     const currency = Currency.create(payment.currency.value);
+
+    // Financial expects minor currency units.
+    // These values are passed through unchanged.
+    const passengerPaymentAmount = payment.amount.value;
+    const providerFareAmount = providerFare;
 
     // -------------------------------------------------------------------------
     // 2. Resolve Passenger Account
@@ -569,7 +576,7 @@ export class ConfirmJourneyBookingWithPaymentHandler implements CommandHandler<
     // 6. Increase Provider Pending Balance by Fare Only
     // -------------------------------------------------------------------------
 
-    providerAccount.increasePending(providerFare, currency, authorizedAt);
+    providerAccount.increasePending(providerFareAmount, currency, authorizedAt);
 
     // -------------------------------------------------------------------------
     // 7. Create References for the Passenger HOLD Transaction
@@ -588,7 +595,7 @@ export class ConfirmJourneyBookingWithPaymentHandler implements CommandHandler<
     const transactionAmount = Money.create(passengerPaymentAmount, currency);
 
     // -------------------------------------------------------------------------
-    // 8. Record the Passenger's AVAILABLE -> HELD Movement
+    // 8. Record the Passenger's AVAILABLE → HELD Movement
     // -------------------------------------------------------------------------
 
     const transaction = FinancialTransactionAggregate.create(

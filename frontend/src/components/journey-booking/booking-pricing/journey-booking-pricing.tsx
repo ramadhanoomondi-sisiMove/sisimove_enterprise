@@ -3,7 +3,7 @@
 // -----------------------------------------------------------------------------
 //
 // Presentation of the historical pricing snapshot captured when the booking
-// was created.
+// was created, including the persisted SisiMove booking commission assessment.
 //
 // Responsibilities:
 // - Present the price per seat.
@@ -11,10 +11,12 @@
 // - Present the historical subtotal.
 // - Present discounts and adjustments.
 // - Present the backend-calculated booking total.
+// - Present the persisted booking commission assessment.
 // - Present the booking currency.
 //
 // Non-responsibilities:
 // - Recalculating monetary values.
+// - Calculating or applying commission.
 // - Applying discounts.
 // - Applying pricing adjustments.
 // - Reading current Journey pricing.
@@ -23,9 +25,13 @@
 //
 // IMPORTANT:
 //
-// The backend JourneyBooking aggregate is authoritative for all monetary
-// calculations and pricing invariants. This component must therefore render
-// the supplied values exactly as provided by the API model.
+// The backend is authoritative for all monetary calculations and pricing
+// invariants. This component renders the supplied API values without
+// recalculating them.
+//
+// The commission assessment is displayed separately from the booking total.
+// Its inclusion in the payment amount is determined by the backend payment
+// contract, not by this presentation component.
 // -----------------------------------------------------------------------------
 
 import type { JourneyBookingDetailPricing } from '@/features/journey-booking/models';
@@ -35,8 +41,8 @@ import type { JourneyBookingDetailPricing } from '@/features/journey-booking/mod
 // -----------------------------------------------------------------------------
 
 export interface JourneyBookingPricingProps {
-  pricing: JourneyBookingDetailPricing;
-  className?: string;
+  readonly pricing: JourneyBookingDetailPricing;
+  readonly className?: string;
 }
 
 // -----------------------------------------------------------------------------
@@ -47,6 +53,8 @@ export function JourneyBookingPricing({
   pricing,
   className,
 }: JourneyBookingPricingProps) {
+  const commission = pricing.commission;
+
   return (
     <section
       aria-labelledby="journey-booking-pricing-title"
@@ -80,7 +88,7 @@ export function JourneyBookingPricing({
           Pricing breakdown
           ------------------------------------------------------------------- */}
 
-      <div className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)]">
+      <div className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)]">
         <div className="divide-y divide-[var(--border-subtle)]">
           <PricingRow
             label="Price per seat"
@@ -124,9 +132,13 @@ export function JourneyBookingPricing({
             />
           )}
 
+          {/* -------------------------------------------------------------
+              Booking total
+              ------------------------------------------------------------- */}
+
           <div className="flex items-center justify-between gap-4 bg-[var(--background-muted)] px-4 py-4">
             <span className="text-sm font-semibold text-[var(--foreground)]">
-              Total
+              Booking total
             </span>
 
             <span className="text-base font-semibold text-[var(--foreground)]">
@@ -136,6 +148,33 @@ export function JourneyBookingPricing({
               )}
             </span>
           </div>
+
+          {/* -------------------------------------------------------------
+              SisiMove booking commission
+              ------------------------------------------------------------- */}
+
+          {commission && (
+            <>
+              <div className="flex flex-col gap-2 px-4 py-4">
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-sm font-medium text-[var(--foreground)]">
+                    SisiMove booking commission
+                  </span>
+
+                  <span className="text-sm font-semibold text-[var(--foreground)]">
+                    {formatMoney(
+                      commission.amount,
+                      commission.currency,
+                    )}
+                  </span>
+                </div>
+
+                <p className="text-xs leading-5 text-[var(--foreground-muted)]">
+                  Commission assessed at {commission.percentage}%.
+                </p>
+              </div>
+            </>
+          )}
         </div>
       </div>
 
@@ -144,8 +183,11 @@ export function JourneyBookingPricing({
           ------------------------------------------------------------------- */}
 
       <p className="text-xs leading-5 text-[var(--foreground-muted)]">
-        This is the pricing captured when the booking was created. It is not
-        recalculated from the current Journey price.
+        This pricing reflects the values captured when the booking was
+        created. It is not recalculated from the current Journey price.
+        {commission
+          ? ' The commission shown is the persisted assessment recorded for this booking.'
+          : ''}
       </p>
     </section>
   );
@@ -156,9 +198,9 @@ export function JourneyBookingPricing({
 // -----------------------------------------------------------------------------
 
 interface PricingRowProps {
-  label: string;
-  value: string;
-  valueClassName?: string;
+  readonly label: string;
+  readonly value: string;
+  readonly valueClassName?: string;
 }
 
 function PricingRow({
@@ -193,11 +235,9 @@ function PricingRow({
 // -----------------------------------------------------------------------------
 
 /**
- * Formats the monetary amount supplied by the API for display.
+ * Formats an API-supplied monetary amount for display.
  *
- * The API model already provides the monetary amount in the currency's
- * normal major unit. No pricing calculation or unit conversion is performed
- * here; this is display formatting only.
+ * No pricing calculation or currency conversion is performed.
  */
 function formatMoney(
   amount: number,

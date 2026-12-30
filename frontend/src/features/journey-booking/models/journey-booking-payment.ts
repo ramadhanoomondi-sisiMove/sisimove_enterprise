@@ -1,3 +1,4 @@
+
 // -----------------------------------------------------------------------------
 // Journey Booking Payment Model
 // -----------------------------------------------------------------------------
@@ -8,8 +9,20 @@
 // The Journey Booking owns the payment state snapshot/reference, while actual
 // payment processing remains outside the Journey Booking domain.
 //
-// The frontend must treat payment status as server-authoritative and must not
-// perform payment lifecycle transitions locally.
+// Financial responsibilities:
+//
+// - Journey Booking Pricing represents the historical provider fare.
+// - Booking Commission Assessment represents SisiMove's assessed commission.
+// - Journey Booking Payment represents the actual passenger payment amount.
+//
+// The payment amount includes the booking commission where applicable.
+//
+// IMPORTANT:
+//
+// - Payment status is server-authoritative.
+// - The frontend must not perform payment lifecycle transitions locally.
+// - The frontend must not recalculate payment amounts from pricing components.
+// - Cross-domain transaction references remain opaque.
 // -----------------------------------------------------------------------------
 
 import type { JourneyBookingPaymentStatus } from './journey-booking-payment-status';
@@ -20,31 +33,38 @@ import type { JourneyBookingPaymentStatus } from './journey-booking-payment-stat
 
 /**
  * Payment state associated with a Journey Booking.
+ *
+ * The amount represents the actual amount associated with the passenger's
+ * payment, including booking commission where applicable.
+ *
+ * Monetary values are represented in the smallest currency unit.
  */
 export interface JourneyBookingPayment {
   /**
    * Public identity of the booking payment entity.
    */
-  publicId: string;
+  readonly publicId: string;
 
   /**
    * Current payment lifecycle status.
    */
-  status: JourneyBookingPaymentStatus;
+  readonly status: JourneyBookingPaymentStatus;
 
   /**
-   * Amount associated with the payment.
+   * Actual passenger payment amount.
+   *
+   * Includes the assessed booking commission where applicable.
    *
    * Represented in the smallest currency unit.
    */
-  amount: number;
+  readonly amount: number;
 
   /**
    * Currency of the payment.
    *
    * ISO 4217 currency code.
    */
-  currency: string;
+  readonly currency: string;
 
   /**
    * Public identity of the corresponding transaction in the
@@ -52,27 +72,27 @@ export interface JourneyBookingPayment {
    *
    * This is an opaque cross-domain reference.
    */
-  transactionPublicId?: string;
+  readonly transactionPublicId?: string;
 
   /**
    * Timestamp at which the payment was authorized.
    */
-  authorizedAt?: string;
+  readonly authorizedAt?: string;
 
   /**
    * Timestamp at which the payment was captured.
    */
-  capturedAt?: string;
+  readonly capturedAt?: string;
 
   /**
    * Timestamp at which the payment failed.
    */
-  failedAt?: string;
+  readonly failedAt?: string;
 
   /**
    * Timestamp at which the payment was refunded.
    */
-  refundedAt?: string;
+  readonly refundedAt?: string;
 
   /**
    * Machine-readable or domain-defined failure reason.
@@ -80,15 +100,15 @@ export interface JourneyBookingPayment {
    * The frontend should display this through an appropriate presentation
    * mapping rather than assuming a particular human-readable message.
    */
-  failureReason?: string;
+  readonly failureReason?: string;
 
   /**
    * Payment entity creation timestamp.
    */
-  createdAt: string;
+  readonly createdAt: string;
 
   /**
    * Payment entity last modification timestamp.
    */
-  updatedAt: string;
+  readonly updatedAt: string;
 }

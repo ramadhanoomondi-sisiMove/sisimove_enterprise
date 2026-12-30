@@ -1,4 +1,8 @@
 // -----------------------------------------------------------------------------
+// Journey Booking — Payment Amount
+// -----------------------------------------------------------------------------
+
+// -----------------------------------------------------------------------------
 // Foundation
 // -----------------------------------------------------------------------------
 
@@ -13,14 +17,25 @@ interface JourneyBookingPaymentAmountProps {
 }
 
 // -----------------------------------------------------------------------------
+// Constants
+// -----------------------------------------------------------------------------
+
+const MIN_PAYMENT_AMOUNT = 0;
+
+// -----------------------------------------------------------------------------
 // Value Object
 // -----------------------------------------------------------------------------
 
 /**
- * Monetary amount associated with a Journey Booking payment.
+ * Represents the monetary amount payable for a Journey Booking.
  *
- * Monetary values follow the same integer representation used by the
- * Journey Booking persistence model.
+ * This value object preserves the integer monetary representation defined
+ * by the Journey Booking domain and its persistence contract.
+ *
+ * Currency precision and conversion into Financial minor units are not
+ * responsibilities of this value object.
+ *
+ * The amount must be a non-negative safe integer.
  */
 export class JourneyBookingPaymentAmount extends ValueObject<JourneyBookingPaymentAmountProps> {
   // ---------------------------------------------------------------------------
@@ -34,17 +49,19 @@ export class JourneyBookingPaymentAmount extends ValueObject<JourneyBookingPayme
   }
 
   // ---------------------------------------------------------------------------
-  // Accessor
+  // Accessors
   // ---------------------------------------------------------------------------
 
+  /**
+   * Returns the payment amount in the Journey Booking domain representation.
+   */
   public get value(): number {
     return this.props.value;
   }
 
-  // ---------------------------------------------------------------------------
-  // Value
-  // ---------------------------------------------------------------------------
-
+  /**
+   * Returns the payment amount as a number.
+   */
   public toNumber(): number {
     return this.props.value;
   }
@@ -54,15 +71,27 @@ export class JourneyBookingPaymentAmount extends ValueObject<JourneyBookingPayme
   // ---------------------------------------------------------------------------
 
   private static assertAmount(value: number): void {
-    if (!Number.isInteger(value)) {
-      throw new Error('Journey Booking payment amount must be an integer.');
+    if (!Number.isFinite(value)) {
+      throw new Error(
+        'Journey Booking payment amount must be a finite number.',
+      );
     }
 
-    if (value < 0) {
+    if (!Number.isSafeInteger(value)) {
+      throw new Error('Journey Booking payment amount must be a safe integer.');
+    }
+
+    if (value < MIN_PAYMENT_AMOUNT) {
       throw new Error('Journey Booking payment amount cannot be negative.');
     }
   }
 }
+
+// -----------------------------------------------------------------------------
+// Exported Constants
+// -----------------------------------------------------------------------------
+
+export { MIN_PAYMENT_AMOUNT as JOURNEY_BOOKING_MIN_PAYMENT_AMOUNT };
 
 // -----------------------------------------------------------------------------
 // Exported Types

@@ -1,20 +1,31 @@
 
- // -----------------------------------------------------------------------------
- // Journey Booking Model
- // -----------------------------------------------------------------------------
- //
- // Frontend/application representation of a Journey Booking aggregate.
- //
- // The backend JourneyBookingAggregate is the authoritative owner of booking
- // lifecycle behavior, invariants, and state transitions.
- //
- // This frontend model is intentionally a transport/application representation.
- // It does not reproduce the backend aggregate, domain methods, value objects,
- // or lifecycle logic.
- //
- // Cross-domain references such as journeyPublicId and passengerPublicId remain
- // opaque public identifiers.
- // -----------------------------------------------------------------------------
+// -----------------------------------------------------------------------------
+// SisiMove — Journey Booking Model
+// -----------------------------------------------------------------------------
+//
+// Frontend/application representation of a Journey Booking aggregate.
+//
+// The backend JourneyBookingAggregate is the authoritative owner of booking
+// lifecycle behavior, invariants, and state transitions.
+//
+// This frontend model is intentionally a transport/application representation.
+// It does not reproduce the backend aggregate, domain methods, value objects,
+// or lifecycle logic.
+//
+// Cross-domain references such as journeyPublicId and passengerPublicId remain
+// opaque public identifiers.
+//
+// IMPORTANT:
+//
+// - Booking lifecycle state is backend-authoritative.
+// - Snapshot, pricing, payment, and cancellation are booking-owned records.
+// - Historical snapshot and pricing data must not be reconstructed from the
+//   current Journey.
+// - Commission assessment is represented within the pricing model.
+// - The frontend must not independently calculate payment amounts or commission.
+// - Activity counts are supplied by the backend.
+// - The frontend does not manage aggregate version increments.
+// -----------------------------------------------------------------------------
 
 import type { JourneyBookingCancellation } from './journey-booking-cancellation';
 import type { JourneyBookingPayment } from './journey-booking-payment';
@@ -36,22 +47,22 @@ export interface JourneyBookingActivitySummary {
   /**
    * Number of bookings associated with the same Journey.
    */
-  associatedBookingsCount: number;
+  readonly associatedBookingsCount: number;
 
   /**
    * Number of participants associated with the Journey Boarding.
    */
-  participantsCount: number;
+  readonly participantsCount: number;
 
   /**
    * Number of visible messages associated with the Journey.
    */
-  messagesCount: number;
+  readonly messagesCount: number;
 
   /**
    * Number of unread incoming messages for the authenticated passenger.
    */
-  unreadMessagesCount: number;
+  readonly unreadMessagesCount: number;
 }
 
 // -----------------------------------------------------------------------------
@@ -71,86 +82,97 @@ export interface JourneyBooking {
   /**
    * Public identity of the Journey Booking.
    */
-  publicId: string;
+  readonly publicId: string;
 
   /**
    * Public identity of the Journey being booked.
    *
    * This is an opaque cross-domain reference.
    */
-  journeyPublicId: string;
+  readonly journeyPublicId: string;
 
   /**
    * Public identity of the passenger associated with the booking.
    *
    * This is an opaque cross-domain identity reference.
    */
-  passengerPublicId: string;
+  readonly passengerPublicId: string;
 
   /**
    * Current booking lifecycle status.
    */
-  status: JourneyBookingStatus;
+  readonly status: JourneyBookingStatus;
 
   /**
    * Number of seats reserved by the booking.
    */
-  seats: number;
+  readonly seats: number;
 
   /**
    * Historical Journey information captured when the booking was created.
+   *
+   * Absent when the backend response does not include the snapshot.
    */
-  snapshot?: JourneyBookingSnapshot;
+  readonly snapshot?: JourneyBookingSnapshot;
 
   /**
    * Historical pricing information captured for the booking.
+   *
+   * Includes the persisted commission assessment when exposed by the backend
+   * pricing response contract.
    */
-  pricing?: JourneyBookingPricing;
+  readonly pricing?: JourneyBookingPricing;
 
   /**
    * Payment state associated with the booking.
+   *
+   * The payment amount and lifecycle status are backend-authoritative.
    */
-  payment?: JourneyBookingPayment;
+  readonly payment?: JourneyBookingPayment;
 
   /**
    * Cancellation information when the booking has been cancelled.
    */
-  cancellation?: JourneyBookingCancellation;
+  readonly cancellation?: JourneyBookingCancellation;
 
   /**
    * Activity summary supplied by the backend for this booking's Journey.
    *
-   * Null when the backend does not provide an activity summary.
+   * Null indicates that the backend explicitly returned no activity summary.
+   * Undefined indicates that the response omitted this property.
    */
-  activitySummary?: JourneyBookingActivitySummary | null;
+  readonly activitySummary?: JourneyBookingActivitySummary | null;
 
   /**
    * Number of unread incoming messages associated with this Journey.
    *
-   * Convenience accessor for UI consumers that need only the unread count.
-   * When present, this should agree with activitySummary.unreadMessagesCount.
+   * Convenience field for UI consumers that need only the unread count.
+   * When both this field and activitySummary are provided, their values
+   * should agree.
+   *
+   * The frontend must not independently calculate this count.
    */
-  unreadMessagesCount?: number;
+  readonly unreadMessagesCount?: number;
 
   /**
    * Timestamp at which the booking was confirmed.
    */
-  confirmedAt?: string;
+  readonly confirmedAt?: string;
 
   /**
    * Timestamp at which the booking was cancelled.
    */
-  cancelledAt?: string;
+  readonly cancelledAt?: string;
 
   /**
    * Timestamp at which the booking was completed.
    */
-  completedAt?: string;
+  readonly completedAt?: string;
 
   /**
    * Timestamp at which the booking expired.
    */
-  expiredAt?: string;
+  readonly expiredAt?: string;
 
   /**
    * Backend aggregate version.
@@ -158,15 +180,15 @@ export interface JourneyBooking {
    * This value is exposed for concurrency/version awareness. The frontend
    * does not increment or otherwise manage it.
    */
-  version: number;
+  readonly version: number;
 
   /**
    * Booking creation timestamp.
    */
-  createdAt: string;
+  readonly createdAt: string;
 
   /**
    * Booking last modification timestamp.
    */
-  updatedAt: string;
+  readonly updatedAt: string;
 }

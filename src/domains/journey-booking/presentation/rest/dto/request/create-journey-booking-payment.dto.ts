@@ -1,7 +1,7 @@
 // src/domains/journey-booking/presentation/http/dto/request/create-journey-booking-payment.dto.ts
 
 // -----------------------------------------------------------------------------
-// Journey Booking — Create Payment Request DTO
+// sisiMove — Journey Booking: Create Payment Request DTO
 // -----------------------------------------------------------------------------
 
 // -----------------------------------------------------------------------------
@@ -16,6 +16,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 import {
   IsIn,
+  IsInt,
   IsNumber,
   IsOptional,
   IsString,
@@ -25,7 +26,7 @@ import {
 } from 'class-validator';
 
 // -----------------------------------------------------------------------------
-// Domain Value Object Constants
+// Domain Constants
 // -----------------------------------------------------------------------------
 
 import { JOURNEY_BOOKING_PAYMENT_STATUSES } from '../../../../domain/value-objects';
@@ -35,33 +36,37 @@ import { JOURNEY_BOOKING_PAYMENT_STATUSES } from '../../../../domain/value-objec
 // -----------------------------------------------------------------------------
 
 /**
- * REST request DTO for creating a Journey Booking Payment.
+ * HTTP request DTO for creating a Journey Booking Payment.
  *
- * This DTO belongs exclusively to the presentation layer and therefore
- * contains transport primitives rather than domain value objects.
+ * Presentation-layer responsibilities:
+ * - Validate incoming transport data.
+ * - Expose primitive request properties.
+ * - Preserve the HTTP contract independently of domain entities.
  *
- * The presentation/application mapping layer is responsible for converting:
+ * The controller/application mapping boundary converts these primitives
+ * into their corresponding domain value objects:
  *
  * - status              → JourneyBookingPaymentStatus
  * - amount              → JourneyBookingPaymentAmount
  * - currency            → JourneyBookingCurrency
  * - transactionPublicId → JourneyBookingTransactionPublicId
  *
- * The transaction reference is optional because a newly created payment
- * may initially be in a pending state.
+ * Payment amounts must be non-negative integers, matching the invariant
+ * enforced by JourneyBookingPaymentAmount.
+ *
+ * Transaction references remain optional because a payment may be created
+ * before an external transaction has been initiated or confirmed.
  */
 export class CreateJourneyBookingPaymentDto {
   // ===========================================================================
-  // Status
+  // Payment Status
   // ===========================================================================
 
   /**
-   * Initial payment status.
+   * Initial status of the payment.
    *
-   * A newly created payment will normally use PENDING.
-   *
-   * The value is validated against the domain-supported payment statuses
-   * before being converted to JourneyBookingPaymentStatus.
+   * New payment records will normally begin in PENDING state.
+   * Accepted values are restricted to domain-supported payment statuses.
    */
   @ApiProperty({
     description: 'Initial status of the Journey Booking payment.',
@@ -74,21 +79,26 @@ export class CreateJourneyBookingPaymentDto {
   status!: string;
 
   // ===========================================================================
-  // Amount
+  // Payment Amount
   // ===========================================================================
 
   /**
-   * Payment amount.
+   * Payment amount represented as a non-negative integer.
    *
-   * The application layer converts this transport value into
-   * JourneyBookingPaymentAmount.
+   * Decimal values are rejected at the HTTP boundary to ensure consistency
+   * with JourneyBookingPaymentAmount.
+   *
+   * The currency's amount representation must remain consistent throughout
+   * the booking and payment workflows.
    */
   @ApiProperty({
-    description: 'Amount associated with the Journey Booking payment.',
+    description: 'Payment amount represented as a non-negative integer.',
     example: 3000,
     minimum: 0,
+    type: Number,
   })
   @IsNumber()
+  @IsInt()
   @Min(0)
   amount!: number;
 
@@ -97,10 +107,10 @@ export class CreateJourneyBookingPaymentDto {
   // ===========================================================================
 
   /**
-   * Currency used for the payment.
+   * ISO 4217 currency code associated with the payment.
    */
   @ApiProperty({
-    description: 'ISO currency code used for the payment.',
+    description: 'Three-character ISO 4217 currency code.',
     example: 'KES',
     minLength: 3,
     maxLength: 3,
@@ -111,16 +121,18 @@ export class CreateJourneyBookingPaymentDto {
   currency!: string;
 
   // ===========================================================================
-  // Transaction
+  // External Transaction Reference
   // ===========================================================================
 
   /**
    * Optional external transaction reference.
    *
-   * This may be omitted while the payment remains pending.
+   * May be omitted when the payment is initially created and no external
+   * payment transaction has yet been associated with it.
    */
   @ApiPropertyOptional({
-    description: 'Optional transaction reference associated with the payment.',
+    description:
+      'Optional external transaction reference associated with the payment.',
     example: 'TXN-01J8XYZ123',
     minLength: 1,
     maxLength: 200,
@@ -136,12 +148,12 @@ export class CreateJourneyBookingPaymentDto {
   // ===========================================================================
 
   /**
-   * Optional correlation identifier used to trace this request through
-   * the application workflow.
+   * Optional correlation identifier for tracing the request across
+   * application workflows and distributed operations.
    */
   @ApiPropertyOptional({
     description:
-      'Optional identifier used to correlate this request with an originating workflow or distributed trace.',
+      'Correlation identifier used to trace the originating request across application workflows.',
     example: 'corr-01J8XYZ789',
     minLength: 1,
     maxLength: 200,
@@ -157,11 +169,12 @@ export class CreateJourneyBookingPaymentDto {
   // ===========================================================================
 
   /**
-   * Optional identifier of the command or event that caused this request.
+   * Optional identifier of the command, event, or operation that caused
+   * this payment creation request.
    */
   @ApiPropertyOptional({
     description:
-      'Optional identifier of the command or event that caused this request, when applicable.',
+      'Identifier of the command, event, or operation that caused this request.',
     example: 'cmd-01J8XYZABC',
     minLength: 1,
     maxLength: 200,
